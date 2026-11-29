@@ -19901,18 +19901,27 @@ async function fetchAndApplyTranslation() {
   // ---- the icon on the Home button: the classic glyph, Eclipse's app icon or one of its styles, or your own ----
   var HOME_ICONS = [
     { id: 'classic', label: 'Classic' },
-    { id: 'eclipse', label: 'Eclipse', src: 'assets/icon.svg' },
+    { id: 'eclipse', label: 'Eclipse', src: 'assets/eclipse.svg' },
     { id: '01-default', label: 'Default' },
     { id: '02-editor', label: 'Editor' },
     { id: '03-orbit', label: 'Orbit' },
     { id: '04-vinyl', label: 'Vinyl' },
+    { id: '05-hyperspace', label: 'Hyperspace' },
     { id: '06-cosmos', label: 'Cosmos' },
     { id: '07-aurora', label: 'Aurora' },
     { id: '08-sunset', label: 'Sunset' },
     { id: '09-amethyst', label: 'Amethyst' },
     { id: '10-y2k-disc', label: 'Y2K Disc' },
     { id: '11-cassette', label: 'Cassette' },
-    { id: '12-invincible', label: 'Invincible' }
+    { id: '12-invincible', label: 'Invincible' },
+    { id: '13-blueprint', label: 'Blueprint' },
+    { id: '14-galaxy', label: 'Galaxy' },
+    { id: '15-opal', label: 'Opal' },
+    { id: '16-chrome', label: 'Chrome' },
+    { id: '17-eclipse', label: 'Eclipse Glow' },
+    { id: '18-nebula', label: 'Nebula' },
+    { id: '19-horizon', label: 'Horizon' },
+    { id: '20-vice', label: 'Vice Sunset' }
   ];
   var homeIconSrc = (val) => {
     if (!val || val === 'classic') return '';
