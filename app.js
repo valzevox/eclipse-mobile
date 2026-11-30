@@ -19963,7 +19963,7 @@ async function fetchAndApplyTranslation() {
         setHomeAppIcon(url);
       });
     }
-    applyHomeAppIcon(localStorage.getItem('eclipse_app_icon') || 'classic');
+    applyHomeAppIcon(localStorage.getItem('eclipse_app_icon') || 'eclipse');
   })();
 
   // ---- playbar visualizer: compact (right of the bar) or wide behind the bar; bars or one liquid wave ----
