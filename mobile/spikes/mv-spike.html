@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Eclipse MV Transport Spike</title>
+  <style>
+    body { margin: 0; padding: 12px; background: #0e0e12; color: #f4f4f6; font-family: system-ui, sans-serif; font-size: 13px; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; align-items: center; }
+    input, select, button { padding: 6px 10px; border-radius: 8px; border: 1px solid #333; background: #1a1a22; color: #fff; }
+    button { cursor: pointer; background: #6b4eff; border-color: #6b4eff; font-weight: 600; }
+    button.sec { background: #262632; border-color: #444; }
+    .stage { width: 100%; max-width: 480px; aspect-ratio: 16/9; background: #000; border-radius: 10px; overflow: hidden; margin-bottom: 10px; position: relative; }
+    video, iframe { width: 100%; height: 100%; border: none; display: block; }
+    #log { background: #14141a; border: 1px solid #2b2b36; border-radius: 8px; padding: 8px; height: 240px; overflow: auto; font-family: monospace; font-size: 11px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h3>MV Transport Spike (Phase 0)</h3>
+  <div class="row">
+    <input id="video-id" value="w_jJ9d0h0xU" placeholder="YouTube Video ID" style="width: 140px" />
+    <select id="client-name">
+      <option value="VISIONOS">VISIONOS</option>
+      <option value="IOS">IOS</option>
+      <option value="ANDROID_VR">ANDROID_VR</option>
+    </select>
+    <select id="quality">
+      <option value="auto">auto</option>
+      <option value="720p" selected>720p</option>
+      <option value="480p">480p</option>
+      <option value="360p">360p</option>
+      <option value="1080p">1080p</option>
+    </select>
+  </div>
+  <div class="row">
+    <button id="btn-a">Test A (HLS)</button>
+    <button id="btn-b">Test B (MP4)</button>
+    <button id="btn-c">Test C (IFrame)</button>
+    <button id="btn-all" class="sec">Test All</button>
+    <button id="btn-copy" class="sec">Copy JSON</button>
+  </div>
+  <div class="stage" id="stage">
+    <video id="spike-video" muted playsinline controls></video>
+  </div>
+  <audio id="spike-audio" controls style="width: 100%; max-width: 480px; margin-bottom: 10px;"></audio>
+  <div id="log"></div>
+
+  <script src="../assets/hls.min.js"></script>
+  <script src="mv-transport-spike.js"></script>
+  <script src="mv-spike-page.js"></script>
+</body>
+</html>
