@@ -10,15 +10,21 @@
     input, select, button { padding: 6px 10px; border-radius: 8px; border: 1px solid #333; background: #1a1a22; color: #fff; }
     button { cursor: pointer; background: #6b4eff; border-color: #6b4eff; font-weight: 600; }
     button.sec { background: #262632; border-color: #444; }
+    button.danger { background: #b91c1c; border-color: #b91c1c; }
     .stage { width: 100%; max-width: 480px; aspect-ratio: 16/9; background: #000; border-radius: 10px; overflow: hidden; margin-bottom: 10px; position: relative; }
     video, iframe { width: 100%; height: 100%; border: none; display: block; }
-    #log { background: #14141a; border: 1px solid #2b2b36; border-radius: 8px; padding: 8px; height: 240px; overflow: auto; font-family: monospace; font-size: 11px; white-space: pre-wrap; }
+    #log, #json-out { background: #14141a; border: 1px solid #2b2b36; border-radius: 8px; padding: 8px; height: 200px; overflow: auto; font-family: monospace; font-size: 11px; white-space: pre-wrap; margin-top: 8px; }
   </style>
 </head>
 <body>
   <h3>MV Transport Spike (Phase 0)</h3>
   <div class="row">
-    <input id="video-id" value="w_jJ9d0h0xU" placeholder="YouTube Video ID" style="width: 140px" />
+    <select id="video-preset">
+      <option value="hGu7BVQy5G0">hGu7BVQy5G0 (Nhu Mot Nguoi Rung)</option>
+      <option value="Llw9Q6akRo4">Llw9Q6akRo4 (Lac Troi &gt;4m)</option>
+      <option value="2Vv-BfVoq4g">2Vv-BfVoq4g (Embed Test)</option>
+    </select>
+    <input id="video-id" value="hGu7BVQy5G0" placeholder="YouTube Video ID" style="width: 130px" />
     <select id="client-name">
       <option value="VISIONOS">VISIONOS</option>
       <option value="IOS">IOS</option>
@@ -37,13 +43,16 @@
     <button id="btn-b">Test B (MP4)</button>
     <button id="btn-c">Test C (IFrame)</button>
     <button id="btn-all" class="sec">Test All</button>
+    <button id="btn-stop" class="danger">Stop</button>
     <button id="btn-copy" class="sec">Copy JSON</button>
+    <button id="btn-save" class="sec">Save JSON</button>
   </div>
   <div class="stage" id="stage">
     <video id="spike-video" muted playsinline controls></video>
   </div>
   <audio id="spike-audio" controls style="width: 100%; max-width: 480px; margin-bottom: 10px;"></audio>
   <div id="log"></div>
+  <pre id="json-out"></pre>
 
   <script src="../assets/hls.min.js"></script>
   <script src="mv-transport-spike.js"></script>

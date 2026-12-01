@@ -184,16 +184,20 @@ function createNativeHlsLoader(ua = VOS_UA) {
         aborted: false,
         loaded: 0,
         total: 0,
-        trequest: 0,
-        tfirst: 0,
-        tload: 0,
+        retry: 0,
+        chunkCount: 0,
         bwEstimate: 0,
+        loading: { start: 0, first: 0, end: 0 },
+        parsing: { start: 0, end: 0 },
+        buffering: { start: 0, first: 0, end: 0 },
       };
       this.context = null;
       this.controller = null;
+      this._timeoutId = null;
     }
     abort() {
       this.stats.aborted = true;
+      if (this._timeoutId) { clearTimeout(this._timeoutId); this._timeoutId = null; }
       if (this.controller) {
         try { this.controller.abort(); } catch (_) {}
       }
@@ -205,8 +209,18 @@ function createNativeHlsLoader(ua = VOS_UA) {
     async load(context, config, callbacks) {
       this.context = context;
       this.stats.aborted = false;
-      this.stats.trequest = performance.now();
+      this.stats.loading.start = performance.now();
       this.controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timeoutMs = (config && config.timeout) ? config.timeout : 15000;
+      let timedOut = false;
+      this._timeoutId = setTimeout(() => {
+        timedOut = true;
+        this.abort();
+        if (callbacks && typeof callbacks.onTimeout === 'function') {
+          callbacks.onTimeout(this.stats, context, null);
+        }
+      }, timeoutMs);
+
       try {
         const fx = globalThis.__eclipseFetch;
         const headers = { 'User-Agent': ua };
@@ -217,10 +231,11 @@ function createNativeHlsLoader(ua = VOS_UA) {
           headers,
           signal: this.controller ? this.controller.signal : undefined,
         });
-        if (this.stats.aborted) return;
-        this.stats.tfirst = performance.now();
+        if (this._timeoutId) { clearTimeout(this._timeoutId); this._timeoutId = null; }
+        if (this.stats.aborted || timedOut) return;
+        this.stats.loading.first = performance.now();
         if (!resp.ok) {
-          callbacks.onError({ code: resp.status, text: `HTTP ${resp.status}` }, context, resp);
+          callbacks.onError({ code: resp.status, text: `HTTP ${resp.status}` }, context, null, this.stats);
           return;
         }
         let data;
@@ -233,11 +248,12 @@ function createNativeHlsLoader(ua = VOS_UA) {
           this.stats.loaded = data.length;
           this.stats.total = data.length;
         }
-        this.stats.tload = performance.now();
-        callbacks.onSuccess({ url: context.url, data }, this.stats, context, resp);
+        this.stats.loading.end = performance.now();
+        callbacks.onSuccess({ url: context.url, data }, this.stats, context, null);
       } catch (err) {
-        if (!this.stats.aborted) {
-          callbacks.onError({ code: 0, text: err.message || String(err) }, context, null);
+        if (this._timeoutId) { clearTimeout(this._timeoutId); this._timeoutId = null; }
+        if (!this.stats.aborted && !timedOut) {
+          callbacks.onError({ code: 0, text: err.message || String(err) }, context, null, this.stats);
         }
       }
     }
@@ -259,6 +275,30 @@ function findMp4VideoFormats(adaptiveFormats = []) {
     }));
 }
 
+function findAudioFormat251(adaptiveFormats = []) {
+  return adaptiveFormats.find((f) => f && f.url && Number(f.itag) === 251)
+    || adaptiveFormats.find((f) => f && f.url && typeof f.mimeType === 'string' && f.mimeType.startsWith('audio/'))
+    || null;
+}
+
+async function probeByteRanges(url, ua, contentLength) {
+  const fx = globalThis.__eclipseFetch;
+  const ranges = ['0-262143', '1048576-1310719', '3145728-3407871'];
+  if (contentLength > 262144) {
+    ranges.push(`${contentLength - 262144}-${contentLength - 1}`);
+  }
+  const out = [];
+  for (const r of ranges) {
+    try {
+      const resp = await fx(url, { headers: { 'User-Agent': ua, Range: `bytes=${r}` } });
+      out.push({ range: r, mode: 'header', status: resp.status });
+    } catch (e) {
+      out.push({ range: r, mode: 'header', error: e.message });
+    }
+  }
+  return out;
+}
+
 if (typeof window !== 'undefined') {
   window.MvTransportSpike = {
     getPlayer,
@@ -266,13 +306,19 @@ if (typeof window !== 'undefined') {
     pickVariant,
     createNativeHlsLoader,
     findMp4VideoFormats,
+    findAudioFormat251,
+    probeByteRanges,
   };
 }
 
-module.exports = {
-  getPlayer,
-  listHlsVideoVariants,
-  pickVariant,
-  createNativeHlsLoader,
-  findMp4VideoFormats,
-};
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = {
+    getPlayer,
+    listHlsVideoVariants,
+    pickVariant,
+    createNativeHlsLoader,
+    findMp4VideoFormats,
+    findAudioFormat251,
+    probeByteRanges,
+  };
+}
