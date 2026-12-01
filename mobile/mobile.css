@@ -1110,3 +1110,95 @@ html.pure-black-mode #view-settings .settings-section {
   border-color: rgba(107, 185, 255, 0.4);
   color: #6bb9ff;
 }
+
+/* Phase 2 fix10: Scrollable #drawer-now with visible scrollbar + full-ratio #mv-stage */
+html.is-mobile #drawer-now {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 120px;
+}
+html.is-mobile #drawer-now::-webkit-scrollbar {
+  width: 6px;
+}
+html.is-mobile #drawer-now::-webkit-scrollbar-track {
+  background: transparent;
+}
+html.is-mobile #drawer-now::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.35);
+  border-radius: 3px;
+}
+html.is-mobile #mv-stage {
+  flex: 0 0 auto;
+  margin: 8px auto;
+  border-radius: 16px;
+  background: #000;
+  overflow: hidden;
+  position: relative;
+}
+html.is-mobile #mv-stage.hidden {
+  display: none;
+}
+html.is-mobile #mv-stage .mv-player-wrapper,
+html.is-mobile #mv-stage .mv-player-aspect {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  padding: 0;
+  margin: 0;
+  position: relative;
+  transform: none;
+}
+html.is-mobile #mv-stage video,
+html.is-mobile #mv-stage iframe {
+  position: static;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transform: none;
+  background: #000;
+}
+html.is-mobile #mv-stage.mv-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  margin: 0;
+  border-radius: 0;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+}
+html.is-mobile #mv-fs-exit {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 16px);
+  right: calc(env(safe-area-inset-right, 0px) + 16px);
+  z-index: 10000;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  cursor: pointer;
+  transition: opacity 0.2s ease;
+}
+html.is-mobile #mv-fs-exit.fs-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+html.is-mobile #btn-mv-toggle.active {
+  background: #fff;
+  color: #000;
+}
+html.is-mobile #drawer-now .lyrics-container,
+html.is-mobile #drawer-now #lyrics-box {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}

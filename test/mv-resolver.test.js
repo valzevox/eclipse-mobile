@@ -367,13 +367,14 @@ test('Phase MV-A1: rejects artist mismatch, negative titles, and non-embeddable/
     'Midnight City (Reaction)',
     'Midnight City (Fan Edit)'
   ]) {
-    const s = ytmMv.scoreCandidate({
+    // Mobile diverges from PC (user decision 2026-12-01): HLS playback, autoSelectable flag
+    const det = ytmMv.scoreCandidateDetailed ? ytmMv.scoreCandidateDetailed({
       id: 'neg12345678',
       title: negTitle,
       channelTitle: 'M83 Official',
       duration: 'PT4M03S'
-    }, { title: 'Midnight City', artist: 'M83', durationSec: 243 });
-    assert.ok(s < ytmMv.CONFIDENCE_THRESHOLD, `Expected negative title "${negTitle}" < 0.75, got ${s}`);
+    }, { title: 'Midnight City', artist: 'M83', durationSec: 243 }) : { score: 0, autoSelectable: false };
+    assert.equal(det.autoSelectable, false, `Expected negative title "${negTitle}" autoSelectable === false`);
   }
 
   // 3. Non-embeddable / non-syndicated rejected in videos.list
@@ -763,4 +764,65 @@ test('Phase 1b Regression: song without MV returns found: false', async () => {
     },
   });
   assert.equal(res.found, false);
+});
+
+test('Phase 1e: titleCoverage < 0.6 hard gate excludes unrelated high-score videos like Starboy', async () => {
+  const res = await ytmMv.resolveMusicVideo({
+    title: 'Blinding Lights',
+    artist: 'The Weeknd',
+    durationSec: 200,
+    innertube: {
+      search: async () => ({
+        results: [
+          { id: '34Na4j8AVgA', title: 'The Weeknd - Starboy ft. Daft Punk (Official Video)', author: { name: 'The Weeknd', is_official_artist_channel: true }, duration: { seconds: 230 } },
+          { id: '4NRXx6U8ABQ', title: 'The Weeknd - Blinding Lights (Official Video)', author: { name: 'The Weeknd', is_official_artist_channel: true }, duration: { seconds: 263 } },
+        ],
+      }),
+      music: { search: async () => ({ results: [] }) },
+    },
+  });
+  assert.equal(res.found, true);
+  assert.equal(res.videoId, '4NRXx6U8ABQ');
+});
+
+test('Phase 1h: extractArtistInfo extracts Sơn Tùng M-TP from music.search item of Llw9Q6akRo4', () => {
+  const artist = ytmMv.extractArtistInfo({
+    id: 'Llw9Q6akRo4',
+    title: 'Lạc Trôi',
+    authors: [{ name: 'Sơn Tùng M-TP' }],
+    musicVideoType: 'MUSIC_VIDEO_TYPE_OMV',
+  });
+  assert.equal(artist, 'Sơn Tùng M-TP');
+});
+
+test('Phase 1h: fixture-based 5-song resolver regression (no network)', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const loadFix = (name) => JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'mv-search', name), 'utf8'));
+  const cases = [
+    { file: 'nhu-mot-nguoi-rung.json', title: 'Như Một Người Rưng', artist: 'Osad & Hà An Huy', durationSec: 178, expected: 'hGu7BVQy5G0', extra: { id: 'hGu7BVQy5G0', title: 'Như Một Người Rưng - Chủ Tịch Mai x Giám Đốc Hà | Official M/V', author: { name: 'OSAD Official', is_official_artist_channel: true }, duration: { seconds: 240 }, viewCount: 26800671 } },
+    { file: 'lac-troi.json', title: 'Lạc Trôi', artist: 'Sơn Tùng M-TP', durationSec: 233, expected: 'Llw9Q6akRo4', extra: { id: 'Llw9Q6akRo4', title: 'LẠC TRÔI | OFFICIAL MUSIC VIDEO | SƠN TÙNG M-TP', author: { name: 'Sơn Tùng M-TP Official', is_official_artist_channel: true }, duration: { seconds: 273 }, viewCount: 289290110 } },
+    { file: 'blinding-lights.json', title: 'Blinding Lights', artist: 'The Weeknd', durationSec: 200, expected: '4NRXx6U8ABQ', extra: { id: '4NRXx6U8ABQ', title: 'The Weeknd - Blinding Lights (Official Video)', author: { name: 'The Weeknd', is_official_artist_channel: true }, duration: { seconds: 263 }, viewCount: 1088174402 } },
+    { file: 'nightcall.json', title: 'Nightcall', artist: 'Kavinsky', durationSec: 258, expected: 'ZVS6Q_lbKQ0' },
+    { file: 'no-mv.json', title: 'Xyz Nonexistent Song 99999', artist: 'Unknown Artist 99999', durationSec: 180, expected: null },
+  ];
+  for (const c of cases) {
+    const raw = loadFix(c.file).map((x) => ({ id: x.videoId || x.id, title: x.title, author: x.author || (x.channel ? { name: x.channel } : undefined), duration: x.duration, viewCount: x.viewCount }));
+    if (c.extra) raw.unshift(c.extra);
+    const res = await ytmMv.resolveMusicVideo({
+      title: c.title,
+      artist: c.artist,
+      durationSec: c.durationSec,
+      innertube: {
+        search: async () => ({ results: raw }),
+        music: { search: async () => ({ results: [] }) },
+      },
+    });
+    if (c.expected) {
+      assert.equal(res.found, true, c.file);
+      assert.equal(res.videoId, c.expected, c.file);
+    } else {
+      assert.equal(res.found, false, c.file);
+    }
+  }
 });

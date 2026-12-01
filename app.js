@@ -478,6 +478,24 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (fontOptSystem) fontOptSystem.classList.toggle('active', f === 'system');
   }
 
+  if (typeof window !== 'undefined') {
+    window.EclipseNowPlaying = Object.freeze({
+      getCurrentTrack() {
+        const t = state.currentTrack || (Array.isArray(state.queue) && Number.isInteger(state.currentIndex) ? state.queue[state.currentIndex] : null) || null;
+        if (!t) return null;
+        const rawId = t.videoId || t.songId || t.id;
+        const vidMatch = /^[A-Za-z0-9_-]{11}$/.test(String(rawId || '')) ? String(rawId) : undefined;
+        return {
+          id: t.id || vidMatch || t.title || '',
+          songId: vidMatch || (t.songId ? String(t.songId) : undefined),
+          title: t.title || '',
+          artist: t.artist || '',
+          durationSec: Number.isFinite(Number(t.durationSec || t.duration)) ? Number(t.durationSec || t.duration) : undefined,
+          isLocal: !!t.isLocal,
+        };
+      },
+    });
+  }
   const state = {
     platform: localStorage.getItem('eclipse_platform') || 'youtube',
     currentView: 'discover',
@@ -21331,26 +21349,271 @@ document.addEventListener('DOMContentLoaded', () => {
     }, 100);
   }
 
-  // ---- MV Player mobile wiring ----
-  (function setupMobileMvPlayer() {
-    if (typeof window.EclipseMvPlayer !== 'function') return;
-    const audioEl = document.getElementById('audio-player') || document.querySelector('audio');
-    const mv = new window.EclipseMvPlayer({
-      btnToggleMvId: 'btn-mv-toggle',
-      audioElement: audioEl,
-      apiBase: typeof API_BASE === 'string' ? API_BASE : ''
-    });
-    window.eclipseMvPlayer = mv;
-    const popout = document.getElementById('btn-mv-popout');
-    if (popout && mv.wrapper) {
-      popout.addEventListener('click', () => mv.wrapper.classList.toggle('expanded'));
+  // ---- MV Player mobile wiring (Phase 2) ----
+  (function setupMobileMvController() {
+    let mvInstance = null;
+    function getAudioEl() {
+      return (typeof el !== 'undefined' && el && el.nativeAudio) || document.getElementById('audio-player') || document.querySelector('audio');
     }
+    function getCurrentMvTrack() {
+      if (typeof window !== 'undefined' && window.EclipseNowPlaying && typeof window.EclipseNowPlaying.getCurrentTrack === 'function') {
+        return window.EclipseNowPlaying.getCurrentTrack();
+      }
+      return null;
+    }
+
+    function ensureMvPlayer() {
+      if (mvInstance) return mvInstance;
+      if (typeof window.EclipseMvPlayer !== 'function') return null;
+      mvInstance = new window.EclipseMvPlayer({
+        btnToggleMvId: null,
+        coverContainer: null,
+        audioElement: getAudioEl(),
+        apiBase: 'http://127.0.0.1:38472',
+        apiToken: (typeof window !== 'undefined' && window.electronAPI && window.electronAPI.serverToken) || '',
+        onAdvanceQueue: () => { if (typeof playNext === 'function') playNext(); },
+        onAbortAutoMix: () => {
+          if (typeof window.autoMixDJ !== 'undefined' && window.autoMixDJ && typeof window.autoMixDJ.abort === 'function') {
+            window.autoMixDJ.abort('mv_active');
+          }
+        },
+        onStateChange: (info = {}) => {
+          const isVideo = info.activeMode === 'video' || info.mode === 'video' || info.active === true;
+          const stage = document.getElementById('mv-stage');
+          if (stage) stage.classList.toggle('hidden', !isVideo);
+          const btn = document.getElementById('btn-mv-toggle');
+          if (btn) btn.classList.toggle('active', Boolean(isVideo));
+          if (isVideo) {
+            requestAnimationFrame(() => {
+              layoutMvStage();
+              const st = document.getElementById('mv-stage');
+              const dn = document.getElementById('drawer-now');
+              if (st && dn) {
+                const stRect = st.getBoundingClientRect();
+                const dnRect = dn.getBoundingClientRect();
+                if (stRect.bottom > dnRect.bottom || stRect.top < dnRect.top) {
+                  st.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }
+              }
+            });
+          }
+        },
+        onErrorNotice: (msg) => {
+          console.error('[MV_DEBUG] onErrorNotice:', msg);
+          if (typeof showToast === 'function') showToast(msg || 'MV unavailable');
+          const stage = document.getElementById('mv-stage');
+          if (stage) stage.classList.add('hidden');
+          const btn = document.getElementById('btn-mv-toggle');
+          if (btn) btn.classList.remove('active');
+        },
+        onCandidates: (cands) => {
+          console.log('[MV_DEBUG] onCandidates:', cands?.length || 0);
+        },
+      });
+      window.eclipseMvPlayer = mvInstance;
+      return mvInstance;
+    }
+
+    const mvController = {
+      get active() { return Boolean(mvInstance && mvInstance.active); },
+      get videoId() { return mvInstance ? mvInstance.currentVideoId : null; },
+      async showMv(track) {
+        console.log('[MV_DEBUG] showMv enter', track);
+        const t = track || getCurrentMvTrack();
+        if (!t || !t.title) {
+          console.log('[MV_DEBUG] showMv-exit:no-track', t);
+          if (typeof showToast === 'function') showToast('Chưa có bài đang phát');
+          const btn = document.getElementById('btn-mv-toggle');
+          if (btn) btn.classList.remove('active');
+          return;
+        }
+        if (navigator.onLine === false) {
+          console.log('[MV_DEBUG] showMv-exit:offline');
+          if (typeof showToast === 'function') showToast('Offline — MV unavailable');
+          const btn = document.getElementById('btn-mv-toggle');
+          if (btn) btn.classList.remove('active');
+          return;
+        }
+        const p = ensureMvPlayer();
+        if (!p) {
+          console.log('[MV_DEBUG] showMv-exit:no-player');
+          return;
+        }
+        if (p.sync && (!p.sync.currentTrack || p.sync.currentTrack.id !== t.id)) {
+          p.sync.currentTrack = t;
+        }
+        const stage = document.getElementById('mv-stage');
+        if (stage) stage.classList.remove('hidden');
+        console.log('[MV_DEBUG] showMv -> switchToVideo', t);
+        if (typeof p.switchToVideo === 'function') await p.switchToVideo();
+      },
+      async hideMv() {
+        const p = mvInstance;
+        const stage = document.getElementById('mv-stage');
+        if (stage) stage.classList.add('hidden');
+        if (p && typeof p.switchToSong === 'function') await p.switchToSong();
+      },
+      onTrackChanged(track) {
+        const btn = document.getElementById('btn-mv-toggle');
+        if (btn) {
+          const disabled = !track || Boolean(track.isLocal) || navigator.onLine === false;
+          btn.disabled = disabled;
+        }
+        if (mvInstance && typeof mvInstance.onTrackChanged === 'function') {
+          mvInstance.onTrackChanged(track);
+        }
+      },
+      onSeek(sec) {
+        if (mvInstance && mvInstance.active && typeof mvInstance.onSeek === 'function') {
+          mvInstance.onSeek(sec);
+        }
+      },
+      onTimeUpdate(t) {
+        if (mvInstance && mvInstance.active && typeof mvInstance.onTimeUpdate === 'function') {
+          mvInstance.onTimeUpdate(t);
+        }
+      },
+    };
+    window.mvController = mvController;
+
+    document.addEventListener('visibilitychange', () => {
+      if (mvInstance && typeof mvInstance.handleVisibilityChange === 'function') {
+        mvInstance.handleVisibilityChange(!document.hidden);
+      }
+    });
+
+    const audioEl = getAudioEl();
+    if (audioEl) {
+      audioEl.addEventListener('timeupdate', () => mvController.onTimeUpdate(audioEl.currentTime));
+      audioEl.addEventListener('seeked', () => mvController.onSeek(audioEl.currentTime));
+    }
+
+    function layoutMvStage() {
+      const stage = document.getElementById('mv-stage');
+      const drawerNow = document.getElementById('drawer-now');
+      if (!stage || stage.classList.contains('hidden')) return;
+      const video = stage.querySelector('video');
+      const r = (video && video.videoWidth > 0 && video.videoHeight > 0)
+        ? (video.videoWidth / video.videoHeight)
+        : (16 / 9);
+      if (stage.classList.contains('mv-fullscreen')) {
+        const maxW = window.innerWidth;
+        const maxH = window.innerHeight;
+        const w = Math.min(maxW, maxH * r);
+        const h = w / r;
+        stage.style.width = '';
+        stage.style.height = '';
+        const wrapper = stage.querySelector('#mv-player-wrapper');
+        if (wrapper) {
+          wrapper.style.width = Math.floor(w) + 'px';
+          wrapper.style.height = Math.floor(h) + 'px';
+        }
+        return;
+      }
+      const wrapper = stage.querySelector('#mv-player-wrapper');
+      if (wrapper) {
+        wrapper.style.width = '';
+        wrapper.style.height = '';
+      }
+      if (!drawerNow) return;
+      const cs = getComputedStyle(drawerNow);
+      const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+      const contentW = Math.max(120, drawerNow.clientWidth - padX);
+      const isLandscape = window.innerWidth > window.innerHeight;
+      const w = isLandscape ? contentW * 0.6 : contentW;
+      const h = w / r;
+      stage.style.width = Math.floor(w) + 'px';
+      stage.style.height = Math.floor(h) + 'px';
+      const overlayEl = document.querySelector('#now-controls, .now-bottom-controls, .player-controls');
+      if (overlayEl) {
+        const ovRect = overlayEl.getBoundingClientRect();
+        const dnRect = drawerNow.getBoundingClientRect();
+        const overlap = Math.max(0, Math.ceil(dnRect.bottom - ovRect.top) + 24);
+        drawerNow.style.paddingBottom = overlap + 'px';
+      }
+    }
+
+    function toggleMvFullscreen(forceState) {
+      const stage = document.getElementById('mv-stage');
+      if (!stage || stage.classList.contains('hidden')) return;
+      const enter = typeof forceState === 'boolean' ? forceState : !stage.classList.contains('mv-fullscreen');
+      stage.classList.toggle('mv-fullscreen', enter);
+      let exitBtn = document.getElementById('mv-fs-exit');
+      if (enter) {
+        if (!exitBtn) {
+          exitBtn = document.createElement('button');
+          exitBtn.id = 'mv-fs-exit';
+          exitBtn.type = 'button';
+          exitBtn.textContent = '✕';
+          exitBtn.setAttribute('aria-label', 'Exit fullscreen');
+          exitBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            toggleMvFullscreen(false);
+          });
+          stage.appendChild(exitBtn);
+        }
+        exitBtn.classList.remove('fs-hidden');
+        stage.onclick = () => {
+          const btn = document.getElementById('mv-fs-exit');
+          if (btn) btn.classList.toggle('fs-hidden');
+        };
+      } else {
+        if (exitBtn) exitBtn.remove();
+        stage.onclick = null;
+      }
+      layoutMvStage();
+    }
+
+    window.addEventListener('mv-loadedmetadata', layoutMvStage);
+    window.addEventListener('resize', layoutMvStage);
+    window.addEventListener('orientationchange', () => setTimeout(layoutMvStage, 120));
+    const drawerNowEl = document.getElementById('drawer-now');
+    if (drawerNowEl && typeof ResizeObserver === 'function') {
+      new ResizeObserver(() => layoutMvStage()).observe(drawerNowEl);
+    }
+
+    const origShowMv = mvController.showMv;
+    mvController.showMv = async (...args) => {
+      const res = await origShowMv(...args);
+      requestAnimationFrame(layoutMvStage);
+      return res;
+    };
+    const origOnTrackChanged = mvController.onTrackChanged;
+    mvController.onTrackChanged = (...args) => {
+      const res = origOnTrackChanged(...args);
+      requestAnimationFrame(layoutMvStage);
+      return res;
+    };
+
     const btnMv = document.getElementById('btn-mv-toggle');
     if (btnMv) {
       btnMv.addEventListener('click', () => {
-        if (typeof state !== 'undefined' && state && state.currentTrack && typeof mv.setTrack === 'function') {
-          mv.setTrack(state.currentTrack);
-        }
-      }, true);
+        if (window.__ECLIPSE_DEBUG__ === true) console.log('[MV_DEBUG] click handler', Date.now());
+        const p = ensureMvPlayer();
+        if (p && p.sync && p.sync.preferredMode === 'video') mvController.hideMv();
+        else mvController.showMv();
+      });
+    }
+    const btnFs = document.getElementById('btn-mv-fullscreen') || document.getElementById('btn-now-fullscreen') || document.querySelector('[data-action="mv-fullscreen"]');
+    if (btnFs) {
+      btnFs.addEventListener('click', () => toggleMvFullscreen());
+    }
+
+    const isDebugBuild = typeof window !== 'undefined' && (window.__ECLIPSE_DEBUG__ === true || (typeof BUILD_INFO !== 'undefined' && !!BUILD_INFO?.debug));
+    if (isDebugBuild) {
+      window.__mvDebug = {
+        getCurrentMvTrack,
+        showMv: (...a) => mvController.showMv(...a),
+        hideMv: (...a) => mvController.hideMv(...a),
+        ensureMvPlayer,
+        layoutMvStage,
+        toggleMvFullscreen,
+        getState: () => (typeof state !== 'undefined' ? state : null),
+      };
+    }
+
+    const btnClose = document.getElementById('mv-close-btn') || document.getElementById('btn-mv-close');
+    if (btnClose) {
+      btnClose.addEventListener('click', () => mvController.hideMv());
     }
   })();

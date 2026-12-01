@@ -160,52 +160,114 @@ function clearCache() {
   storyboardLookupVersionByVid.clear();
 }
 
-function scoreCandidate(candidate, track = {}) {
+const ENABLE_YTM_COUNTERPART = false; // next không trả counterpart cho ATV songId (đã thử gl VN/US, RDAMVM) — Phase 1f
+
+function extractArtistInfo(item) {
+  if (!item || typeof item !== 'object') return '';
+  if (item.author?.name) return String(item.author.name).trim();
+  if (item.author?.text) return String(item.author.text).trim();
+  if (Array.isArray(item.authors) && item.authors.length > 0) {
+    const names = item.authors.map((a) => a?.name || a?.text || '').filter(Boolean);
+    if (names.length > 0) return names.join(', ');
+  }
+  if (Array.isArray(item.artists) && item.artists.length > 0) {
+    const names = item.artists.map((a) => a?.name || a?.text || '').filter(Boolean);
+    if (names.length > 0) return names.join(', ');
+  }
+  if (item.channelTitle) return String(item.channelTitle).trim();
+  if (item.artist) return String(item.artist).trim();
+  const sub = item.subtitle?.text || item.subtitle?.toString?.() || item.flex_columns?.[1]?.title?.text || '';
+  if (sub) {
+    const cleaned = String(sub)
+      .replace(/^Video\s*[•·]\s*/i, '')
+      .split(/[•·]/)[0]
+      .replace(/\b\d[\d.,]*\s*[KMB]?\s*views?\b/gi, '')
+      .replace(/\b\d+:\d+(?::\d+)?\b/g, '')
+      .trim();
+    if (cleaned) return cleaned;
+  }
+  return '';
+}
+
+function parseViewCount(item) {
+  const raw = item?.viewCount ?? item?.view_count?.text ?? item?.short_view_count?.text ?? item?.view_count ?? '';
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  const str = String(raw || '').trim();
+  if (!str) return null;
+  const suffixMatch = str.match(/([\d.,]+)\s*([KMB])\b/i);
+  if (suffixMatch) {
+    const num = parseFloat(suffixMatch[1].replace(/,/g, ''));
+    if (!Number.isFinite(num)) return null;
+    const mult = { K: 1e3, M: 1e6, B: 1e9 }[suffixMatch[2].toUpperCase()] || 1;
+    return Math.round(num * mult);
+  }
+  const digits = str.replace(/[^\d]/g, '');
+  if (!digits) return null;
+  const n = Number(digits);
+  return Number.isFinite(n) ? n : null;
+}
+
+function scoreCandidateDetailed(candidate, track = {}) {
   const candTitleRaw = String(candidate.title?.toString?.() || candidate.title || '');
   const candTitleLower = candTitleRaw.toLowerCase();
-  const candArtistRaw = String(candidate.author?.name || candidate.author?.text || candidate.channelTitle || candidate.artist || '');
+  const candArtistRaw = extractArtistInfo(candidate);
   const trackTitle = String(track.title || '');
   const trackArtist = String(track.artist || '');
   const customQuery = String(track.customQuery || '');
   const trackTitleLower = trackTitle.toLowerCase();
   const intentTextLower = `${trackTitleLower} ${customQuery.toLowerCase()}`.trim();
 
-  let score = 0;
-
-  // Title similarity (up to +0.45)
+  // Title similarity: hits / tokens of original title (up to +0.45)
   const titleTarget = trackTitle || customQuery;
-  const titleSim = tokenOverlap(candTitleRaw, titleTarget);
-  score += titleSim * 0.45;
+  const targetTokens = normalizeText(titleTarget).split(' ').filter(Boolean);
+  const candTokens = new Set(normalizeText(candTitleRaw).split(' ').filter(Boolean));
+  const titleHits = targetTokens.filter((t) => candTokens.has(t)).length;
+  const titleCoverage = targetTokens.length > 0 ? (titleHits / targetTokens.length) : 1;
+  const titleSim = targetTokens.length > 0 ? titleCoverage : 0;
+  const titleScore = titleSim * 0.45;
 
   // Artist / channel match (up to +0.25)
   const normTrackArtist = normalizeText(trackArtist);
+  const channelOverlap = tokenOverlap(candArtistRaw, trackArtist);
   const artistSim = Math.max(
-    tokenOverlap(candArtistRaw, trackArtist),
+    channelOverlap,
     normTrackArtist && normalizeText(candTitleRaw).includes(normTrackArtist) ? 0.8 : 0
   );
-  score += artistSim * 0.25;
+  const artistScore = artistSim * 0.25;
 
-  // Official channel / VEVO bonus (+0.15)
+  // Official channel / VEVO bonus (+0.15) + verified/official artist with channel overlap >= 0.6 (+0.10)
+  const mvType = String(candidate.musicVideoType || candidate.music_video_type || '').toUpperCase();
+  const isOmv = mvType === 'MUSIC_VIDEO_TYPE_OMV';
+  const authorBadges = Array.isArray(candidate.author?.badges) ? candidate.author.badges : [];
+  const hasOfficialBadge = authorBadges.some((b) => /verified|official/i.test(String(b?.label || b?.tooltip || b?.style || '')));
   const isOfficialChannel = Boolean(
+    isOmv ||
     candidate.author?.is_verified ||
     candidate.author?.is_official_artist_channel ||
+    hasOfficialBadge ||
     /vevo|official/i.test(candArtistRaw)
   );
-  if (isOfficialChannel) score += 0.15;
+  const officialChannelBonus = isOfficialChannel ? 0.15 : 0;
+  const verifiedArtistBonus = (isOfficialChannel && channelOverlap >= 0.6) ? 0.10 : 0;
 
-  // Official MV keyword bonus (+0.15)
-  if (/\b(official\s*(music\s*)?video|official\s*mv|m\/v)\b/i.test(candTitleLower)) {
-    score += 0.15;
-  }
+  // Official MV keyword bonus (+0.15) — OMV from YTM counts as confirmed MV
+  const officialMvBonus = (isOmv || /\b(official\s*(music\s*)?video|official\s*mv|m\/v)\b/i.test(candTitleLower)) ? 0.15 : 0;
 
-  // Duration proximity (+0.10 / +0.05 / -0.20)
+  // musicVideoType bonus/penalty (UGC -0.15)
+  const mvTypeScore = mvType === 'MUSIC_VIDEO_TYPE_UGC' ? -0.15 : 0;
+
+  // Duration proximity: longer by 0-90s or within +-15s -> +0.10; shorter >15s -> +0; diff >120s -> -0.20
+  let durationScore = 0;
   const candDur = parseDurationSec(candidate.duration ?? candidate.durationSec);
   const trackDur = parseDurationSec(track.durationSec);
   if (Number.isFinite(candDur) && Number.isFinite(trackDur) && trackDur > 0) {
-    const diff = Math.abs(candDur - trackDur);
-    if (diff <= 15) score += 0.10;
-    else if (diff <= 30) score += 0.05;
-    else if (diff > 90) score -= 0.20;
+    const delta = candDur - trackDur;
+    const absDiff = Math.abs(delta);
+    if ((delta >= 0 && delta <= 90) || absDiff <= 15) {
+      durationScore = 0.10;
+    } else if (absDiff > 120) {
+      durationScore = -0.20;
+    }
   }
 
   // Negative penalties unless original track title or customQuery explicitly contains them
@@ -215,39 +277,96 @@ function scoreCandidate(candidate, track = {}) {
     [/\b(karaoke|instrumental)\b/i, 0.45],
     [/\bcover\b/i, 0.40],
     [/\blive\b/i, 0.25],
+    [/\b(performs?|performance|vmas|awards|concert|show|tour|parody|nhại|chế)\b/i, 0.30],
+    [/\b(behind\s*the\s*scenes|bts|making\s*of|vinahouse|vina\s*house|house|lofi|lo-fi|8d|nightcore|edm|ver\.|version)\b/i, 0.30],
     [/\b(sped\s*up|slowed|reverb)\b/i, 0.40],
     [/\bremix\b/i, 0.30],
     [/\b(reaction|teaser|trailer)\b/i, 0.45],
-    [/\b(shorts?|fan\s*edit|fan\s*made|fmv)\b|#shorts\b/i, 0.45]
+    [/\b(shorts?|fan\s*edit|fan\s*made|fmv|fancam|vertical)\b|#shorts\b/i, 0.45]
   ];
+  let penaltyScore = 0;
   for (const [re, penalty] of penalties) {
     if (re.test(candTitleLower) && !re.test(intentTextLower)) {
-      score -= penalty;
+      penaltyScore -= penalty;
     }
   }
+
+  let score = titleScore + artistScore + officialChannelBonus + verifiedArtistBonus + officialMvBonus + mvTypeScore + durationScore + penaltyScore;
 
   // Never silently auto-select a weak title-only match when artist is known and mismatched
   if (normTrackArtist && artistSim < 0.2) {
     score = Math.min(score, 0.45);
   }
 
-  return Math.max(0, Math.min(1, Number(score.toFixed(4))));
+  const autoSelectable = !(penaltyScore < 0 || titleCoverage < 0.6);
+  const rawScore = Number(score.toFixed(4));
+  const finalScore = Math.max(0, Math.min(1, rawScore));
+  const viewCount = parseViewCount(candidate);
+  return {
+    score: finalScore,
+    rawScore,
+    autoSelectable,
+    titleCoverage: Number(titleCoverage.toFixed(4)),
+    hasOfficialMvKeyword: officialMvBonus > 0,
+    isVerifiedArtistMatch: isOfficialChannel && channelOverlap >= 0.6,
+    viewCount,
+    breakdown: {
+      titleScore: Number(titleScore.toFixed(4)),
+      artistScore: Number(artistScore.toFixed(4)),
+      officialChannelBonus,
+      verifiedArtistBonus,
+      officialMvBonus,
+      durationScore,
+      penaltyScore: Number(penaltyScore.toFixed(4)),
+      viewCount,
+    },
+  };
+}
+
+function scoreCandidate(candidate, track = {}) {
+  return scoreCandidateDetailed(candidate, track).score;
+}
+
+function compareCandidates(a, b) {
+  const rawA = Number.isFinite(a.rawScore) ? a.rawScore : (a.score || 0);
+  const rawB = Number.isFinite(b.rawScore) ? b.rawScore : (b.score || 0);
+  if (Math.abs(rawA - rawB) >= 0.05) {
+    return rawB - rawA;
+  }
+  const kwA = a.hasOfficialMvKeyword ? 1 : 0;
+  const kwB = b.hasOfficialMvKeyword ? 1 : 0;
+  if (kwA !== kwB) return kwB - kwA;
+  const vaA = a.isVerifiedArtistMatch ? 1 : 0;
+  const vaB = b.isVerifiedArtistMatch ? 1 : 0;
+  if (vaA !== vaB) return vaB - vaA;
+  const vcA = Number.isFinite(a.viewCount) ? a.viewCount : -1;
+  const vcB = Number.isFinite(b.viewCount) ? b.viewCount : -1;
+  if (vcA !== vcB) return vcB - vcA;
+  return rawB - rawA;
 }
 
 function normalizeCandidate(item, track) {
   const videoId = item.id || item.videoId;
   if (!videoId || !VIDEO_ID_RE.test(videoId)) return null;
   const title = item.title?.toString?.() || item.title || track.title || '';
-  const artist = item.author?.name || item.author?.text || item.channelTitle || item.artist || track.artist || '';
+  const artist = extractArtistInfo(item) || track.artist || '';
   const durationSec = parseDurationSec(item.duration ?? item.durationSec);
   const thumbnail = item.thumbnail?.[0]?.url || item.thumbnails?.[0]?.url || item.thumbnailUrl || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+  const detailed = scoreCandidateDetailed(item, track);
   return {
     videoId,
     title,
     artist,
     durationSec,
     thumbnail,
-    score: scoreCandidate(item, track)
+    score: detailed.score,
+    rawScore: detailed.rawScore,
+    autoSelectable: detailed.autoSelectable,
+    titleCoverage: detailed.titleCoverage,
+    hasOfficialMvKeyword: detailed.hasOfficialMvKeyword,
+    isVerifiedArtistMatch: detailed.isVerifiedArtistMatch,
+    viewCount: detailed.viewCount,
+    scoreBreakdown: detailed.breakdown,
   };
 }
 
@@ -454,9 +573,40 @@ async function searchViaInnertube({ title, artist, customQuery, durationSec, inn
     return { ok: false, reason: 'EMPTY_QUERY', candidates: [] };
   }
   const yt = innertube || await getInnertube();
-  const seen = new Set();
-  const scored = [];
+  const mergedById = new Map();
+  const mergeRawItem = (item) => {
+    const vid = item?.id || item?.videoId;
+    if (!vid || !VIDEO_ID_RE.test(vid)) return;
+    const prev = mergedById.get(vid);
+    if (!prev) {
+      mergedById.set(vid, { ...item });
+      return;
+    }
+    const prevTitle = String(prev.title?.toString?.() || prev.title || '');
+    const nextTitle = String(item.title?.toString?.() || item.title || '');
+    if (nextTitle.length > prevTitle.length) prev.title = item.title;
+    if (!extractArtistInfo(prev) && extractArtistInfo(item)) {
+      prev.author = item.author || prev.author;
+      prev.authors = item.authors || prev.authors;
+      prev.artists = item.artists || prev.artists;
+      prev.channelTitle = item.channelTitle || prev.channelTitle;
+      prev.subtitle = item.subtitle || prev.subtitle;
+    }
+    if (!prev.musicVideoType && (item.musicVideoType || item.music_video_type)) {
+      prev.musicVideoType = item.musicVideoType || item.music_video_type;
+    }
+    if (!parseViewCount(prev) && parseViewCount(item)) {
+      prev.viewCount = parseViewCount(item);
+    }
+    if (item.author?.is_verified || item.author?.is_official_artist_channel || (Array.isArray(item.author?.badges) && item.author.badges.length > 0)) {
+      prev.author = { ...(prev.author || {}), ...(item.author || {}) };
+    }
+    if (!parseDurationSec(prev.duration ?? prev.durationSec) && parseDurationSec(item.duration ?? item.durationSec)) {
+      prev.duration = item.duration ?? item.durationSec;
+    }
+  };
 
+  let scored = [];
   for (const query of variants) {
     const searches = [];
     if (yt.music && typeof yt.music.search === 'function') {
@@ -468,19 +618,49 @@ async function searchViaInnertube({ title, artist, customQuery, durationSec, inn
     const results = await Promise.all(searches);
     for (const searchRes of results) {
       for (const item of extractInnertubeItems(searchRes)) {
-        const norm = normalizeCandidate(item, { title, artist, customQuery, durationSec });
-        if (!norm || seen.has(norm.videoId)) continue;
-        seen.add(norm.videoId);
-        scored.push(norm);
+        mergeRawItem(item);
       }
     }
-    scored.sort((a, b) => b.score - a.score);
-    if (scored[0] && scored[0].score >= 0.75) {
+    scored = [...mergedById.values()]
+      .map((item) => normalizeCandidate(item, { title, artist, customQuery, durationSec }))
+      .filter(Boolean)
+      .sort(compareCandidates);
+    const bestSelectable = scored.find((c) => c.autoSelectable !== false);
+    if (bestSelectable && bestSelectable.score >= 0.75) {
       break;
     }
   }
 
   return { ok: scored.length > 0, reason: scored.length > 0 ? null : 'NO_RESULTS', candidates: scored.slice(0, 5) };
+}
+
+const counterpartCache = new Map();
+
+async function fetchYtmCounterpart(songId, fetchImpl) {
+  if (!songId || !VIDEO_ID_RE.test(songId)) return null;
+  if (counterpartCache.has(songId)) return counterpartCache.get(songId);
+  const fx = fetchImpl || (typeof globalThis.__eclipseFetch === 'function' ? globalThis.__eclipseFetch : globalThis.fetch);
+  if (typeof fx !== 'function') return null;
+  try {
+    const resp = await fx('https://music.youtube.com/youtubei/v1/next?prettyPrint=false', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0' },
+      body: JSON.stringify({
+        videoId: songId,
+        context: { client: { clientName: 'WEB_REMIX', clientVersion: '1.20240724.01.00', hl: DEFAULT_LANGUAGE, gl: DEFAULT_REGION } },
+      }),
+    });
+    if (!resp.ok) return null;
+    const raw = await resp.json();
+    const str = JSON.stringify(raw);
+    const m = str.match(/"counterpartRenderer":\{"playlistPanelVideoRenderer":\{.*?"videoId":"([A-Za-z0-9_-]{11})"/);
+    const t = str.match(/"counterpartRenderer":\{"playlistPanelVideoRenderer":\{.*?"musicVideoType":"(MUSIC_VIDEO_TYPE_[A-Z_]+)"/);
+    const res = (m && t && t[1] === 'MUSIC_VIDEO_TYPE_OMV') ? { videoId: m[1], musicVideoType: t[1] } : null;
+    counterpartCache.set(songId, res);
+    return res;
+  } catch (_) {
+    return null;
+  }
 }
 
 async function resolveMusicVideo(input, legacyTitle = '', legacyArtist = '') {
@@ -1295,6 +1475,8 @@ module.exports = {
   resolveStoryboardSpec,
   isTrustedStoryboardUrl,
   scoreCandidate,
+  scoreCandidateDetailed,
+  extractArtistInfo,
   normalizeText,
   parseIsoDurationSec,
   redactApiKey,

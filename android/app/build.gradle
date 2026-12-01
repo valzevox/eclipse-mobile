@@ -50,6 +50,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix ".debug"
+        }
         release {
             def ks = System.getenv("ECLIPSE_KEYSTORE") ?: "eclipse-release.jks"
             File ksFile = file(ks)

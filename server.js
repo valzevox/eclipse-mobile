@@ -7226,10 +7226,7 @@ const readBody = (req) => {
   return req._bodyPromise;
 };
 
-const server = http.createServer(guardHandler(async (req, res) => {
-  if (req.method === 'POST' && (req.url || '').startsWith('/api/ytm/mv/')) {
-    readBody(req);
-  }
+const _mvServerHandler = guardHandler(async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Headers', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -7354,7 +7351,7 @@ const server = http.createServer(guardHandler(async (req, res) => {
         return res.end(JSON.stringify({ success: false, error: 'songId and mvVideoId are required', code: 'INTERNAL' }));
       }
       const mapping = await mvMappingStore.saveManualOverride(songId, { mvVideoId, offsetMs });
-      ytmMv.invalidateSongCache(songId);
+      if (typeof ytmMv.invalidateSongCache === 'function') ytmMv.invalidateSongCache(songId);
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ success: true, mapping }));
     } catch (e) {
@@ -7368,13 +7365,14 @@ const server = http.createServer(guardHandler(async (req, res) => {
       const body = await readBody(req);
       const parsed = body ? JSON.parse(body) : {};
       const songId = String(parsed.songId || '').trim();
-      const clearOverride = Boolean(parsed.clearOverride);
+      const unavailable = Boolean(parsed.unavailable);
+      let mapping = null;
       if (songId) {
-        if (clearOverride) await mvMappingStore.invalidateMapping(songId);
-        ytmMv.invalidateSongCache(songId);
+        mapping = await mvMappingStore.invalidateMapping(songId, { unavailable });
+        if (typeof ytmMv.invalidateSongCache === 'function') ytmMv.invalidateSongCache(songId);
       }
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({ success: true }));
+      return res.end(JSON.stringify({ success: true, mapping }));
     } catch (e) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ success: false, error: e.message, code: mapMvErrorCode(e) }));
@@ -8127,7 +8125,14 @@ const server = http.createServer(guardHandler(async (req, res) => {
 
   res.writeHead(404);
   res.end('Not found');
-}));
+});
+
+const server = http.createServer((req, res) => {
+  if (req.method === 'POST' && (req.url || '').startsWith('/api/ytm/mv/')) {
+    readBody(req);
+  }
+  return _mvServerHandler(req, res);
+});
 
 function startServer(port = PORT) {
   if (server.listening) {
