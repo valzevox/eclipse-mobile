@@ -1,0 +1,1200 @@
+[
+  {
+    "method": "A_hlsjs",
+    "engine": "hls.js",
+    "canPlayType": "maybe",
+    "videoId": "hGu7BVQy5G0",
+    "clientName": "VISIONOS",
+    "quality": "720p",
+    "tag": "r1-audio",
+    "stalls": 6,
+    "fragBytes": 11043082,
+    "fragMs": 2078,
+    "ok": true,
+    "hlsErrors": [],
+    "driftRef": "audio-251",
+    "playability": "OK",
+    "variant": {
+      "height": 720,
+      "codecs": "avc1.4D401F,mp4a.40.2",
+      "bandwidth": 1642357
+    },
+    "firstFrameMs": 1812,
+    "resolution": "1280x720",
+    "startupOffsetSec": -0.964,
+    "driftPreSeek": {
+      "avg": -0.076,
+      "p95": 0.116,
+      "max": 0.13,
+      "slope": 0.0765,
+      "hardSeekCount": 0
+    },
+    "seek50Ms": 621,
+    "driftPostSeek": {
+      "avg": -0.145,
+      "p95": 0.501,
+      "max": 0.505,
+      "slope": 2.0319,
+      "hardSeekCount": 5
+    }
+  },
+  {
+    "method": "A_hlsjs",
+    "engine": "hls.js",
+    "canPlayType": "maybe",
+    "videoId": "hGu7BVQy5G0",
+    "clientName": "VISIONOS",
+    "quality": "720p",
+    "tag": "r1-noAudio",
+    "stalls": 3,
+    "fragBytes": 11043338,
+    "fragMs": 2206,
+    "ok": true,
+    "hlsErrors": [
+      {
+        "type": "mediaError",
+        "details": "bufferSeekOverHole",
+        "fatal": false
+      }
+    ],
+    "driftRef": "wallclock",
+    "playability": "OK",
+    "variant": {
+      "height": 720,
+      "codecs": "avc1.4D401F,mp4a.40.2",
+      "bandwidth": 1642357
+    },
+    "firstFrameMs": 1113,
+    "resolution": "1280x720",
+    "driftPreSeek": {
+      "avg": 0,
+      "p95": 0,
+      "max": 0,
+      "slope": 0,
+      "hardSeekCount": 0
+    },
+    "seek50Ms": 454,
+    "driftPostSeek": {
+      "avg": -0.007,
+      "p95": 0.008,
+      "max": 0.008,
+      "slope": 0.0001,
+      "hardSeekCount": 0
+    }
+  },
+  {
+    "method": "A_native",
+    "engine": "native-hls",
+    "canPlayType": "maybe",
+    "videoId": "hGu7BVQy5G0",
+    "clientName": "VISIONOS",
+    "quality": "720p",
+    "tag": "r1-native",
+    "stalls": 9,
+    "fragBytes": 0,
+    "fragMs": 0,
+    "ok": true,
+    "hlsErrors": [],
+    "driftRef": "audio-251",
+    "playability": "OK",
+    "firstFrameMs": 744,
+    "resolution": "0x0",
+    "startupOffsetSec": -0.422,
+    "driftPreSeek": {
+      "avg": -0.173,
+      "p95": 1.184,
+      "max": 1.571,
+      "slope": 2.3513,
+      "hardSeekCount": 6
+    },
+    "seek50Ms": 3,
+    "driftPostSeek": {
+      "avg": 0.008,
+      "p95": 0.015,
+      "max": 0.108,
+      "slope": 0.1162,
+      "hardSeekCount": 0
+    }
+  },
+  {
+    "method": "C_IFRAME",
+    "videoId": "hGu7BVQy5G0",
+    "round": 1,
+    "summary": [
+      {
+        "t": 0.02,
+        "ps": 1
+      },
+      {
+        "t": 1.2
+      },
+      {
+        "t": 2.26
+      },
+      {
+        "t": 3.06
+      },
+      {
+        "t": 4.12
+      },
+      {
+        "t": 5.18
+      },
+      {
+        "t": 6.25
+      },
+      {
+        "t": 7.04
+      },
+      {
+        "t": 8.1
+      },
+      {
+        "t": 9.17
+      },
+      {
+        "t": 10.23
+      },
+      {
+        "t": 11.03
+      },
+      {
+        "t": 12.09
+      },
+      {
+        "t": 13.16
+      },
+      {
+        "t": 14.21
+      },
+      {
+        "t": 15.01
+      },
+      {
+        "t": 16.07
+      },
+      {
+        "t": 17.14
+      },
+      {
+        "t": 90,
+        "ps": 3
+      },
+      {
+        "t": 91.01
+      }
+    ],
+    "ok": true,
+    "driftRef": "audio-251",
+    "firstFrameMs": 2800,
+    "seek50Ms": 2000,
+    "driftStats": {
+      "avg": 7.046,
+      "p95": 69.611,
+      "max": 69.767,
+      "slope": 0
+    }
+  },
+  {
+    "method": "A_hlsjs",
+    "engine": "hls.js",
+    "canPlayType": "maybe",
+    "videoId": "Llw9Q6akRo4",
+    "clientName": "VISIONOS",
+    "quality": "720p",
+    "tag": "r1-audio",
+    "stalls": 3,
+    "fragBytes": 11353730,
+    "fragMs": 2105,
+    "ok": true,
+    "hlsErrors": [],
+    "driftRef": "audio-251",
+    "playability": "OK",
+    "variant": {
+      "height": 720,
+      "codecs": "avc1.4D401F,mp4a.40.2",
+      "bandwidth": 1655182
+    },
+    "firstFrameMs": 1142,
+    "resolution": "1280x720",
+    "startupOffsetSec": -0.948,
+    "driftPreSeek": {
+      "avg": -0.079,
+      "p95": 0.156,
+      "max": 0.174,
+      "slope": 0.2528,
+      "hardSeekCount": 0
+    },
+    "seek50Ms": 269,
+    "driftPostSeek": {
+      "avg": -0.089,
+      "p95": 0.18,
+      "max": 0.186,
+      "slope": 0.5598,
+      "hardSeekCount": 0
+    }
+  },
+  {
+    "method": "A_hlsjs",
+    "engine": "hls.js",
+    "canPlayType": "maybe",
+    "videoId": "Llw9Q6akRo4",
+    "clientName": "VISIONOS",
+    "quality": "720p",
+    "tag": "r1-noAudio",
+    "stalls": 2,
+    "fragBytes": 11352723,
+    "fragMs": 2097,
+    "ok": true,
+    "hlsErrors": [],
+    "driftRef": "wallclock",
+    "playability": "OK",
+    "variant": {
+      "height": 720,
+      "codecs": "avc1.4D401F,mp4a.40.2",
+      "bandwidth": 1655182
+    },
+    "firstFrameMs": 919,
+    "resolution": "1280x720",
+    "driftPreSeek": {
+      "avg": 0,
+      "p95": 0,
+      "max": 0,
+      "slope": -0.0001,
+      "hardSeekCount": 0
+    },
+    "seek50Ms": 206,
+    "driftPostSeek": {
+      "avg": 0,
+      "p95": 0,
+      "max": 0,
+      "slope": 0,
+      "hardSeekCount": 0
+    }
+  },
+  {
+    "method": "A_native",
+    "engine": "native-hls",
+    "canPlayType": "maybe",
+    "videoId": "Llw9Q6akRo4",
+    "clientName": "VISIONOS",
+    "quality": "720p",
+    "tag": "r1-native",
+    "stalls": 34,
+    "fragBytes": 0,
+    "fragMs": 0,
+    "ok": true,
+    "hlsErrors": [],
+    "driftRef": "audio-251",
+    "playability": "OK",
+    "firstFrameMs": 943,
+    "resolution": "0x0",
+    "startupOffsetSec": -0.459,
+    "driftPreSeek": {
+      "avg": -0.226,
+      "p95": 1.223,
+      "max": 1.603,
+      "slope": 1.5974,
+      "hardSeekCount": 11
+    },
+    "seek50Ms": 3,
+    "driftPostSeek": {
+      "avg": -0.37,
+      "p95": 0.506,
+      "max": 0.509,
+      "slope": -0.2992,
+      "hardSeekCount": 20
+    }
+  },
+  {
+    "method": "C_IFRAME",
+    "videoId": "Llw9Q6akRo4",
+    "round": 1,
+    "summary": [
+      {
+        "t": 0.02,
+        "ps": 1
+      },
+      {
+        "t": 1.25
+      },
+      {
+        "t": 2.04
+      },
+      {
+        "t": 3.11
+      },
+      {
+        "t": 4.17
+      },
+      {
+        "t": 5.23
+      },
+      {
+        "t": 6.03
+      },
+      {
+        "t": 7.09
+      },
+      {
+        "t": 8.15
+      },
+      {
+        "t": 9.22
+      },
+      {
+        "t": 10.01
+      },
+      {
+        "t": 11.08
+      },
+      {
+        "t": 12.14
+      },
+      {
+        "t": 13.2
+      },
+      {
+        "t": 14.26
+      },
+      {
+        "t": 15.06
+      },
+      {
+        "t": 16.12
+      },
+      {
+        "t": 17.18
+      },
+      {
+        "t": 18.25
+      },
+      {
+        "t": 90,
+        "ps": 3
+      },
+      {
+        "t": 91.01
+      }
+    ],
+    "ok": true,
+    "driftRef": "audio-251",
+    "firstFrameMs": 1367,
+    "seek50Ms": 2000,
+    "driftStats": {
+      "avg": 7.483,
+      "p95": 69.811,
+      "max": 69.923,
+      "slope": 0
+    }
+  },
+  {
+    "method": "A_hlsjs",
+    "engine": "hls.js",
+    "canPlayType": "maybe",
+    "videoId": "2Vv-BfVoq4g",
+    "clientName": "VISIONOS",
+    "quality": "720p",
+    "tag": "r1-audio",
+    "stalls": 6,
+    "fragBytes": 12613662,
+    "fragMs": 2525,
+    "ok": true,
+    "hlsErrors": [],
+    "driftRef": "audio-251",
+    "playability": "OK",
+    "variant": {
+      "height": 720,
+      "codecs": "avc1.4D401F,mp4a.40.2",
+      "bandwidth": 1573226
+    },
+    "firstFrameMs": 987,
+    "resolution": "1280x720",
+    "startupOffsetSec": -0.772,
+    "driftPreSeek": {
+      "avg": -0.071,
+      "p95": 0.081,
+      "max": 0.099,
+      "slope": 0.0242,
+      "hardSeekCount": 0
+    },
+    "seek50Ms": 1386,
+    "driftPostSeek": {
+      "avg": -0.162,
+      "p95": 0.274,
+      "max": 1.325,
+      "slope": 2.3689,
+      "hardSeekCount": 1
+    }
+  },
+  {
+    "method": "A_hlsjs",
+    "engine": "hls.js",
+    "canPlayType": "maybe",
+    "videoId": "2Vv-BfVoq4g",
+    "clientName": "VISIONOS",
+    "quality": "720p",
+    "tag": "r1-noAudio",
+    "stalls": 2,
+    "fragBytes": 12613509,
+    "fragMs": 2044,
+    "ok": true,
+    "hlsErrors": [],
+    "driftRef": "wallclock",
+    "playability": "OK",
+    "variant": {
+      "height": 720,
+      "codecs": "avc1.4D401F,mp4a.40.2",
+      "bandwidth": 1573226
+    },
+    "firstFrameMs": 708,
+    "resolution": "1280x720",
+    "driftPreSeek": {
+      "avg": 0,
+      "p95": 0,
+      "max": 0,
+      "slope": 0,
+      "hardSeekCount": 0
+    },
+    "seek50Ms": 1067,
+    "driftPostSeek": {
+      "avg": 0,
+      "p95": 0,
+      "max": 0,
+      "slope": 0.0001,
+      "hardSeekCount": 0
+    }
+  },
+  {
+    "method": "A_native",
+    "engine": "native-hls",
+    "canPlayType": "maybe",
+    "videoId": "2Vv-BfVoq4g",
+    "clientName": "VISIONOS",
+    "quality": "720p",
+    "tag": "r1-native",
+    "stalls": 1,
+    "fragBytes": 0,
+    "fragMs": 0,
+    "ok": false,
+    "hlsErrors": [],
+    "driftRef": "audio-251",
+    "playability": "OK",
+    "playErr": "Failed to load because no supported source was found.",
+    "error": "playing timeout",
+    "readyState": 0
+  },
+  {
+    "method": "C_IFRAME",
+    "videoId": "2Vv-BfVoq4g",
+    "round": 1,
+    "summary": [
+      {
+        "t": 0.02,
+        "ps": 1
+      },
+      {
+        "t": 1.03
+      },
+      {
+        "t": 2.09
+      },
+      {
+        "t": 3.15
+      },
+      {
+        "t": 4.22
+      },
+      {
+        "t": 5.01
+      },
+      {
+        "t": 6.08
+      },
+      {
+        "t": 7.14
+      },
+      {
+        "t": 8.2
+      },
+      {
+        "t": 9.26
+      },
+      {
+        "t": 10.06
+      },
+      {
+        "t": 11.12
+      },
+      {
+        "t": 12.18
+      },
+      {
+        "t": 13.25
+      },
+      {
+        "t": 14.04
+      },
+      {
+        "t": 15.11
+      },
+      {
+        "t": 16.17
+      },
+      {
+        "t": 17.23
+      },
+      {
+        "t": 18.03
+      },
+      {
+        "t": 90,
+        "ps": 3
+      },
+      {
+        "t": 91.01
+      }
+    ],
+    "ok": true,
+    "driftRef": "audio-251",
+    "firstFrameMs": 1512,
+    "seek50Ms": 2001,
+    "driftStats": {
+      "avg": 6.644,
+      "p95": 69.585,
+      "max": 69.881,
+      "slope": 0
+    }
+  },
+  {
+    "method": "A_hlsjs",
+    "engine": "hls.js",
+    "canPlayType": "maybe",
+    "videoId": "hGu7BVQy5G0",
+    "clientName": "VISIONOS",
+    "quality": "720p",
+    "tag": "r2-audio",
+    "stalls": 7,
+    "fragBytes": 11042890,
+    "fragMs": 1844,
+    "ok": true,
+    "hlsErrors": [
+      {
+        "type": "mediaError",
+        "details": "bufferStalledError",
+        "fatal": false
+      },
+      {
+        "type": "mediaError",
+        "details": "bufferNudgeOnStall",
+        "fatal": false
+      }
+    ],
+    "driftRef": "audio-251",
+    "playability": "OK",
+    "variant": {
+      "height": 720,
+      "codecs": "avc1.4D401F,mp4a.40.2",
+      "bandwidth": 1642357
+    },
+    "firstFrameMs": 1034,
+    "resolution": "1280x720",
+    "startupOffsetSec": -0.801,
+    "driftPreSeek": {
+      "avg": -0.084,
+      "p95": 0.16,
+      "max": 0.183,
+      "slope": 0.2321,
+      "hardSeekCount": 0
+    },
+    "seek50Ms": 635,
+    "driftPostSeek": {
+      "avg": -0.155,
+      "p95": 0.502,
+      "max": 0.51,
+      "slope": 2.1418,
+      "hardSeekCount": 5
+    }
+  },
+  {
+    "method": "A_hlsjs",
+    "engine": "hls.js",
+    "canPlayType": "maybe",
+    "videoId": "hGu7BVQy5G0",
+    "clientName": "VISIONOS",
+    "quality": "720p",
+    "tag": "r2-noAudio",
+    "stalls": 4,
+    "fragBytes": 11043082,
+    "fragMs": 1886,
+    "ok": true,
+    "hlsErrors": [
+      {
+        "type": "mediaError",
+        "details": "bufferSeekOverHole",
+        "fatal": false
+      }
+    ],
+    "driftRef": "wallclock",
+    "playability": "OK",
+    "variant": {
+      "height": 720,
+      "codecs": "avc1.4D401F,mp4a.40.2",
+      "bandwidth": 1642357
+    },
+    "firstFrameMs": 809,
+    "resolution": "1280x720",
+    "driftPreSeek": {
+      "avg": -0.015,
+      "p95": 0.015,
+      "max": 0.015,
+      "slope": -0.0001,
+      "hardSeekCount": 0
+    },
+    "seek50Ms": 603,
+    "driftPostSeek": {
+      "avg": -0.01,
+      "p95": 0.01,
+      "max": 0.01,
+      "slope": 0,
+      "hardSeekCount": 0
+    }
+  },
+  {
+    "method": "A_native",
+    "engine": "native-hls",
+    "canPlayType": "maybe",
+    "videoId": "hGu7BVQy5G0",
+    "clientName": "VISIONOS",
+    "quality": "720p",
+    "tag": "r2-native",
+    "stalls": 10,
+    "fragBytes": 0,
+    "fragMs": 0,
+    "ok": true,
+    "hlsErrors": [],
+    "driftRef": "audio-251",
+    "playability": "OK",
+    "firstFrameMs": 546,
+    "resolution": "0x0",
+    "startupOffsetSec": -0.177,
+    "driftPreSeek": {
+      "avg": -0.036,
+      "p95": 0.916,
+      "max": 1.282,
+      "slope": 3.1243,
+      "hardSeekCount": 7
+    },
+    "seek50Ms": 3,
+    "driftPostSeek": {
+      "avg": -0.001,
+      "p95": 0.021,
+      "max": 0.067,
+      "slope": 0.0624,
+      "hardSeekCount": 0
+    }
+  },
+  {
+    "method": "C_IFRAME",
+    "videoId": "hGu7BVQy5G0",
+    "round": 2,
+    "summary": [
+      {
+        "t": 0.05,
+        "ps": 1
+      },
+      {
+        "t": 1.03
+      },
+      {
+        "t": 2.09
+      },
+      {
+        "t": 3.15
+      },
+      {
+        "t": 4.21
+      },
+      {
+        "t": 5.01
+      },
+      {
+        "t": 6.07
+      },
+      {
+        "t": 7.14
+      },
+      {
+        "t": 8.2
+      },
+      {
+        "t": 9.26
+      },
+      {
+        "t": 10.06
+      },
+      {
+        "t": 11.12
+      },
+      {
+        "t": 12.18
+      },
+      {
+        "t": 13.24
+      },
+      {
+        "t": 14.04
+      },
+      {
+        "t": 15.1
+      },
+      {
+        "t": 16.17
+      },
+      {
+        "t": 17.23
+      },
+      {
+        "t": 18.03
+      },
+      {
+        "t": 90,
+        "ps": 3
+      },
+      {
+        "t": 91.02
+      }
+    ],
+    "ok": true,
+    "driftRef": "audio-251",
+    "firstFrameMs": 1480,
+    "seek50Ms": 2000,
+    "driftStats": {
+      "avg": 6.799,
+      "p95": 69.762,
+      "max": 69.967,
+      "slope": 0
+    }
+  },
+  {
+    "method": "A_hlsjs",
+    "engine": "hls.js",
+    "canPlayType": "maybe",
+    "videoId": "Llw9Q6akRo4",
+    "clientName": "VISIONOS",
+    "quality": "720p",
+    "tag": "r2-audio",
+    "stalls": 5,
+    "fragBytes": 11352352,
+    "fragMs": 2215,
+    "ok": true,
+    "hlsErrors": [],
+    "driftRef": "audio-251",
+    "playability": "OK",
+    "variant": {
+      "height": 720,
+      "codecs": "avc1.4D401F,mp4a.40.2",
+      "bandwidth": 1655182
+    },
+    "firstFrameMs": 1056,
+    "resolution": "1280x720",
+    "startupOffsetSec": -0.855,
+    "driftPreSeek": {
+      "avg": -0.083,
+      "p95": 0.15,
+      "max": 0.173,
+      "slope": 0.1924,
+      "hardSeekCount": 0
+    },
+    "seek50Ms": 246,
+    "driftPostSeek": {
+      "avg": -0.086,
+      "p95": 0.164,
+      "max": 0.172,
+      "slope": 0.4111,
+      "hardSeekCount": 0
+    }
+  },
+  {
+    "method": "A_hlsjs",
+    "engine": "hls.js",
+    "canPlayType": "maybe",
+    "videoId": "Llw9Q6akRo4",
+    "clientName": "VISIONOS",
+    "quality": "720p",
+    "tag": "r2-noAudio",
+    "stalls": 3,
+    "fragBytes": 11352511,
+    "fragMs": 1939,
+    "ok": true,
+    "hlsErrors": [],
+    "driftRef": "wallclock",
+    "playability": "OK",
+    "variant": {
+      "height": 720,
+      "codecs": "avc1.4D401F,mp4a.40.2",
+      "bandwidth": 1655182
+    },
+    "firstFrameMs": 787,
+    "resolution": "1280x720",
+    "driftPreSeek": {
+      "avg": 0,
+      "p95": 0,
+      "max": 0,
+      "slope": 0,
+      "hardSeekCount": 0
+    },
+    "seek50Ms": 294,
+    "driftPostSeek": {
+      "avg": -0.002,
+      "p95": 0.002,
+      "max": 0.002,
+      "slope": 0,
+      "hardSeekCount": 0
+    }
+  },
+  {
+    "method": "A_native",
+    "engine": "native-hls",
+    "canPlayType": "maybe",
+    "videoId": "Llw9Q6akRo4",
+    "clientName": "VISIONOS",
+    "quality": "720p",
+    "tag": "r2-native",
+    "stalls": 31,
+    "fragBytes": 0,
+    "fragMs": 0,
+    "ok": true,
+    "hlsErrors": [],
+    "driftRef": "audio-251",
+    "playability": "OK",
+    "firstFrameMs": 799,
+    "resolution": "0x0",
+    "startupOffsetSec": -0.234,
+    "driftPreSeek": {
+      "avg": -0.087,
+      "p95": 0.988,
+      "max": 1.323,
+      "slope": 1.4932,
+      "hardSeekCount": 9
+    },
+    "seek50Ms": 1,
+    "driftPostSeek": {
+      "avg": -0.369,
+      "p95": 0.505,
+      "max": 0.59,
+      "slope": -0.1042,
+      "hardSeekCount": 19
+    }
+  },
+  {
+    "method": "C_IFRAME",
+    "videoId": "Llw9Q6akRo4",
+    "round": 2,
+    "summary": [
+      {
+        "t": 0.03,
+        "ps": 1
+      },
+      {
+        "t": 1.02
+      },
+      {
+        "t": 2.09
+      },
+      {
+        "t": 3.15
+      },
+      {
+        "t": 4.21
+      },
+      {
+        "t": 5.01
+      },
+      {
+        "t": 6.07
+      },
+      {
+        "t": 7.13
+      },
+      {
+        "t": 8.2
+      },
+      {
+        "t": 9.26
+      },
+      {
+        "t": 10.06
+      },
+      {
+        "t": 11.12
+      },
+      {
+        "t": 12.18
+      },
+      {
+        "t": 13.24
+      },
+      {
+        "t": 14.04
+      },
+      {
+        "t": 15.1
+      },
+      {
+        "t": 16.16
+      },
+      {
+        "t": 17.23
+      },
+      {
+        "t": 18.02
+      },
+      {
+        "t": 90,
+        "ps": 3
+      },
+      {
+        "t": 91.01
+      }
+    ],
+    "ok": true,
+    "driftRef": "audio-251",
+    "firstFrameMs": 2001,
+    "seek50Ms": 2001,
+    "driftStats": {
+      "avg": 6.474,
+      "p95": 69.748,
+      "max": 69.95,
+      "slope": 0
+    }
+  },
+  {
+    "method": "A_hlsjs",
+    "engine": "hls.js",
+    "canPlayType": "maybe",
+    "videoId": "2Vv-BfVoq4g",
+    "clientName": "VISIONOS",
+    "quality": "720p",
+    "tag": "r2-audio",
+    "stalls": 8,
+    "fragBytes": 12613713,
+    "fragMs": 2543,
+    "ok": true,
+    "hlsErrors": [
+      {
+        "type": "mediaError",
+        "details": "bufferStalledError",
+        "fatal": false
+      },
+      {
+        "type": "mediaError",
+        "details": "bufferNudgeOnStall",
+        "fatal": false
+      }
+    ],
+    "driftRef": "audio-251",
+    "playability": "OK",
+    "variant": {
+      "height": 720,
+      "codecs": "avc1.4D401F,mp4a.40.2",
+      "bandwidth": 1573226
+    },
+    "firstFrameMs": 1195,
+    "resolution": "1280x720",
+    "startupOffsetSec": -0.998,
+    "driftPreSeek": {
+      "avg": -0.087,
+      "p95": 0.196,
+      "max": 0.214,
+      "slope": 0.4082,
+      "hardSeekCount": 0
+    },
+    "seek50Ms": 1533,
+    "driftPostSeek": {
+      "avg": -0.214,
+      "p95": 0.502,
+      "max": 1.473,
+      "slope": 3.4164,
+      "hardSeekCount": 8
+    }
+  },
+  {
+    "method": "A_hlsjs",
+    "engine": "hls.js",
+    "canPlayType": "maybe",
+    "videoId": "2Vv-BfVoq4g",
+    "clientName": "VISIONOS",
+    "quality": "720p",
+    "tag": "r2-noAudio",
+    "stalls": 2,
+    "fragBytes": 12613611,
+    "fragMs": 2332,
+    "ok": true,
+    "hlsErrors": [],
+    "driftRef": "wallclock",
+    "playability": "OK",
+    "variant": {
+      "height": 720,
+      "codecs": "avc1.4D401F,mp4a.40.2",
+      "bandwidth": 1573226
+    },
+    "firstFrameMs": 854,
+    "resolution": "1280x720",
+    "driftPreSeek": {
+      "avg": 0,
+      "p95": 0,
+      "max": 0,
+      "slope": 0,
+      "hardSeekCount": 0
+    },
+    "seek50Ms": 1234,
+    "driftPostSeek": {
+      "avg": 0,
+      "p95": 0,
+      "max": 0,
+      "slope": 0.0001,
+      "hardSeekCount": 0
+    }
+  },
+  {
+    "method": "A_native",
+    "engine": "native-hls",
+    "canPlayType": "maybe",
+    "videoId": "2Vv-BfVoq4g",
+    "clientName": "VISIONOS",
+    "quality": "720p",
+    "tag": "r2-native",
+    "stalls": 1,
+    "fragBytes": 0,
+    "fragMs": 0,
+    "ok": false,
+    "hlsErrors": [],
+    "driftRef": "audio-251",
+    "playability": "OK",
+    "playErr": "Failed to load because no supported source was found.",
+    "error": "playing timeout",
+    "readyState": 0
+  },
+  {
+    "method": "C_IFRAME",
+    "videoId": "2Vv-BfVoq4g",
+    "round": 2,
+    "summary": [
+      {
+        "t": 0.03,
+        "ps": 1
+      },
+      {
+        "t": 1.02
+      },
+      {
+        "t": 2.08
+      },
+      {
+        "t": 3.14
+      },
+      {
+        "t": 4.21
+      },
+      {
+        "t": 5
+      },
+      {
+        "t": 6.07
+      },
+      {
+        "t": 7.13
+      },
+      {
+        "t": 8.19
+      },
+      {
+        "t": 9.25
+      },
+      {
+        "t": 10.05
+      },
+      {
+        "t": 11.11
+      },
+      {
+        "t": 12.17
+      },
+      {
+        "t": 13.24
+      },
+      {
+        "t": 14.03
+      },
+      {
+        "t": 15.1
+      },
+      {
+        "t": 16.16
+      },
+      {
+        "t": 17.22
+      },
+      {
+        "t": 18.02
+      },
+      {
+        "t": 90,
+        "ps": 3
+      },
+      {
+        "t": 91.01
+      }
+    ],
+    "ok": true,
+    "driftRef": "audio-251",
+    "firstFrameMs": 1251,
+    "seek50Ms": 2000,
+    "driftStats": {
+      "avg": 6.929,
+      "p95": 69.797,
+      "max": 70.021,
+      "slope": 0
+    }
+  },
+  {
+    "method": "A_hlsjs",
+    "engine": "hls.js",
+    "canPlayType": "maybe",
+    "videoId": "hGu7BVQy5G0",
+    "clientName": "VISIONOS",
+    "quality": "360p",
+    "tag": "q-audio",
+    "stalls": 4,
+    "fragBytes": 4690179,
+    "fragMs": 1382,
+    "ok": true,
+    "hlsErrors": [],
+    "driftRef": "audio-251",
+    "playability": "OK",
+    "variant": {
+      "height": 360,
+      "codecs": "avc1.4D401E,mp4a.40.2",
+      "bandwidth": 801913
+    },
+    "firstFrameMs": 976,
+    "resolution": "640x360",
+    "startupOffsetSec": -0.818,
+    "driftPreSeek": {
+      "avg": -0.071,
+      "p95": 0.091,
+      "max": 0.109,
+      "slope": 0.0455,
+      "hardSeekCount": 0
+    },
+    "seek50Ms": 311,
+    "driftPostSeek": {
+      "avg": -0.087,
+      "p95": 0.167,
+      "max": 0.185,
+      "slope": 0.4748,
+      "hardSeekCount": 0
+    }
+  }
+]
