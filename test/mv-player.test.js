@@ -35,3 +35,9 @@ test('www/ bundle includes mv-player.js', () => {
   const wwwDir = path.join(__dirname, '..', 'www');
   assert.ok(fs.existsSync(path.join(wwwDir, 'mv-player.js')));
 });
+
+test('index.html includes #mv-player-wrapper and #btn-mv-toggle', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  assert.ok(html.includes('id="mv-player-wrapper"'));
+  assert.ok(html.includes('id="btn-mv-toggle"'));
+});
