@@ -19901,7 +19901,7 @@ async function fetchAndApplyTranslation() {
   // ---- the icon on the Home button: the classic glyph, Eclipse's app icon or one of its styles, or your own ----
   var HOME_ICONS = [
     { id: 'classic', label: 'Classic' },
-    { id: 'eclipse', label: 'Eclipse', src: 'assets/eclipse.svg' },
+    { id: 'eclipse', label: 'Eclipse', src: 'assets/icon.png' },
     { id: '01-default', label: 'Default' },
     { id: '02-editor', label: 'Editor' },
     { id: '03-orbit', label: 'Orbit' },
