@@ -41,3 +41,14 @@ test('index.html includes #mv-player-wrapper and #btn-mv-toggle', () => {
   assert.ok(html.includes('id="mv-player-wrapper"'));
   assert.ok(html.includes('id="btn-mv-toggle"'));
 });
+
+test('styles.css includes .mv-player-wrapper and mobile .lyrics-header-actions scroll fix', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'styles.css'), 'utf8');
+  assert.ok(css.includes('.mv-player-wrapper'));
+  assert.ok(css.includes('.lyrics-header-actions'));
+});
+
+test('server.js exposes /api/ytm/mv route', () => {
+  const srv = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  assert.ok(srv.includes("'/api/ytm/mv'"));
+});

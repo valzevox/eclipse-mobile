@@ -24,6 +24,7 @@ const { copyStreamToCache } = require('./cache-copy');
 const streamSource = require('./stream-source');
 const ytFast = require('./yt-fast');
 const YtmAuthManager = require('./ytm-auth');
+const ytmMv = require('./ytm-mv');
 const ytmAuth = new YtmAuthManager(DATA_DIR);
 
 // request headers yt-dlp would use for each media URL it resolved (#17), for the audio proxy
@@ -7251,6 +7252,20 @@ const server = http.createServer(guardHandler(async (req, res) => {
   if (parsedUrl.pathname === '/api/lyrics-stream' && req.headers.origin) {
     res.writeHead(403, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ success: false, error: 'forbidden' }));
+  }
+
+  if (parsedUrl.pathname === '/api/ytm/mv') {
+    const id = (parsedUrl.query.id || '').toString();
+    const title = (parsedUrl.query.title || '').toString();
+    const artist = (parsedUrl.query.artist || '').toString();
+    try {
+      const data = await ytmMv.resolveMusicVideo(id, title, artist);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ success: true, ...data }));
+    } catch (e) {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ success: false, error: e.message }));
+    }
   }
 
   if (parsedUrl.pathname === '/api/ytm/login-url') {

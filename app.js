@@ -21330,3 +21330,27 @@ document.addEventListener('DOMContentLoaded', () => {
       checkMobileAppUpdate();
     }, 100);
   }
+
+  // ---- MV Player mobile wiring ----
+  (function setupMobileMvPlayer() {
+    if (typeof window.EclipseMvPlayer !== 'function') return;
+    const audioEl = document.getElementById('audio-player') || document.querySelector('audio');
+    const mv = new window.EclipseMvPlayer({
+      btnToggleMvId: 'btn-mv-toggle',
+      audioElement: audioEl,
+      apiBase: typeof API_BASE === 'string' ? API_BASE : ''
+    });
+    window.eclipseMvPlayer = mv;
+    const popout = document.getElementById('btn-mv-popout');
+    if (popout && mv.wrapper) {
+      popout.addEventListener('click', () => mv.wrapper.classList.toggle('expanded'));
+    }
+    const btnMv = document.getElementById('btn-mv-toggle');
+    if (btnMv) {
+      btnMv.addEventListener('click', () => {
+        if (typeof state !== 'undefined' && state && state.currentTrack && typeof mv.setTrack === 'function') {
+          mv.setTrack(state.currentTrack);
+        }
+      }, true);
+    }
+  })();
