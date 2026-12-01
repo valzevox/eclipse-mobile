@@ -25,6 +25,8 @@ const streamSource = require('./stream-source');
 const ytFast = require('./yt-fast');
 const YtmAuthManager = require('./ytm-auth');
 const ytmMv = require('./ytm-mv');
+const mvMappingStore = require('./mv-mapping-store');
+mvMappingStore.configure({ userDataDir: DATA_DIR });
 const ytmAuth = new YtmAuthManager(DATA_DIR);
 
 // request headers yt-dlp would use for each media URL it resolved (#17), for the audio proxy
@@ -7254,18 +7256,116 @@ const server = http.createServer(guardHandler(async (req, res) => {
     return res.end(JSON.stringify({ success: false, error: 'forbidden' }));
   }
 
-  if (parsedUrl.pathname === '/api/ytm/mv') {
-    const id = (parsedUrl.query.id || '').toString();
+  const mapMvErrorCode = (e) => {
+    const raw = String(e?.code || '').toUpperCase();
+    if (raw === 'NOT_FOUND' || raw === 'LOW_CONFIDENCE' || raw === 'NETWORK' || raw === 'PLAYABILITY' || raw === 'INTERNAL') return raw;
+    if (raw === 'NO_VIDEO_STREAM' || raw === 'INVALID_VIDEO_ID' || e?.status === 404) return 'NOT_FOUND';
+    if (/network|fetch|timeout|econn/i.test(e?.message || '')) return 'NETWORK';
+    if (/playability|unavailable|private|login/i.test(e?.message || '')) return 'PLAYABILITY';
+    return 'INTERNAL';
+  };
+
+  if (parsedUrl.pathname === '/api/ytm/mv' && req.method === 'GET') {
+    const songId = (parsedUrl.query.songId || parsedUrl.query.id || '').toString().trim();
     const title = (parsedUrl.query.title || '').toString();
     const artist = (parsedUrl.query.artist || '').toString();
+    const durationRaw = Number(parsedUrl.query.durationSec);
+    const durationSec = Number.isFinite(durationRaw) && durationRaw > 0 ? durationRaw : undefined;
+    const customQuery = (parsedUrl.query.customQuery || parsedUrl.query.q || '').toString().trim();
+    const forceRefresh = parsedUrl.query.force === '1' || parsedUrl.query.force === 'true';
     try {
-      const data = await ytmMv.resolveMusicVideo(id, title, artist);
+      const data = await ytmMv.resolveMusicVideo({
+        songId: songId || undefined,
+        title,
+        artist,
+        durationSec,
+        customQuery: customQuery || undefined,
+        forceRefresh,
+      });
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ success: true, ...data }));
     } catch (e) {
-      res.writeHead(404, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({ success: false, error: e.message }));
+      const status = e?.status && Number.isFinite(e.status) ? e.status : 404;
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ success: false, error: e.message, code: mapMvErrorCode(e) }));
     }
+  }
+
+  if (parsedUrl.pathname === '/api/ytm/mv-stream' && req.method === 'GET') {
+    const videoId = (parsedUrl.query.videoId || '').toString().trim();
+    const quality = (parsedUrl.query.quality || 'auto').toString().trim();
+    const forceRefresh = parsedUrl.query.force === '1' || parsedUrl.query.force === 'true';
+    try {
+      const data = await ytmMv.resolveMvVideoStreams(videoId, { quality, forceRefresh });
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ success: true, ...data }));
+    } catch (e) {
+      const status = e?.status && Number.isFinite(e.status) ? e.status : 500;
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ success: false, error: e.message, code: mapMvErrorCode(e) }));
+    }
+  }
+
+  if (parsedUrl.pathname === '/api/ytm/mv-storyboard' && req.method === 'GET') {
+    const videoId = (parsedUrl.query.videoId || '').toString().trim();
+    try {
+      const data = await ytmMv.resolveStoryboardSpec(videoId);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ success: true, ...data }));
+    } catch (e) {
+      const status = e?.status && Number.isFinite(e.status) ? e.status : 404;
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ success: false, error: e.message, code: mapMvErrorCode(e) }));
+    }
+  }
+
+  if (parsedUrl.pathname === '/api/ytm/mv/override' && req.method === 'POST') {
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; if (body.length > 65536) req.destroy(); });
+    req.on('end', () => {
+      try {
+        const parsed = body ? JSON.parse(body) : {};
+        const songId = String(parsed.songId || '').trim();
+        const mvVideoId = String(parsed.mvVideoId || parsed.videoId || '').trim();
+        const offsetMs = Number.isFinite(Number(parsed.offsetMs)) ? Number(parsed.offsetMs) : 0;
+        const title = parsed.title ? String(parsed.title) : '';
+        const channelTitle = parsed.channelTitle ? String(parsed.channelTitle) : '';
+        if (!songId || !mvVideoId) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({ success: false, error: 'songId and mvVideoId are required', code: 'INTERNAL' }));
+        }
+        const mapping = mvMappingStore.setOverride(songId, mvVideoId, { offsetMs, title, channelTitle });
+        ytmMv.invalidateSongCache(songId);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ success: true, mapping }));
+      } catch (e) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ success: false, error: e.message, code: mapMvErrorCode(e) }));
+      }
+    });
+    return;
+  }
+
+  if (parsedUrl.pathname === '/api/ytm/mv/invalidate' && req.method === 'POST') {
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; if (body.length > 65536) req.destroy(); });
+    req.on('end', () => {
+      try {
+        const parsed = body ? JSON.parse(body) : {};
+        const songId = String(parsed.songId || '').trim();
+        const clearOverride = Boolean(parsed.clearOverride);
+        if (songId) {
+          if (clearOverride) mvMappingStore.clearOverride(songId);
+          ytmMv.invalidateSongCache(songId);
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ success: true }));
+      } catch (e) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ success: false, error: e.message, code: mapMvErrorCode(e) }));
+      }
+    });
+    return;
   }
 
   if (parsedUrl.pathname === '/api/ytm/login-url') {
