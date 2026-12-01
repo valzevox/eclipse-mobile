@@ -46,11 +46,27 @@ function dispatch({ url, method = 'GET', headers = {}, body = '', signal }) {
       const onAbort = () => { if (done) return; req.emit('aborted'); req.emit('close'); finish({ status: 499, aborted: true }); };
       if (signal.aborted) setTimeout(onAbort, 0); else signal.addEventListener('abort', onAbort, { once: true });
     }
+    req.rawBody = body || '';
+    let bodyEmitted = false;
+    const origOn = req.on.bind(req);
+    const origOnce = req.once.bind(req);
+    const replayIfEmitted = (ev, fn) => {
+      if (!bodyEmitted || typeof fn !== 'function') return;
+      if (ev === 'data' && body) queueMicrotask(() => fn(body));
+      else if (ev === 'end') queueMicrotask(() => fn());
+    };
+    req.on = (ev, fn) => { origOn(ev, fn); replayIfEmitted(ev, fn); return req; };
+    req.addListener = req.on;
+    req.once = (ev, fn) => {
+      if (bodyEmitted && (ev === 'data' || ev === 'end')) { replayIfEmitted(ev, fn); return req; }
+      return origOnce(ev, fn);
+    };
     Promise.resolve(handler(req, res)).catch((e) => {
       if (!res.headersSent) res.writeHead(500);
       res.end(String(e && e.message || e));
     });
     setTimeout(() => {
+      bodyEmitted = true;
       if (body) req.emit('data', body);
       req.emit('end');
     }, 0);

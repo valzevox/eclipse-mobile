@@ -727,3 +727,40 @@ test('Phase 1 Mobile: resolveMvVideoStreams returns HLS with selected variant an
     mvHls.clearPlayerCache();
   }
 });
+
+test('Phase 1b Regression: parody/swapped-name does not beat official artist channel', () => {
+  const official = ytmMv.scoreCandidate(
+    { videoId: 'Llw9Q6akRo4', title: 'LẠC TRÔI | OFFICIAL MUSIC VIDEO | SƠN TÙNG M-TP', channelTitle: 'Sơn Tùng M-TP Official', durationSec: 273 },
+    { title: 'Lạc Trôi', artist: 'Sơn Tùng M-TP', durationSec: 273 }
+  );
+  const parody = ytmMv.scoreCandidate(
+    { videoId: 'ePvaGh-LKPM', title: 'TRÔI LẠC - TÙNG SƠN (Official Music Video)', channelTitle: 'Tùng Sơn', durationSec: 236 },
+    { title: 'Lạc Trôi', artist: 'Sơn Tùng M-TP', durationSec: 273 }
+  );
+  assert.ok(official > parody, `expected official (${official}) > parody (${parody})`);
+});
+
+test('Phase 1b Regression: live/performance does not beat Official Video when both are present', () => {
+  const official = ytmMv.scoreCandidate(
+    { videoId: '4NRXx6U8ABQ', title: 'The Weeknd - Blinding Lights (Official Video)', channelTitle: 'The Weeknd', durationSec: 263 },
+    { title: 'Blinding Lights', artist: 'The Weeknd', durationSec: 263 }
+  );
+  const live = ytmMv.scoreCandidate(
+    { videoId: '2rnrUghFh7M', title: 'The Weeknd Performs "Blinding Lights" | 2020 VMAs', channelTitle: 'MTV', durationSec: 208 },
+    { title: 'Blinding Lights', artist: 'The Weeknd', durationSec: 263 }
+  );
+  assert.ok(official > live, `expected official (${official}) > live (${live})`);
+});
+
+test('Phase 1b Regression: song without MV returns found: false', async () => {
+  const res = await ytmMv.resolveMusicVideo({
+    title: 'Xyz Nonexistent Song 99999',
+    artist: 'Unknown Artist 99999',
+    durationSec: 180,
+    innertube: {
+      search: async () => ({ results: [] }),
+      music: { search: async () => ({ results: [] }) },
+    },
+  });
+  assert.equal(res.found, false);
+});
