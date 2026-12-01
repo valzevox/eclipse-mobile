@@ -9104,3 +9104,13 @@ body.mini #btn-playbar-radio { display: none !important; }
   .lyrics-header-actions::-webkit-scrollbar { display: none; }
   .lyrics-header-actions .lyrics-action-btn { flex-shrink: 0; }
 }
+
+@media (max-width: 768px) {
+  .mv-player-wrapper:not(.hidden) {
+    display: flex !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 8px 0 !important;
+    flex-shrink: 0 !important;
+  }
+}
