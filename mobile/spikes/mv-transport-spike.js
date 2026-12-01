@@ -177,7 +177,7 @@ function pickVariant(variants, quality = 'auto') {
   };
 }
 
-function createNativeHlsLoader(ua = VOS_UA) {
+function createNativeHlsLoader(ua = VOS_UA, onTrace = null) {
   return class NativeHlsLoader {
     constructor() {
       this.stats = {
@@ -249,6 +249,17 @@ function createNativeHlsLoader(ua = VOS_UA) {
           this.stats.total = data.length;
         }
         this.stats.loading.end = performance.now();
+        if (typeof onTrace === 'function') {
+          const cl = resp.headers && typeof resp.headers.get === 'function' ? resp.headers.get('content-length') : null;
+          onTrace({
+            type: context.type || context.responseType,
+            url: String(context.url).slice(0, 80),
+            status: resp.status,
+            contentLength: cl ? Number(cl) : null,
+            bytes: this.stats.loaded,
+            ms: Math.round(this.stats.loading.end - this.stats.loading.start),
+          });
+        }
         callbacks.onSuccess({ url: context.url, data }, this.stats, context, null);
       } catch (err) {
         if (this._timeoutId) { clearTimeout(this._timeoutId); this._timeoutId = null; }

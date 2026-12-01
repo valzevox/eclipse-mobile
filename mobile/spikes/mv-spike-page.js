@@ -1,4 +1,4 @@
-// JavaScript / mobile/spikes/mv-spike-page.js / Phase 0 MV Spike Harness
+// JavaScript / mobile/spikes/mv-spike-page.js / Phase 0b MV Spike Harness
 (function () {
   if (typeof globalThis.__eclipseFetch !== 'function') {
     const isNative = typeof window !== 'undefined' && window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform();
@@ -26,7 +26,6 @@
   let stopRequested = false;
 
   const VIDEOS = ['hGu7BVQy5G0', 'Llw9Q6akRo4', '2Vv-BfVoq4g'];
-  const CLIENTS = ['VISIONOS', 'IOS', 'ANDROID_VR'];
   const QUALITIES = ['360p', '480p', '720p', '1080p'];
 
   function log(msg, obj) {
@@ -39,7 +38,7 @@
   }
 
   function saveResults() {
-    try { localStorage.setItem('mv_spike_results', JSON.stringify(results)); } catch (_) {}
+    try { localStorage.setItem('mv_spike_results_p0b', JSON.stringify(results)); } catch (_) {}
     if (jsonOutEl) jsonOutEl.textContent = JSON.stringify(results, null, 2);
   }
 
@@ -50,6 +49,7 @@
     const oldIframe = stageEl.querySelector('iframe');
     if (oldIframe) oldIframe.remove();
     videoEl.style.display = 'block';
+    videoEl.playbackRate = 1.0;
     videoEl.removeAttribute('src');
     videoEl.load();
     audioEl.pause();
@@ -59,7 +59,7 @@
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-  function waitForPlaying(el, signal, timeoutMs = 20000) {
+  function waitForPlaying(el, signal, timeoutMs = 30000) {
     return new Promise((resolve, reject) => {
       const t = setTimeout(() => reject(new Error('playing timeout')), timeoutMs);
       el.addEventListener('playing', () => { clearTimeout(t); resolve(); }, { once: true, signal });
@@ -86,12 +86,12 @@
     for (const [x, y] of points) { sx += x; sy += y; sxy += x * y; sx2 += x * x; }
     const denom = n * sx2 - sx * sx;
     if (!denom) return 0;
-    const slopePerSec = (n * sxy - sx * sy) / denom;
-    return Number((slopePerSec * 60).toFixed(4));
+    return Number((((n * sxy - sx * sy) / denom) * 60).toFixed(4));
   }
 
   function startDriftMonitor(rec, driftRef) {
     rec.driftRef = driftRef;
+    rec.hardSeekCount = 0;
     const drifts = [];
     const points = [];
     const t0 = performance.now();
@@ -105,6 +105,18 @@
       const signed = (videoEl.currentTime || 0) - refTime;
       drifts.push(signed);
       points.push([elapsedSec, signed]);
+
+      // PC mv-sync-controller logic: hard-seek > 0.35s, nudge playbackRate > 0.08s
+      if (Math.abs(signed) > 0.35) {
+        videoEl.currentTime = refTime;
+        videoEl.playbackRate = 1.0;
+        rec.hardSeekCount += 1;
+      } else if (Math.abs(signed) > 0.08) {
+        videoEl.playbackRate = signed > 0 ? 0.96 : 1.04;
+      } else if (videoEl.playbackRate !== 1.0) {
+        videoEl.playbackRate = 1.0;
+      }
+
       const abs = drifts.map((x) => Math.abs(x)).sort((a, b) => a - b);
       rec.avgDrift = Number((drifts.reduce((a, b) => a + b, 0) / drifts.length).toFixed(3));
       rec.maxDrift = Number(abs[abs.length - 1].toFixed(3));
@@ -113,8 +125,8 @@
     }, 250);
   }
 
-  async function runPlaybackWindow(rec, driftRef, signal) {
-    await waitForPlaying(videoEl, signal, 20000);
+  async function runPlaybackWindow(rec, driftRef, signal, durationSec = 30) {
+    await waitForPlaying(videoEl, signal, 30000);
     rec.firstFrameMs = Math.round(performance.now() - rec._t0);
     rec.resolution = `${videoEl.videoWidth}x${videoEl.videoHeight}`;
     rec.ok = true;
@@ -130,7 +142,7 @@
 
     startDriftMonitor(rec, driftRef);
 
-    for (let i = 0; i < 60 && !stopRequested; i++) await sleep(1000);
+    for (let i = 0; i < durationSec && !stopRequested; i++) await sleep(1000);
     if (stopRequested) return;
 
     if (Number.isFinite(videoEl.duration) && videoEl.duration > 10) {
@@ -142,16 +154,15 @@
       await Promise.race([seekP, sleep(10000)]);
       rec.seek50Ms = Math.round(performance.now() - ts0);
     }
-    for (let i = 0; i < 15 && !stopRequested; i++) await sleep(1000);
+    for (let i = 0; i < 10 && !stopRequested; i++) await sleep(1000);
   }
 
-  async function testA(videoId, clientName, quality, forceEngine = null) {
+  async function testA(videoId, clientName, quality, opts = {}) {
     resetPlayers();
     testAbort = new AbortController();
     const signal = testAbort.signal;
-    const platform = (window.Capacitor && typeof window.Capacitor.getPlatform === 'function') ? window.Capacitor.getPlatform() : 'web';
     const canPlay = videoEl.canPlayType('application/vnd.apple.mpegurl');
-    const engine = forceEngine || (platform === 'ios' ? 'native-hls' : 'hls.js');
+    const engine = opts.forceEngine || 'hls.js';
     const rec = {
       method: engine === 'native-hls' ? 'A_native' : 'A_hlsjs',
       engine,
@@ -159,14 +170,19 @@
       videoId,
       clientName,
       quality,
-      ua: navigator.userAgent,
+      tag: opts.tag || '',
       stalls: 0,
       ok: false,
+      timeline: [],
+      loaderTrace: [],
+      hlsErrors: [],
       _t0: performance.now(),
     };
+    const mark = (ev, extra) => rec.timeline.push({ t: Math.round(performance.now() - rec._t0), ev, ...(extra || {}) });
     videoEl.addEventListener('waiting', () => { rec.stalls += 1; }, { signal });
+
     try {
-      const driftRef = await setupMasterAudio(videoId);
+      const driftRef = opts.noAudio ? 'wallclock' : await setupMasterAudio(videoId);
       const p = await window.MvTransportSpike.getPlayer(videoId, clientName);
       rec.playability = p.playabilityStatus?.status;
       if (!p.hlsManifestUrl) throw new Error('No hlsManifestUrl');
@@ -178,10 +194,26 @@
         const picked = window.MvTransportSpike.pickVariant(variants, quality);
         if (!picked.variant) throw new Error('No HLS variant');
         rec.variant = { height: picked.variant.height, codecs: picked.variant.codecs, bandwidth: picked.variant.bandwidth };
-        const Loader = window.MvTransportSpike.createNativeHlsLoader(p.ua);
+        const Loader = window.MvTransportSpike.createNativeHlsLoader(p.ua, (tr) => {
+          if (rec.loaderTrace.length < 15) rec.loaderTrace.push(tr);
+        });
         const hls = new window.Hls({ loader: Loader });
         activeHls = hls;
-        hls.on(window.Hls.Events.ERROR, (_e, data) => {
+        const E = window.Hls.Events;
+        hls.on(E.MANIFEST_LOADING, () => mark('MANIFEST_LOADING'));
+        hls.on(E.MANIFEST_LOADED, () => mark('MANIFEST_LOADED'));
+        hls.on(E.MANIFEST_PARSED, () => mark('MANIFEST_PARSED'));
+        hls.on(E.LEVEL_LOADED, (_e, d) => mark('LEVEL_LOADED', { frags: d.details?.fragments?.length }));
+        hls.on(E.FRAG_LOADED, (_e, d) => {
+          if (rec.timeline.filter((x) => x.ev === 'FRAG_LOADED').length < 5) {
+            mark('FRAG_LOADED', { sn: d.frag?.sn, bytes: d.frag?.stats?.loaded });
+          }
+        });
+        hls.on(E.BUFFER_APPENDED, () => {
+          if (rec.timeline.filter((x) => x.ev === 'BUFFER_APPENDED').length < 3) mark('BUFFER_APPENDED');
+        });
+        hls.on(E.ERROR, (_e, data) => {
+          rec.hlsErrors.push({ type: data.type, details: data.details, fatal: data.fatal, code: data.response?.code });
           if (data.fatal) rec.hlsError = `${data.details} (${data.response?.code || 0})`;
         });
         hls.loadSource(picked.variant.url);
@@ -189,94 +221,103 @@
       }
 
       await videoEl.play().catch((e) => { rec.playErr = e.message; });
-      await runPlaybackWindow(rec, driftRef, signal);
+      await runPlaybackWindow(rec, driftRef, signal, opts.durationSec || 30);
     } catch (e) {
       rec.error = e.message;
+      rec.readyState = videoEl.readyState;
     }
     delete rec._t0;
     results.push(rec);
     saveResults();
-    log('A done', rec);
+    log('A done', { videoId, quality, tag: rec.tag, ok: rec.ok, ff: rec.firstFrameMs, err: rec.error });
     return rec;
   }
 
-  async function testB(videoId, clientName, quality) {
-    resetPlayers();
-    testAbort = new AbortController();
-    const signal = testAbort.signal;
-    const rec = { method: 'B_MP4', videoId, clientName, quality, ua: navigator.userAgent, stalls: 0, ok: false, _t0: performance.now() };
-    videoEl.addEventListener('waiting', () => { rec.stalls += 1; }, { signal });
-    videoEl.addEventListener('error', () => { rec.videoError = videoEl.error?.code; }, { once: true, signal });
-    try {
-      const driftRef = await setupMasterAudio(videoId);
-      const p = await window.MvTransportSpike.getPlayer(videoId, clientName);
-      const fmts = window.MvTransportSpike.findMp4VideoFormats(p.adaptiveFormats);
-      if (!fmts.length) throw new Error('No adaptive video-only URLs');
-      const targetH = parseInt(quality, 10) || 720;
-      fmts.sort((a, b) => Math.abs(a.height - targetH) - Math.abs(b.height - targetH));
-      const chosen = fmts[0];
-      rec.itag = chosen.itag;
-      rec.codec = chosen.mimeType;
-      rec.sentUa = p.ua;
-      rec.byteProbes = await window.MvTransportSpike.probeByteRanges(chosen.url, p.ua, chosen.contentLength);
-
-      videoEl.src = chosen.url;
-      await videoEl.play().catch((e) => { rec.playErr = e.message; });
-      await runPlaybackWindow(rec, driftRef, signal);
-    } catch (e) {
-      rec.error = e.message;
-    }
-    delete rec._t0;
-    results.push(rec);
-    saveResults();
-    log('B done', rec);
-    return rec;
-  }
-
-  async function testC(videoId) {
+  async function testC(videoId, round = 1) {
     resetPlayers();
     testAbort = new AbortController();
     const signal = testAbort.signal;
     videoEl.style.display = 'none';
-    const rec = { method: 'C_IFRAME', videoId, events: [], ok: false };
+    const t0 = performance.now();
+    const rec = { method: 'C_IFRAME', videoId, round, events: [], ok: false };
+    const driftRef = await setupMasterAudio(videoId);
+    rec.driftRef = driftRef;
+    const drifts = [];
+
     const iframe = document.createElement('iframe');
     iframe.allow = 'autoplay; encrypted-media; picture-in-picture';
-    iframe.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(videoId)}?enablejsapi=1&playsinline=1&mute=1&origin=${encodeURIComponent(location.origin)}`;
+    iframe.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(videoId)}?enablejsapi=1&autoplay=1&playsinline=1&mute=1&origin=${encodeURIComponent(location.origin)}`;
     stageEl.appendChild(iframe);
+
     window.addEventListener('message', (ev) => {
       if (!ev.data) return;
       let m = ev.data;
       if (typeof m === 'string') { try { m = JSON.parse(m); } catch (_) {} }
-      if (m && m.event) rec.events.push({ event: m.event, info: m.info });
-      if (m && m.event === 'onError') rec.onError = m.info;
-      if (m && m.event === 'onStateChange' && m.info === 1) rec.ok = true;
+      if (!m || !m.event) return;
+      if (rec.events.length < 20) rec.events.push({ event: m.event, info: m.info });
+      if (m.event === 'onReady') {
+        try { iframe.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'playVideo', args: [] }), '*'); } catch (_) {}
+      }
+      if (m.event === 'onError') rec.onError = m.info;
+      if (m.event === 'onStateChange' && m.info === 1 && !rec.ok) {
+        rec.ok = true;
+        rec.firstFrameMs = Math.round(performance.now() - t0);
+      }
+      if (m.event === 'infoDelivery' && m.info && typeof m.info.currentTime === 'number' && rec.ok) {
+        const refT = driftRef === 'audio-251' && !audioEl.paused ? (audioEl.currentTime || 0) : ((performance.now() - t0) / 1000);
+        const signed = m.info.currentTime - refT;
+        drifts.push(signed);
+        const abs = drifts.map((x) => Math.abs(x)).sort((a, b) => a - b);
+        rec.avgDrift = Number((drifts.reduce((a, b) => a + b, 0) / drifts.length).toFixed(3));
+        rec.maxDrift = Number(abs[abs.length - 1].toFixed(3));
+        rec.p95Drift = Number(abs[Math.floor(abs.length * 0.95)].toFixed(3));
+      }
     }, { signal });
+
     iframe.addEventListener('load', () => {
       try {
         iframe.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), '*');
       } catch (_) {}
     }, { signal });
-    await sleep(10000);
+
+    for (let i = 0; i < 60 && !stopRequested; i++) await sleep(1000);
+    if (!stopRequested && rec.ok) {
+      const ts0 = performance.now();
+      try {
+        iframe.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'seekTo', args: [90, true] }), '*');
+      } catch (_) {}
+      await sleep(2000);
+      rec.seek50Ms = Math.round(performance.now() - ts0);
+    }
     results.push(rec);
     saveResults();
-    log('C done', rec);
+    log('C done', { videoId, round, ok: rec.ok, ff: rec.firstFrameMs, onError: rec.onError });
     return rec;
   }
 
-  async function runMatrix() {
+  async function runPhase0b() {
     stopRequested = false;
-    const tasks = [];
+    const tasks = [
+      () => testA('Llw9Q6akRo4', 'VISIONOS', '720p', { tag: 'diag-first', durationSec: 20 }),
+      () => testA('Llw9Q6akRo4', 'VISIONOS', '720p', { tag: 'diag-noAudio', noAudio: true, durationSec: 20 }),
+      () => testA('Llw9Q6akRo4', 'VISIONOS', '720p', { tag: 'diag-r1', durationSec: 15 }),
+      () => testA('Llw9Q6akRo4', 'VISIONOS', '720p', { tag: 'diag-r2', durationSec: 15 }),
+      () => testA('Llw9Q6akRo4', 'VISIONOS', '720p', { tag: 'diag-r3', durationSec: 15 }),
+    ];
     for (const v of VIDEOS) {
-      for (const c of CLIENTS) {
-        for (const q of QUALITIES) {
-          tasks.push(() => testA(v, c, q, 'hls.js'));
-        }
-      }
-      for (const c of CLIENTS) {
-        tasks.push(() => testB(v, c, '720p'));
-      }
-      tasks.push(() => testC(v));
+      tasks.push(() => testA(v, 'VISIONOS', '720p', { forceEngine: 'native-hls', tag: 'A_native', durationSec: 20 }));
     }
+    for (const v of VIDEOS) {
+      tasks.push(() => testC(v, 1));
+      tasks.push(() => testC(v, 2));
+    }
+    for (const v of VIDEOS) {
+      for (const q of QUALITIES) {
+        tasks.push(() => testA(v, 'VISIONOS', q, { tag: 'r1', durationSec: 25 }));
+        tasks.push(() => testA(v, 'VISIONOS', q, { tag: 'r2', durationSec: 25 }));
+      }
+    }
+
     window.__mvMatrixDone = false;
     for (let i = 0; i < tasks.length && !stopRequested; i++) {
       if (progressEl) progressEl.textContent = `${i + 1}/${tasks.length}`;
@@ -284,25 +325,15 @@
     }
     window.__mvMatrixDone = true;
     if (progressEl) progressEl.textContent = `${results.length}/${tasks.length} DONE`;
-    log('MATRIX COMPLETE', { total: results.length });
+    log('PHASE 0B COMPLETE', { total: results.length });
   }
 
   window.__mvSpikeResults = results;
   document.getElementById('video-preset').onchange = (e) => { document.getElementById('video-id').value = e.target.value; };
   document.getElementById('btn-a').onclick = () => { stopRequested = false; testA(document.getElementById('video-id').value.trim(), document.getElementById('client-name').value, document.getElementById('quality').value); };
-  document.getElementById('btn-b').onclick = () => { stopRequested = false; testB(document.getElementById('video-id').value.trim(), document.getElementById('client-name').value, document.getElementById('quality').value); };
   document.getElementById('btn-c').onclick = () => { stopRequested = false; testC(document.getElementById('video-id').value.trim()); };
   document.getElementById('btn-stop').onclick = () => { stopRequested = true; resetPlayers(); log('Stopped by user'); };
-  document.getElementById('btn-all').onclick = async () => {
-    stopRequested = false;
-    const id = document.getElementById('video-id').value.trim();
-    const cl = document.getElementById('client-name').value;
-    const q = document.getElementById('quality').value;
-    await testA(id, cl, q, 'hls.js');
-    if (!stopRequested) await testB(id, cl, q);
-    if (!stopRequested) await testC(id);
-  };
-  document.getElementById('btn-matrix').onclick = runMatrix;
+  document.getElementById('btn-p0b').onclick = runPhase0b;
   document.getElementById('btn-copy').onclick = () => {
     saveResults();
     if (navigator.clipboard) navigator.clipboard.writeText(JSON.stringify(results, null, 2)).catch(() => {});
@@ -311,8 +342,8 @@
     const blob = new Blob([JSON.stringify(results, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `mv-spike-${Date.now()}.json`;
+    a.download = `mv-spike-p0b-${Date.now()}.json`;
     a.click();
   };
-  log('Spike ready', { ua: navigator.userAgent });
+  log('Phase 0b Spike ready', { ua: navigator.userAgent });
 })();

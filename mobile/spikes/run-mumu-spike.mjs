@@ -46,9 +46,9 @@ async function main() {
   await evalJs("location.href = '/spikes/mv-spike.html'");
   await new Promise((r) => setTimeout(r, 2500));
 
-  // Click Run Matrix
-  await evalJs("document.getElementById('btn-matrix').click()");
-  console.log('[cdp] Clicked #btn-matrix, polling progress...');
+  // Click Run Phase 0b
+  await evalJs("document.getElementById('btn-p0b').click()");
+  console.log('[cdp] Clicked #btn-p0b, polling progress...');
 
   let lastProg = '';
   while (true) {
