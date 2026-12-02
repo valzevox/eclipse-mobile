@@ -345,17 +345,16 @@
     mpRow.innerHTML =
       '<div class="setting-item-top" style="flex-direction:column;align-items:stretch;gap:8px;">' +
         '<span class="setting-name" data-i18n>In-app mini player</span>' +
-        '<div class="emi-style-btns" style="display:flex;gap:8px;">' +
-          '<button class="btn-pill-secondary emi-style-opt" type="button" data-mini-style="bar" data-i18n style="flex:1;">Bottom bar</button>' +
-          '<button class="btn-pill-secondary emi-style-opt" type="button" data-mini-style="island" data-i18n style="flex:1;">Top island</button>' +
-          '<button class="btn-pill-secondary emi-style-opt" type="button" data-mini-style="both" data-i18n style="flex:1;">Both</button>' +
+        '<div class="emi-style-btns">' +
+          '<button class="emi-style-opt" type="button" data-mini-style="bar" data-i18n>Bottom bar</button>' +
+          '<button class="emi-style-opt" type="button" data-mini-style="island" data-i18n>Top island</button>' +
+          '<button class="emi-style-opt" type="button" data-mini-style="both" data-i18n>Both</button>' +
         '</div>' +
       '</div>';
     const syncStyleBtns = (cur) => {
       mpRow.querySelectorAll('.emi-style-opt').forEach((b) => {
         const on = b.getAttribute('data-mini-style') === cur;
-        b.classList.toggle('btn-pill-primary', on);
-        b.classList.toggle('btn-pill-secondary', !on);
+        b.classList.toggle('active', on);
         b.setAttribute('aria-pressed', on ? 'true' : 'false');
       });
     };
@@ -366,7 +365,7 @@
       });
     });
     syncStyleBtns(normalizeMiniPlayerStyle((() => { try { return localStorage.getItem('eclipse_mini_player_style'); } catch { return null; } })()));
-    trRow.parentNode.insertBefore(mpRow, trRow.nextSibling);
+    addPlaybackRow(mpRow);
   }
 
   // Android: the song in the island at the top of the screen, as an Android 16 live update (media-controls.js).
