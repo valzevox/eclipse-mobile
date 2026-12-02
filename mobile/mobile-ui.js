@@ -31,6 +31,7 @@
   sync();
 
   const openSheet = () => { if (panel.classList.contains('hidden')) lyricsBtn.click(); };
+  window.EclipseMobileUI = Object.assign(window.EclipseMobileUI || {}, { openSheet });
   const closeSheet = () => { if (!panel.classList.contains('hidden')) document.getElementById('btn-close-right-panel').click(); };
 
   // tapping the mini player (but not its buttons) opens the sheet
@@ -327,6 +328,47 @@
     addPlaybackRow(row);
   }
 
+  const normalizeMiniPlayerStyle = (v) => (v === 'island' || v === 'both' ? v : 'bar');
+  const applyMiniPlayerStyle = (style) => {
+    const norm = normalizeMiniPlayerStyle(style);
+    try { localStorage.setItem('eclipse_mini_player_style', norm); } catch {}
+    document.documentElement.classList.toggle('emi-style-island', norm === 'island');
+    window.dispatchEvent(new CustomEvent('eclipse:mini-style', { detail: { style: norm } }));
+    return norm;
+  };
+  applyMiniPlayerStyle((() => { try { return localStorage.getItem('eclipse_mini_player_style'); } catch { return null; } })());
+
+  if (trRow && trRow.parentNode) {
+    const mpRow = document.createElement('div');
+    mpRow.className = 'setting-item';
+    mpRow.id = 'emi-style-setting';
+    mpRow.innerHTML =
+      '<div class="setting-item-top" style="flex-direction:column;align-items:stretch;gap:8px;">' +
+        '<span class="setting-name" data-i18n>In-app mini player</span>' +
+        '<div class="emi-style-btns" style="display:flex;gap:8px;">' +
+          '<button class="btn-pill-secondary emi-style-opt" type="button" data-mini-style="bar" data-i18n style="flex:1;">Bottom bar</button>' +
+          '<button class="btn-pill-secondary emi-style-opt" type="button" data-mini-style="island" data-i18n style="flex:1;">Top island</button>' +
+          '<button class="btn-pill-secondary emi-style-opt" type="button" data-mini-style="both" data-i18n style="flex:1;">Both</button>' +
+        '</div>' +
+      '</div>';
+    const syncStyleBtns = (cur) => {
+      mpRow.querySelectorAll('.emi-style-opt').forEach((b) => {
+        const on = b.getAttribute('data-mini-style') === cur;
+        b.classList.toggle('btn-pill-primary', on);
+        b.classList.toggle('btn-pill-secondary', !on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+    };
+    mpRow.querySelectorAll('.emi-style-opt').forEach((b) => {
+      b.addEventListener('click', () => {
+        const next = applyMiniPlayerStyle(b.getAttribute('data-mini-style'));
+        syncStyleBtns(next);
+      });
+    });
+    syncStyleBtns(normalizeMiniPlayerStyle((() => { try { return localStorage.getItem('eclipse_mini_player_style'); } catch { return null; } })()));
+    trRow.parentNode.insertBefore(mpRow, trRow.nextSibling);
+  }
+
   // Android: the song in the island at the top of the screen, as an Android 16 live update (media-controls.js).
   // vivo's Origin Island and OPPO's Fluid Cloud only take music apps on their maker's list; a live update they take
   // from any app. Xiaomi's Super Island and Samsung's Now Bar show the playback notification already: no row there.
@@ -334,7 +376,7 @@
     const isl = window.EclipseIsland;
     isl.status().then((s) => {
       if (!s.vendor || s.vendor === 'xiaomi' || s.vendor === 'samsung' || (!s.supported && s.vendor !== 'vivo')) return;
-      const name = { vivo: 'Origin Island', oplus: 'Fluid Cloud' }[s.vendor] || 'Song in the status bar';
+      const name = { vivo: 'Origin Island (Android 16)', oplus: 'Fluid Cloud (Android 16)' }[s.vendor] || 'System Island (Android 16)';
       const about = {
         vivo: 'The song in the Origin Island at the top of the screen. vivo’s music capsule only takes apps on vivo’s list, so Eclipse shows there as a live update.',
         oplus: 'The song in Fluid Cloud at the top of the screen, as a live update.',
