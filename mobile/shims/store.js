@@ -67,7 +67,7 @@ function saved(vpath, loc) {
 // Android 10 and older only index new files at their next full scan: tell the media index now, so the song shows
 // up in music apps right away (Android 11+ does that by itself; MediaControlsPlugin.java)
 function scan(loc) {
-  const media = Capacitor.Plugins && Capacitor.Plugins.EclipseMedia; // registered by media-controls.js
+  const media = Capacitor.Plugins && Capacitor.Plugins.MurielMedia; // registered by media-controls.js
   if (loc.directory !== PUBLIC || !media) return;
   Filesystem.getUri(loc).then(({ uri }) => media.scanFile({ path: uri })).catch(() => {});
 }

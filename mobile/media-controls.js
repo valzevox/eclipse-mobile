@@ -6,7 +6,7 @@ const { Capacitor, registerPlugin } = require('@capacitor/core');
 
 module.exports = function mediaControls() {
   if (Capacitor.getPlatform() !== 'android') return;
-  const plugin = registerPlugin('EclipseMedia');
+  const plugin = registerPlugin('MurielMedia');
   const core = () => window.EclipseCore;
   let pending = 0;
   // The song in the island at the top of the screen (Android 16+, a "Live Update" beside the playback notification;
