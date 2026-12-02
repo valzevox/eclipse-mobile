@@ -20,8 +20,8 @@
     return Boolean(el.isContentEditable || (typeof el.getAttribute === 'function' && el.getAttribute('contenteditable') === 'true'));
   }
 
-  function islandVisible({ style, hasTrack, npOpen, keyboardOpen }) {
-    return (style === 'island' || style === 'both') && Boolean(hasTrack) && !npOpen && !keyboardOpen;
+  function islandVisible({ style, npOpen, keyboardOpen }) {
+    return (style === 'island' || style === 'both') && !npOpen && !keyboardOpen;
   }
 
   function nextIslandState(state, event) {
@@ -150,25 +150,30 @@
       const core = window.EclipseCore;
       const st = core && core.state;
       const track = st ? st.currentTrack : null;
-      if (!track) return;
       const loading = st ? Boolean(st.trackLoading) : false;
       const playing = st ? Boolean(st.isPlaying) : false;
-      const thumb = core && typeof core.thumb === 'function' ? core.thumb(track) : '';
+      const thumb = (track && core && typeof core.thumb === 'function') ? core.thumb(track) : '';
 
       artEl.style.backgroundImage = thumb ? `url("${thumb}")` : '';
       cArtEl.style.backgroundImage = thumb ? `url("${thumb}")` : '';
+      artEl.textContent = thumb ? '' : '\u266B';
+      cArtEl.textContent = thumb ? '' : '\u266B';
 
       spinEl.classList.toggle('hidden', !loading);
       wavesEl.classList.toggle('hidden', loading);
       wavesEl.classList.toggle('paused', !playing);
 
-      cTitleEl.textContent = track.title || '';
-      cArtistEl.textContent = track.artist || '';
+      cTitleEl.textContent = (track && track.title) ? track.title : 'No track playing';
+      cArtistEl.textContent = (track && track.artist) ? track.artist : 'Select a track to listen';
       cPlayBtn.textContent = playing ? '\u23F8' : '\u25B6';
+      if (cBarEl && cBarEl.parentElement) {
+        cBarEl.parentElement.style.opacity = track ? '' : '0.4';
+        cBarEl.parentElement.style.pointerEvents = track ? '' : 'none';
+      }
 
       const audio = core && typeof core.audio === 'function' ? core.audio() : (core && core.audio);
       const cur = audio && Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
-      const dur = (audio && Number.isFinite(audio.duration) && audio.duration > 0) ? audio.duration : (Number(track.durationSec || track.duration) || 0);
+      const dur = (audio && Number.isFinite(audio.duration) && audio.duration > 0) ? audio.duration : (Number(track && (track.durationSec || track.duration)) || 0);
       cCurEl.textContent = fmtTime(cur);
       cDurEl.textContent = fmtTime(dur);
       cFillEl.style.width = dur > 0 ? `${Math.min(100, (cur / dur) * 100)}%` : '0%';

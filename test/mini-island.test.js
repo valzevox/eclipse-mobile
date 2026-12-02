@@ -15,12 +15,12 @@ test('islandVisible covers all style x hasTrack x npOpen combinations', () => {
   assert.equal(islandVisible({ style: 'bar', hasTrack: false, npOpen: true }), false);
 
   assert.equal(islandVisible({ style: 'island', hasTrack: true, npOpen: false }), true);
-  assert.equal(islandVisible({ style: 'island', hasTrack: false, npOpen: false }), false);
+  assert.equal(islandVisible({ style: 'island', hasTrack: false, npOpen: false }), true);
   assert.equal(islandVisible({ style: 'island', hasTrack: true, npOpen: true }), false);
   assert.equal(islandVisible({ style: 'island', hasTrack: false, npOpen: true }), false);
 
   assert.equal(islandVisible({ style: 'both', hasTrack: true, npOpen: false }), true);
-  assert.equal(islandVisible({ style: 'both', hasTrack: false, npOpen: false }), false);
+  assert.equal(islandVisible({ style: 'both', hasTrack: false, npOpen: false }), true);
   assert.equal(islandVisible({ style: 'both', hasTrack: true, npOpen: true }), false);
   assert.equal(islandVisible({ style: 'both', hasTrack: false, npOpen: true }), false);
 
@@ -115,11 +115,11 @@ test('mini-island.js DOM integration with realistic EclipseCore { state, audio }
   audioListeners.pause();
   assert.equal(pillEl.querySelector('.emi-waves').classList.contains('paused'), true);
 
-  // 3. No track
+  // 3. No track -> pill stays visible in empty state
   core.state.currentTrack = null;
   listeners['eclipse:track'].forEach((fn) => fn());
-  assert.equal(pillEl.classList.contains('hidden'), true);
-  assert.equal(logoEl.classList.contains('emi-logo-hidden'), false);
+  assert.equal(pillEl.classList.contains('hidden'), false);
+  assert.equal(logoEl.classList.contains('emi-logo-hidden'), true);
 });
 
 test('mini-island.js artwork click calls EclipseMobileUI.openSheet() and tolerates missing EclipseMobileUI', () => {
@@ -661,4 +661,15 @@ test('2.4.9: mini player style setting (default bar, island hides #playbar & --m
   const css = readFileSync(join(root, 'mobile', 'mobile.css'), 'utf8');
   assert.match(css, /emi-style-island[\s\S]*--mini-h:\s*0px/);
   assert.match(css, /emi-style-island[\s\S]*#playbar[\s\S]*display:\s*none/);
+});
+
+test('2.4.10: empty state shows pill, card shows No track playing / Select a track to listen', () => {
+  const { islandVisible } = require(join(root, 'mobile', 'mini-island.js'));
+  assert.equal(islandVisible({ style: 'island', hasTrack: false, npOpen: false, keyboardOpen: false }), true);
+  assert.equal(islandVisible({ style: 'both', hasTrack: false, npOpen: false, keyboardOpen: false }), true);
+  assert.equal(islandVisible({ style: 'bar', hasTrack: false, npOpen: false, keyboardOpen: false }), false);
+  assert.equal(islandVisible({ style: 'island', hasTrack: false, npOpen: false, keyboardOpen: true }), false);
+  const src = readFileSync(join(root, 'mobile', 'mini-island.js'), 'utf8');
+  assert.match(src, /No track playing/);
+  assert.match(src, /Select a track to listen/);
 });
