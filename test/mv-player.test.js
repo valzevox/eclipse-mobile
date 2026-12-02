@@ -52,3 +52,15 @@ test('server.js exposes /api/ytm/mv route', () => {
   const srv = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
   assert.ok(srv.includes("'/api/ytm/mv'"));
 });
+
+test('4.1b: MV_ENABLED_ON_MOBILE is false in app.js and mobile.css hides #btn-mv-toggle and #mv-stage', () => {
+  const { readFileSync } = require('node:fs');
+  const { join } = require('node:path');
+  const root = join(__dirname, '..');
+  const appJs = readFileSync(join(root, 'app.js'), 'utf8');
+  assert.match(appJs, /const\s+MV_ENABLED_ON_MOBILE\s*=\s*false\s*;/);
+  assert.match(appJs, /if\s*\(\s*!MV_ENABLED_ON_MOBILE\s*\)\s*return\s*;/);
+  const css = readFileSync(join(root, 'mobile', 'mobile.css'), 'utf8');
+  assert.match(css, /html\.is-mobile\s+#btn-mv-toggle[\s\S]*display:\s*none\s*!important/);
+  assert.match(css, /html\.is-mobile\s+#mv-stage[\s\S]*display:\s*none\s*!important/);
+});

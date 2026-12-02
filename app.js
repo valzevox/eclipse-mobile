@@ -21332,7 +21332,9 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // ---- MV Player mobile wiring ----
+  const MV_ENABLED_ON_MOBILE = false; // disabled because apiBase is empty (see backlog.md); re-enable when MV port is finished
   (function setupMobileMvPlayer() {
+    if (!MV_ENABLED_ON_MOBILE) return;
     if (typeof window.EclipseMvPlayer !== 'function') return;
     const audioEl = document.getElementById('audio-player') || document.querySelector('audio');
     const mv = new window.EclipseMvPlayer({

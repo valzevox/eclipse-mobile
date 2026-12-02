@@ -1340,3 +1340,34 @@ html.is-mobile .eclipse-mini-island-backdrop.hidden {
   display: none;
   pointer-events: none;
 }
+html.is-mobile .emi-style-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+html.is-mobile .emi-style-opt {
+  flex: 1 1 auto;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--md-shape-corner-full, 999px);
+  border: 1px solid var(--md-sys-color-outline-variant, rgba(255, 255, 255, 0.2));
+  background: transparent;
+  color: var(--md-sys-color-on-surface, #F4F4F6);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+html.is-mobile .emi-style-opt.active {
+  background: var(--md-sys-color-primary, #B69DF8);
+  color: var(--md-sys-color-on-primary, #21005D);
+  border-color: var(--md-sys-color-primary, #B69DF8);
+}
+html.is-mobile #btn-mv-toggle,
+html.is-mobile #mv-stage {
+  display: none !important;
+}
