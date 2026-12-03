@@ -4608,6 +4608,91 @@ async function tryPairs(fn, pairs, trackDur = 0, onRejected = null) {
   return plainFirst;
 }
 
+const AUDIO_MATCH_EXCLUDE_RE = /\b(live|cover|acoustic|remix|karaoke|instrumental|sped\s*up|slowed|nightcore|lofi|8d|trực\s*tiếp)\b/i;
+const audioMatchCache = new Map();
+
+async function handleAudioMatch(req, res, parsedUrl) {
+  const q = parsedUrl.query || {};
+  const title = String(q.title || '').trim();
+  const artist = String(q.artist || '').trim();
+  const duration = Number(q.duration) || 0;
+  const origId = String(q.id || '').trim();
+  const send = (obj) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify(obj));
+  };
+
+  if (origId && audioMatchCache.has(origId)) {
+    const c = audioMatchCache.get(origId);
+    if (Date.now() < c.exp) return send(c.val);
+    audioMatchCache.delete(origId);
+  }
+
+  const ex = AUDIO_MATCH_EXCLUDE_RE.exec(title);
+  if (ex) {
+    const val = { match: null, reason: `excluded:${ex[1].toLowerCase().replace(/\s+/g, ' ')}` };
+    return send(val);
+  }
+
+  const parsed = parseForLyrics(title, artist);
+  const t0 = (parsed.titles && parsed.titles[0]) || title;
+  const artists = Array.isArray(parsed.artists) ? parsed.artists : [];
+  const queries = [];
+  const seenQ = new Set();
+  for (let i = 0; i < Math.min(3, artists.length); i++) {
+    const a = String(artists[i] || '').trim();
+    if (!a) continue;
+    const qs = `${t0} ${a}`.trim();
+    const k = qs.toLowerCase();
+    if (seenQ.has(k)) continue;
+    seenQ.add(k);
+    queries.push({ q: qs, artistCand: a });
+  }
+  if (!queries.length && t0) queries.push({ q: t0, artistCand: artist });
+
+  let bestMatch = null;
+  let ytmFailed = false;
+  for (const item of queries) {
+    try {
+      const list = await searchYtmSongs(item.q);
+      if (!Array.isArray(list)) continue;
+      const valid = list.filter((s) => {
+        if (!s || !s.id || s.id === origId) return false;
+        if (AUDIO_MATCH_EXCLUDE_RE.test(s.title || '')) return false;
+        if (!isStrictLyricMatch(t0, item.artistCand, s.title || '', s.artist || '')) return false;
+        const sd = Number(s.duration) || 0;
+        if (sd <= 60) return false;
+        if (duration > 0 && (sd > duration + 5 || duration - sd > 180)) return false;
+        return true;
+      });
+      if (valid.length) {
+        valid.sort((a, b) => (Number(b.duration) || 0) - (Number(a.duration) || 0));
+        const pick = valid[0];
+        bestMatch = {
+          id: pick.id,
+          url: `https://www.youtube.com/watch?v=${pick.id}`,
+          title: pick.title,
+          artist: pick.artist,
+          duration: Number(pick.duration) || 0,
+        };
+        break;
+      }
+    } catch (_) {
+      ytmFailed = true;
+    }
+  }
+
+  const out = bestMatch ? { match: bestMatch } : { match: null, reason: ytmFailed ? 'ytm-unavailable' : 'not-found' };
+  if (origId && !ytmFailed) {
+    if (audioMatchCache.size >= 500) {
+      const firstKey = audioMatchCache.keys().next().value;
+      if (firstKey !== undefined) audioMatchCache.delete(firstKey);
+    }
+    audioMatchCache.set(origId, { val: out, exp: Date.now() + (bestMatch ? 7 : 1) * 86400000 });
+  }
+  return send(out);
+}
+
 async function handleLyrics(req, res, title, artist, allowOnline = true, duration = 0, source = '') {
   const meta = sanitizeForLyrics(title, artist);
   const cleanT = meta.cleanTitle || title;
@@ -8076,6 +8161,10 @@ const server = http.createServer(guardHandler(async (req, res) => {
     const title = parsedUrl.query.title || '';
     const artist = parsedUrl.query.artist || '';
     return handleSaveCustomLyrics(req, res, title, artist);
+  }
+
+  if (parsedUrl.pathname === '/api/audio-match') {
+    return handleAudioMatch(req, res, parsedUrl);
   }
 
   if (parsedUrl.pathname === '/api/lyrics') {
