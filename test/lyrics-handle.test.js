@@ -36,6 +36,7 @@ function extractFn(name, src) {
 }
 
 const lyricsQueryPairsSrc = extractFn('lyricsQueryPairs', serverSrc);
+const lyricsFitTrackSrc = extractFn('lyricsFitTrack', serverSrc);
 const tryPairsSrc = extractFn('tryPairs', serverSrc);
 const handleLyricsSrc = extractFn('handleLyrics', serverSrc);
 
@@ -95,7 +96,7 @@ function loadLyricsFns(mocks = {}) {
     console: { log: () => {}, warn: () => {}, error: () => {} },
   };
   vm.createContext(ctx);
-  vm.runInContext(`${lyricsQueryPairsSrc}\n${tryPairsSrc}\n${handleLyricsSrc}`, ctx);
+  vm.runInContext(`${lyricsQueryPairsSrc}\n${lyricsFitTrackSrc}\n${tryPairsSrc}\n${handleLyricsSrc}`, ctx);
   return { ...ctx, calls };
 }
 
@@ -242,4 +243,55 @@ test('e: fetchZingMp3Lyrics rejects wrong artist and picks strict match', async 
   currentSongs = songs2;
   const r2 = await ctx.fetchZingMp3Lyrics('Sóng Gió', 'JACK');
   assert.strictEqual(r2, null);
+});
+
+test('LY-2a: trackDur 350, lrclib synced last 248.8 dur 252 -> downgraded to plain, fit=downgraded', async () => {
+  const { handleLyrics } = loadLyricsFns({
+    lrclib: () => ({ syncedLyrics: '[00:10.00] Line 1\n[04:08.80] Last line', plainLyrics: '', duration: 252 }),
+  });
+  const res = makeRes();
+  await handleLyrics({}, res, 'Sóng Gió', 'ICM x JACK', true, 350, 'lrclib');
+  assert.strictEqual(res.statusCode, 200);
+  assert.strictEqual(res.body.fit, 'downgraded');
+  assert.ok(!res.body.lyrics.includes('[0'));
+});
+
+test('LY-2b: trackDur 164, synced last 261.5, srcDur 0 -> rejected', () => {
+  const { lyricsFitTrack } = loadLyricsFns();
+  assert.strictEqual(lyricsFitTrack('[04:21.50] End', 164, 0), false);
+});
+
+test('LY-2c: trackDur 240, lrclib mismatched (srcDur 262), Zing fits (srcDur 241, last 228) -> picks Zing, fit=ok', async () => {
+  const { handleLyrics } = loadLyricsFns({
+    lrclib: () => ({ syncedLyrics: '[04:22.00] Too long', plainLyrics: '', duration: 262 }),
+    zingmp3: () => ({ syncedLyrics: '[03:48.00] Fits', plainLyrics: '', duration: 241 }),
+  });
+  const res = makeRes();
+  await handleLyrics({}, res, 'LAVIEM', 'Quang Hùng MasterD', true, 240, 'lrclib');
+  assert.strictEqual(res.body.source, 'zingmp3');
+  assert.strictEqual(res.body.fit, 'ok');
+});
+
+test('LY-2d: trackDur 207, last 196.8, srcDur 208 -> fits', () => {
+  const { lyricsFitTrack } = loadLyricsFns();
+  assert.strictEqual(lyricsFitTrack('[03:16.80] End', 207, 208), true);
+});
+
+test('LY-2e: trackDur 0 -> keeps synced, fit=no-duration', async () => {
+  const { handleLyrics } = loadLyricsFns({
+    lrclib: () => ({ syncedLyrics: '[04:08.80] Line', plainLyrics: '', duration: 252 }),
+  });
+  const res = makeRes();
+  await handleLyrics({}, res, 'Sóng Gió', 'ICM x JACK', true, 0, 'lrclib');
+  assert.strictEqual(res.body.fit, 'no-duration');
+  assert.ok(res.body.lyrics.includes('[04:08.80]'));
+});
+
+test('LY-2f: lyricsFitTrack rules', () => {
+  const { lyricsFitTrack } = loadLyricsFns();
+  assert.strictEqual(lyricsFitTrack('[05:00.00] X', 0, 200), true);
+  assert.strictEqual(lyricsFitTrack('[03:00.00] X', 200, 209), false); // |209-200| > 8
+  assert.strictEqual(lyricsFitTrack('[03:26.00] X', 200, 200), false); // 206 > 200+5
+  assert.strictEqual(lyricsFitTrack('[02:00.00] X', 200, 0), false);   // srcDur=0 & 120 < 200-45
+  assert.strictEqual(lyricsFitTrack('[03:00.00] X', 200, 0), true);    // srcDur=0 & 180 >= 155
 });
