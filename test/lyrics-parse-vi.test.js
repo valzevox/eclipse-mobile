@@ -15,6 +15,7 @@ const CASES = [
   ['SƠN TÙNG M-TP | CHÚNG TA CỦA TƯƠNG LAI | OFFICIAL MUSIC VIDEO', 'Sơn Tùng M-TP Official', ['CHÚNG TA CỦA TƯƠNG LAI'], ['SƠN TÙNG M-TP']],
   ['Đen - Bài Này Chill Phết ft. MIN (M/V)', 'Đen Vâu Official', ['Bài Này Chill Phết'], ['Đen']],
   ['MONO - Waiting For You (Album 22 - Track No.10)', 'MONO', ['Waiting For You'], ['MONO']],
+  ["Quang Hùng MasterD - 'LAVIEM' (ft.Pháp Kiều, CoolKid, CAPTAIN BOY, DANNY CHUNG) / TINH HÀ SAY HI", 'Quang Hùng MasterD', ['LAVIEM'], ['Quang Hùng MasterD']],
 ];
 
 for (const [title, channel, expTitles, expArtists] of CASES) {

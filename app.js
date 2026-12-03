@@ -20573,7 +20573,7 @@ async function fetchAndApplyTranslation() {
       '<button type="button" class="lyrics-action-btn lyrics-offset-btn" id="btn-lyrics-offset-plus" aria-label="Lyrics later">+0.5s</button>';
     const isMob = document.documentElement.classList.contains('is-mobile');
     if (isMob && cycleBtn.parentElement.parentElement) {
-      cycleBtn.parentElement.insertAdjacentElement('afterend', grp);
+      cycleBtn.parentElement.parentElement.insertAdjacentElement('afterend', grp);
     } else {
       cycleBtn.insertAdjacentElement('afterend', grp);
     }

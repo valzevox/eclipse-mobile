@@ -21,8 +21,8 @@
   function cleanTitle(s, all = false) {
     let t = String(s || '').replace(/[’‘`]/g, "'").replace(BRACKETS, (m, inner) => (all || NOISE.test(inner) || FEAT.test(inner + ' ') ? '' : m));
     t = t.replace(/\s+(feat\.?|ft\.?|featuring)\s.*$/i, '');
-    t = t.replace(/\s*[|｜].*$/, '');
-    return t.replace(/\s+/g, ' ').replace(/^[\s\-–—:]+|[\s\-–—:]+$/g, '').trim();
+    t = t.replace(/\s*[|｜].*$/, '').replace(/\s+\/\s+.*$/, '');
+    return t.replace(/\s+/g, ' ').replace(/^[\s\-–—:'"‘’“”]+|[\s\-–—:'"‘’“”]+$/g, '').trim();
   }
 
   function cleanArtist(s) {
