@@ -6010,6 +6010,7 @@ async function fetchAndApplyTranslation() {
       );
       const data = await res.json();
       if (!data.success) throw new Error(data.error || 'Save failed');
+      if (isCurrentSong({ title, artist }) && state.currentTrack) setLyricsOffset(state.currentTrack, 0);
 
       showToast(text ? Tm('Lyrics saved successfully') : Tm('Lyrics removed'), 'info');
       closeCustomLyricsEditor();
@@ -6171,6 +6172,7 @@ async function fetchAndApplyTranslation() {
       );
       const data = await res.json();
       if (!data.success) throw new Error(data.error || 'Save failed');
+      if (isCurrentSong({ title, artist }) && state.currentTrack) setLyricsOffset(state.currentTrack, 0);
 
       showToast(Tm('Synced lyrics saved'), 'info');
       closeSyncMode();

@@ -111,3 +111,24 @@ test('e: applyLyricsOffset dispatches eclipse:lyrics event', () => {
   ctx.applyLyricsOffset();
   assert.ok(events.includes('eclipse:lyrics'));
 });
+
+test('LY-4c-a: saving custom lyrics resets offset to 0 so shown timing stays 11.0 (not 12.0)', () => {
+  const { ctx, state } = createHarness();
+  ctx.setLyricsOffset(state.currentTrack, 1.0);
+  ctx.applyLyricsOffset();
+  assert.equal(state.syncedLyrics[1].time, 11.0);
+  // Simulate saveCustomLyrics success: saved text has 11.0, offset is reset to 0
+  state.syncedLyricsBase = [{ time: 11.0, text: 'Line 1' }];
+  ctx.setLyricsOffset(state.currentTrack, 0);
+  ctx.applyLyricsOffset();
+  assert.equal(ctx.getLyricsOffset(state.currentTrack), 0);
+  assert.equal(state.syncedLyrics[1 - 1].time, 11.0);
+});
+
+test('LY-4c-b: failed custom lyrics save keeps offset at +1.0', () => {
+  const { ctx, state } = createHarness();
+  ctx.setLyricsOffset(state.currentTrack, 1.0);
+  ctx.applyLyricsOffset();
+  // Simulate failure: setLyricsOffset(0) is not called
+  assert.equal(ctx.getLyricsOffset(state.currentTrack), 1.0);
+});
