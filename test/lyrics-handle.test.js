@@ -50,11 +50,12 @@ function loadLyricsFns(mocks = {}) {
     lyricsCache: new Map(),
     LYRICS_CACHE_TTL: 60000,
     getCachedLyrics: () => null,
-    getCustomLyricsPath: () => null,
+    getCustomLyricsPath: () => (mocks.customPath || null),
     legacyCustomLyricsPath: () => null,
-    getFetchedLyricsPath: () => null,
+    getFetchedLyricsPath: () => (mocks.fetchedPath || null),
+    legacyFetchedLyricsPath: () => null,
     saveFetchedLyrics: () => {},
-    fs: { existsSync: () => false },
+    fs: mocks.fs || { existsSync: () => false },
     saveLyricsToCache: () => {},
     trimCache: () => {},
     sendJson: (res, code, data) => {
@@ -294,4 +295,87 @@ test('LY-2f: lyricsFitTrack rules', () => {
   assert.strictEqual(lyricsFitTrack('[03:26.00] X', 200, 200), false); // 206 > 200+5
   assert.strictEqual(lyricsFitTrack('[02:00.00] X', 200, 0), false);   // srcDur=0 & 120 < 200-45
   assert.strictEqual(lyricsFitTrack('[03:00.00] X', 200, 0), true);    // srcDur=0 & 180 >= 155
+});
+
+function makeMockFs(initial = {}) {
+  const files = { ...initial };
+  return {
+    files,
+    existsSync: (p) => Object.prototype.hasOwnProperty.call(files, p),
+    promises: {
+      readFile: async (p) => {
+        if (!Object.prototype.hasOwnProperty.call(files, p)) throw new Error('ENOENT');
+        return files[p];
+      },
+      writeFile: async (p, data) => { files[p] = data; },
+      unlink: async (p) => { delete files[p]; },
+    },
+  };
+}
+
+test('LY-3a: old cache without meta (262.6s) for trackDur=240 is deleted and refetched online', async () => {
+  const mfs = makeMockFs({ '/cache/a.lrc': '[04:22.60] Old bad line' });
+  const { handleLyrics } = loadLyricsFns({
+    fs: mfs,
+    fetchedPath: '/cache/a.lrc',
+    lrclib: () => ({ syncedLyrics: '[03:50.00] Good online', plainLyrics: '', duration: 240 }),
+  });
+  const res = makeRes();
+  await handleLyrics({}, res, 'LAVIEM', 'Quang Hùng MasterD', true, 240, 'lrclib');
+  assert.strictEqual(res.body.source, 'lrclib');
+  assert.strictEqual(res.body.fit, 'ok');
+  assert.ok(mfs.files['/cache/a.lrc'].includes('Good online'));
+  assert.ok(mfs.files['/cache/a.lrc.meta.json']);
+});
+
+test('LY-3b: old cache (196.8s) for trackDur=207 is kept, source=cache, fit=ok', async () => {
+  const mfs = makeMockFs({ '/cache/b.lrc': '[03:16.80] Good cached' });
+  const { handleLyrics } = loadLyricsFns({
+    fs: mfs,
+    fetchedPath: '/cache/b.lrc',
+  });
+  const res = makeRes();
+  await handleLyrics({}, res, 'Mất Kết Nối', 'Dương Domic', true, 207, 'lrclib');
+  assert.strictEqual(res.body.source, 'cache');
+  assert.strictEqual(res.body.fit, 'ok');
+});
+
+test('LY-3c: custom lyrics with mismatched length are NOT deleted and still returned with isCustom=true', async () => {
+  const mfs = makeMockFs({ '/custom/c.lrc': '[06:00.00] Custom' });
+  const { handleLyrics } = loadLyricsFns({
+    fs: mfs,
+    customPath: '/custom/c.lrc',
+  });
+  const res = makeRes();
+  await handleLyrics({}, res, 'Song', 'Artist', true, 120, 'lrclib');
+  assert.strictEqual(res.body.isCustom, true);
+  assert.strictEqual(res.body.source, 'custom');
+  assert.ok(mfs.files['/custom/c.lrc']);
+});
+
+test('LY-3d: saving new synced lyrics writes .meta.json with v=2, source, trackDur', async () => {
+  const mfs = makeMockFs();
+  const { handleLyrics } = loadLyricsFns({
+    fs: mfs,
+    fetchedPath: '/cache/d.lrc',
+    lrclib: () => ({ syncedLyrics: '[03:00.00] New', plainLyrics: '', duration: 185 }),
+  });
+  const res = makeRes();
+  await handleLyrics({}, res, 'Song', 'Artist', true, 185, 'lrclib');
+  const meta = JSON.parse(mfs.files['/cache/d.lrc.meta.json']);
+  assert.strictEqual(meta.v, 2);
+  assert.strictEqual(meta.source, 'lrclib');
+  assert.strictEqual(meta.trackDur, 185);
+});
+
+test('LY-3e: duration=0 keeps cache and returns fit=no-duration', async () => {
+  const mfs = makeMockFs({ '/cache/e.lrc': '[04:22.60] Cached' });
+  const { handleLyrics } = loadLyricsFns({
+    fs: mfs,
+    fetchedPath: '/cache/e.lrc',
+  });
+  const res = makeRes();
+  await handleLyrics({}, res, 'LAVIEM', 'Quang Hùng MasterD', true, 0, 'lrclib');
+  assert.strictEqual(res.body.source, 'cache');
+  assert.strictEqual(res.body.fit, 'no-duration');
 });

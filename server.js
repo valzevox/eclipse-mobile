@@ -4626,8 +4626,15 @@ async function handleLyrics(req, res, title, artist, allowOnline = true, duratio
     return res.end(JSON.stringify(outcome));
   }
   if (cached) {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ success: true, lyrics: cached.text, isCustom: cached.isCustom || false, source: cached.source || (cached.isCustom ? 'custom' : 'cache'), fit: cached.fit || (duration > 0 ? 'ok' : 'no-duration') }));
+    const durMismatch = duration > 0 && cached.trackDur > 0 && Math.abs(duration - cached.trackDur) > 8;
+    const isSyncedCached = /\[\d{2}:\d{2}/.test(cached.text || '');
+    if (!cached.isCustom && isSyncedCached && duration > 0 && (durMismatch || !cached.trackDur) && !lyricsFitTrack(cached.text, duration, cached.srcDur || 0)) {
+      lyricsCache.delete(cacheKey);
+    } else {
+      const cFit = duration > 0 ? (cached.fit === 'downgraded' ? 'downgraded' : 'ok') : 'no-duration';
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ success: true, lyrics: cached.text, isCustom: cached.isCustom || false, source: cached.source || (cached.isCustom ? 'custom' : 'cache'), fit: cFit }));
+    }
   }
 
   let resolveLyrics;
@@ -4672,10 +4679,30 @@ async function handleLyrics(req, res, title, artist, allowOnline = true, duratio
     if (fs.existsSync(fetchedLyricsPath)) {
       try {
         const diskLyrics = await fs.promises.readFile(fetchedLyricsPath, 'utf-8');
-        if (lyricsCache.get(cacheKey) === inFlightEntry) {
-          lyricsCache.set(cacheKey, { text: diskLyrics, isCustom: false, source: 'cache' });
+        const metaPath = fetchedLyricsPath + '.meta.json';
+        let meta = null;
+        try {
+          if (fs.existsSync(metaPath)) meta = JSON.parse(await fs.promises.readFile(metaPath, 'utf-8'));
+        } catch (_) {}
+        const srcDur = (meta && Number(meta.srcDur)) || 0;
+        const isSyncedDisk = /\[\d{2}:\d{2}/.test(diskLyrics);
+        if (isSyncedDisk && duration > 0 && !lyricsFitTrack(diskLyrics, duration, srcDur)) {
+          const mRe = /\[(\d{2,3}):(\d{2}(?:\.\d+)?)\]/g;
+          let mm; let lastT = -1;
+          while ((mm = mRe.exec(diskLyrics)) !== null) {
+            const tt = parseInt(mm[1], 10) * 60 + parseFloat(mm[2]);
+            if (tt > lastT) lastT = tt;
+          }
+          console.log(`lyrics cache rejected ${title} last=${lastT.toFixed(1)}s track=${duration}s`);
+          try { await fs.promises.unlink(fetchedLyricsPath); } catch (_) {}
+          try { if (fs.existsSync(metaPath)) await fs.promises.unlink(metaPath); } catch (_) {}
+        } else {
+          const cFit = duration > 0 ? 'ok' : 'no-duration';
+          if (lyricsCache.get(cacheKey) === inFlightEntry) {
+            lyricsCache.set(cacheKey, { text: diskLyrics, isCustom: false, source: 'cache', trackDur: duration, srcDur, fit: cFit });
+          }
+          return sendLyrics(diskLyrics, false, 'cache', cFit);
         }
-        return sendLyrics(diskLyrics, false, 'cache');
       } catch (e) {}
     }
 
@@ -4685,6 +4712,7 @@ async function handleLyrics(req, res, title, artist, allowOnline = true, duratio
 
     let rawLyrics = null;
     let successfulBackend = null;
+    let successfulSrcDur = 0;
     let fitStatus = duration > 0 ? 'ok' : 'no-duration';
 
     if (normSource === 'custom') {
@@ -4853,11 +4881,13 @@ async function handleLyrics(req, res, title, artist, allowOnline = true, duratio
       if (successfulBackend && successfulBackend !== 'genius' && /\[\d{2}:\d{2}/.test(rawLyrics)) {
         try {
           await fs.promises.writeFile(fetchedLyricsPath, rawLyrics, 'utf-8');
+          const metaObj = { v: 2, source: successfulBackend, srcDur: Number(successfulSrcDur) || 0, trackDur: duration, savedAt: Date.now() };
+          await fs.promises.writeFile(fetchedLyricsPath + '.meta.json', JSON.stringify(metaObj), 'utf-8');
         } catch (e) {}
       }
       const outFit = typeof fitStatus === 'string' ? fitStatus : (duration > 0 ? 'ok' : 'no-duration');
       if (lyricsCache.get(cacheKey) === inFlightEntry) {
-        lyricsCache.set(cacheKey, { text: rawLyrics, isCustom: false, source: successfulBackend || normSource || null, fit: outFit });
+        lyricsCache.set(cacheKey, { text: rawLyrics, isCustom: false, source: successfulBackend || normSource || null, trackDur: duration, srcDur: Number(successfulSrcDur) || 0, fit: outFit });
       }
       return sendLyrics(rawLyrics, false, successfulBackend || normSource || null, outFit);
     }
