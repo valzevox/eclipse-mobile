@@ -117,6 +117,14 @@ final class LyricsActivity {
     private var idleEnd: DispatchWorkItem?
 
     func setTrack(id: String, title: String, artist: String, artworkURL: String) {
+        if id != trackId {
+            nextLine?.cancel()
+            nextLine = nil
+            playing = false
+            anchorPosition = 0
+            anchorTime = Date()
+            duration = 0
+        }
         trackId = id
         self.title = String(title.prefix(80))
         self.artist = String(artist.prefix(60))

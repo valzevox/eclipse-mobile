@@ -37,15 +37,15 @@ module.exports = function liveActivity() {
     lastSync = Date.now();
     const t = core().state.currentTrack;
     const duration = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : Number(t && t.duration) || 0;
-    send('setPlayback', { playing: !a.paused && !a.ended, position: a.currentTime || 0, rate: a.playbackRate || 1, duration, shuffle: !!core().state.isShuffle });
+    send('setPlayback', { playing: !a.paused && !a.ended && (a.readyState == null || a.readyState >= 3), position: a.currentTime || 0, rate: a.playbackRate || 1, duration, shuffle: !!core().state.isShuffle });
   }
 
   function hook() {
     const a = core() && core().audio;
     if (!a) return;
-    window.addEventListener('eclipse:track', () => sendTrack());
+    window.addEventListener('eclipse:track', () => { sendTrack(); sendPlayback(); });
     window.addEventListener('eclipse:lyrics', () => sendLyrics());
-    ['playing', 'pause', 'seeked', 'ratechange', 'ended', 'durationchange'].forEach((ev) => a.addEventListener(ev, sendPlayback));
+    ['playing', 'pause', 'seeked', 'ratechange', 'ended', 'durationchange', 'waiting', 'stalled'].forEach((ev) => a.addEventListener(ev, sendPlayback));
     window.addEventListener('eclipse:modes', sendPlayback);
     // the buttons in the Dynamic Island (iOS 17+)
     plugin.addListener('action', ({ action } = {}) => {

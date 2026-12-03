@@ -39,7 +39,7 @@ test('sends the song, its synced lines and playback to the plugin', () => {
   Object.assign(audio, { paused: false, currentTime: 12.5 });
   audio.dispatchEvent(new Event('playing'));
 
-  const [track, lyrics, playback] = calls;
+  const [track, , lyrics, playback] = calls;
   assert.deepStrictEqual(track, ['setTrack', { id: 'youtube:abc:Song', title: 'Song', artist: 'Someone', artwork: 'https://i.ytimg.com/vi/abc/mqdefault.jpg' }]);
   assert.strictEqual(lyrics[0], 'setLyrics');
   assert.strictEqual(lyrics[1].id, 'youtube:abc:Song');
@@ -99,3 +99,61 @@ test('does nothing outside iOS', () => {
 });
 
 test.after(() => { delete global.window; delete global.localStorage; });
+
+test('DI-8b-2: eclipse:track sends setTrack then setPlayback; waiting/readyState<3 sends playing=false', () => {
+  const Module = require('node:module');
+  const { join } = require('node:path');
+  const calls = [];
+  const winListeners = {};
+  const audioListeners = {};
+  const audio = {
+    paused: false, ended: false, readyState: 4, currentTime: 12, duration: 180, playbackRate: 1,
+    addEventListener(ev, fn) { (audioListeners[ev] ||= []).push(fn); },
+  };
+  globalThis.window = {
+    EclipseCore: {
+      state: { currentTrack: { id: 't1', title: 'Song 1', artist: 'Artist 1', duration: 180 }, syncedLyrics: [], isShuffle: false },
+      audio, thumb: () => 'https://example.com/art.jpg',
+    },
+    addEventListener(ev, fn) { (winListeners[ev] ||= []).push(fn); },
+  };
+  globalThis.localStorage = { getItem: () => null, setItem: () => {} };
+  const origLoad = Module._load;
+  Module._load = function (request) {
+    if (request === '@capacitor/core') {
+      return {
+        Capacitor: { getPlatform: () => 'ios' },
+        registerPlugin: () => ({
+          setTrack: (d) => { calls.push({ method: 'setTrack', data: d }); return Promise.resolve(); },
+          setLyrics: (d) => { calls.push({ method: 'setLyrics', data: d }); return Promise.resolve(); },
+          setPlayback: (d) => { calls.push({ method: 'setPlayback', data: d }); return Promise.resolve(); },
+          addListener: () => {}, isAvailable: () => Promise.resolve({ available: true }), stop: () => Promise.resolve(),
+        }),
+      };
+    }
+    return origLoad.apply(this, arguments);
+  };
+  try {
+    const modPath = join(__dirname, '..', 'mobile', 'live-activity.js');
+    delete require.cache[require.resolve(modPath)];
+    require(modPath)();
+  } finally { Module._load = origLoad; }
+
+  (winListeners['eclipse:track'] || []).forEach((fn) => fn());
+  assert.deepEqual(calls.map((c) => c.method), ['setTrack', 'setPlayback']);
+
+  calls.length = 0;
+  audio.paused = false;
+  audio.readyState = 2;
+  (audioListeners.waiting || []).forEach((fn) => fn());
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, 'setPlayback');
+  assert.equal(calls[0].data.playing, false);
+
+  calls.length = 0;
+  audio.readyState = 4;
+  (audioListeners.playing || []).forEach((fn) => fn());
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, 'setPlayback');
+  assert.equal(calls[0].data.playing, true);
+});
