@@ -4131,6 +4131,8 @@ function crossfadeOnTrackChange() {
     state.forceLyricsScroll = true;
     state.forceSnapLyrics = true;
     state.syncedLyrics = [];
+    state.syncedLyricsBase = [];
+    updateLyricsOffsetUI();
     state.isCustomLyrics = false;
     // the previous song's translations were shown under the new song's lines until its own translation loaded
     state.currentTranslations = null;
@@ -4201,8 +4203,8 @@ function crossfadeOnTrackChange() {
         return;
       }
 
-      state.syncedLyrics = parsed;
-      window.dispatchEvent(new Event('eclipse:lyrics'));
+      state.syncedLyricsBase = cloneSyncedLyrics(parsed);
+      applyLyricsOffset();
       if (options && options.engineName) {
         showToast('Đã tìm thấy lời từ ' + options.engineName, 'success');
       }
@@ -20479,8 +20481,8 @@ async function fetchAndApplyTranslation() {
       // plain lyrics: NetEase's timed lines take their place, when they are the same lyrics
       const ok = data.lines.filter((wl) => lines.some((l) => S.lineSimilarity(l.text, wl.text) >= 0.6)).length / data.lines.length >= 0.6;
       if (!ok) return;
-      state.syncedLyrics = data.lines.map((l) => ({ time: l.start, text: l.text, words: l.words }));
-      window.dispatchEvent(new Event('eclipse:lyrics'));
+      state.syncedLyricsBase = cloneSyncedLyrics(data.lines.map((l) => ({ time: l.start, text: l.text, words: l.words })));
+      applyLyricsOffset();
       if (el.lyricsStatus) el.lyricsStatus.textContent = 'Synced';
       if (state.trActive) fetchAndApplyTranslation();
     }
@@ -20488,6 +20490,99 @@ async function fetchAndApplyTranslation() {
     renderMiniLyrics();
     if (el.nativeAudio) updateSyncedLyricsHighlight(el.nativeAudio.currentTime || 0);
   }
+
+  function lyricsOffsetKey(track) {
+    if (!track || !track.id) return '';
+    return `${track.platform || ''}:${track.id}`;
+  }
+  function cloneSyncedLyrics(lines) {
+    if (!Array.isArray(lines)) return [];
+    return lines.map((l) => ({
+      ...l,
+      words: Array.isArray(l.words) ? l.words.map((w) => ({ ...w })) : l.words,
+    }));
+  }
+  function getLyricsOffset(track) {
+    const key = lyricsOffsetKey(track);
+    if (!key) return 0;
+    try {
+      const map = JSON.parse(localStorage.getItem('eclipse_lyrics_offset') || '{}');
+      const v = Number(map[key]);
+      if (!Number.isFinite(v)) return 0;
+      return Math.max(-10, Math.min(10, Math.round(v * 10) / 10));
+    } catch (_) {
+      return 0;
+    }
+  }
+  function setLyricsOffset(track, sec) {
+    const key = lyricsOffsetKey(track);
+    if (!key) return 0;
+    const clamped = Math.max(-10, Math.min(10, Math.round(sec * 10) / 10));
+    try {
+      const map = JSON.parse(localStorage.getItem('eclipse_lyrics_offset') || '{}');
+      if (clamped === 0) delete map[key];
+      else map[key] = clamped;
+      localStorage.setItem('eclipse_lyrics_offset', JSON.stringify(map));
+    } catch (_) {}
+    return clamped;
+  }
+  function updateLyricsOffsetUI() {
+    const grp = document.getElementById('lyrics-offset-group');
+    if (!grp) return;
+    const hasSynced = Array.isArray(state.syncedLyrics) && state.syncedLyrics.some((l) => l.time >= 0);
+    grp.style.display = hasSynced ? 'inline-flex' : 'none';
+    const valBtn = document.getElementById('btn-lyrics-offset-reset');
+    if (valBtn) {
+      const off = getLyricsOffset(state.currentTrack);
+      valBtn.textContent = `${off > 0 ? '+' : ''}${off.toFixed(1)}s`;
+    }
+  }
+  function applyLyricsOffset() {
+    if (!Array.isArray(state.syncedLyricsBase)) return;
+    const offset = getLyricsOffset(state.currentTrack);
+    state.syncedLyrics = state.syncedLyricsBase.map((l) => ({
+      ...l,
+      time: l.time < 0 ? -1 : l.time + offset,
+      words: Array.isArray(l.words)
+        ? l.words.map((w) => ({
+            ...w,
+            start: w.start < 0 ? -1 : w.start + offset,
+            end: w.end < 0 ? -1 : w.end + offset,
+          }))
+        : l.words,
+    }));
+    updateLyricsOffsetUI();
+    renderLyricsView();
+    if (typeof renderMiniLyrics === 'function') renderMiniLyrics();
+    if (el.nativeAudio) updateSyncedLyricsHighlight(el.nativeAudio.currentTime || 0);
+    window.dispatchEvent(new Event('eclipse:lyrics'));
+  }
+  (function initLyricsOffsetControls() {
+    const cycleBtn = document.getElementById('btn-cycle-lyrics-source');
+    if (!cycleBtn || !cycleBtn.parentElement || document.getElementById('lyrics-offset-group')) return;
+    const grp = document.createElement('span');
+    grp.id = 'lyrics-offset-group';
+    grp.className = 'lyrics-offset-group';
+    grp.style.display = 'none';
+    grp.innerHTML =
+      '<button type="button" class="lyrics-action-btn lyrics-offset-btn" id="btn-lyrics-offset-minus" aria-label="Lyrics earlier">-0.5s</button>' +
+      '<button type="button" class="lyrics-action-btn lyrics-offset-val" id="btn-lyrics-offset-reset" aria-label="Reset lyrics offset">0.0s</button>' +
+      '<button type="button" class="lyrics-action-btn lyrics-offset-btn" id="btn-lyrics-offset-plus" aria-label="Lyrics later">+0.5s</button>';
+    cycleBtn.insertAdjacentElement('afterend', grp);
+    const step = (delta) => {
+      if (!state.currentTrack) return;
+      const next = getLyricsOffset(state.currentTrack) + delta;
+      setLyricsOffset(state.currentTrack, next);
+      applyLyricsOffset();
+    };
+    document.getElementById('btn-lyrics-offset-minus')?.addEventListener('click', () => step(-0.5));
+    document.getElementById('btn-lyrics-offset-plus')?.addEventListener('click', () => step(0.5));
+    document.getElementById('btn-lyrics-offset-reset')?.addEventListener('click', () => {
+      if (!state.currentTrack) return;
+      setLyricsOffset(state.currentTrack, 0);
+      applyLyricsOffset();
+    });
+  })();
   var reloadLyrics = () => { if (state.currentTrack) loadSyncedLyrics(state.currentTrack.title, state.currentTrack.artist, state.loadToken); };
   wireSettingDropdown('lyrics-source', 'eclipse_lyrics_source', 'lrclib', reloadLyrics);
   wireSettingDropdown('word-source', 'eclipse_word_source', 'auto', reloadLyrics);
