@@ -4768,6 +4768,7 @@ async function handleLyrics(req, res, title, artist, allowOnline = true, duratio
         if (lyricsFitTrack(lrcText, duration, (lr && lr.duration) || 0)) {
           rawLyrics = lrcText;
           successfulBackend = 'lrclib';
+          successfulSrcDur = (lr && lr.duration) || 0;
         } else {
           noteRejected('lrclib')(lr, lrcText);
         }
@@ -4785,6 +4786,7 @@ async function handleLyrics(req, res, title, artist, allowOnline = true, duratio
           if (slText && /\[\d{2}:\d{2}/.test(slText)) {
             rawLyrics = slText;
             successfulBackend = 'synclrc';
+            successfulSrcDur = (sl && sl.duration) || 0;
           } else if (slText) {
             plainFallback = plainFallback || slText;
           }
@@ -4798,6 +4800,7 @@ async function handleLyrics(req, res, title, artist, allowOnline = true, duratio
           if (mm?.syncedLyrics && /\[\d{2}:\d{2}/.test(mm.syncedLyrics)) {
             rawLyrics = mm.syncedLyrics;
             successfulBackend = 'musixmatch';
+            successfulSrcDur = mm.duration || 0;
           } else if (mm?.plainLyrics) {
             plainFallback = plainFallback || mm.plainLyrics;
           }
@@ -4811,6 +4814,7 @@ async function handleLyrics(req, res, title, artist, allowOnline = true, duratio
           if (ne?.syncedLyrics && /\[\d{2}:\d{2}/.test(ne.syncedLyrics)) {
             rawLyrics = ne.syncedLyrics;
             successfulBackend = 'netease';
+            successfulSrcDur = ne.duration || 0;
           } else if (ne?.plainLyrics) {
             plainFallback = plainFallback || ne.plainLyrics;
           }
@@ -4824,6 +4828,7 @@ async function handleLyrics(req, res, title, artist, allowOnline = true, duratio
           if (kg?.syncedLyrics && /\[\d{2}:\d{2}/.test(kg.syncedLyrics)) {
             rawLyrics = kg.syncedLyrics;
             successfulBackend = 'kugou';
+            successfulSrcDur = kg.duration || 0;
           } else if (kg?.plainLyrics) {
             plainFallback = plainFallback || kg.plainLyrics;
           }
@@ -4838,6 +4843,7 @@ async function handleLyrics(req, res, title, artist, allowOnline = true, duratio
           if (zmText && /\[\d{2}:\d{2}/.test(zmText)) {
             rawLyrics = zmText;
             successfulBackend = 'zingmp3';
+            successfulSrcDur = (zm && zm.duration) || 0;
           } else if (zmText) {
             plainFallback = plainFallback || zmText;
           }
@@ -4851,6 +4857,7 @@ async function handleLyrics(req, res, title, artist, allowOnline = true, duratio
           if (nct?.syncedLyrics && /\[\d{2}:\d{2}/.test(nct.syncedLyrics)) {
             rawLyrics = nct.syncedLyrics;
             successfulBackend = 'nhaccuatui';
+            successfulSrcDur = nct.duration || 0;
           } else if (nct?.plainLyrics) {
             plainFallback = plainFallback || nct.plainLyrics;
           }

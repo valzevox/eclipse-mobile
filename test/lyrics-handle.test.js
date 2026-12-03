@@ -379,3 +379,30 @@ test('LY-3e: duration=0 keeps cache and returns fit=no-duration', async () => {
   assert.strictEqual(res.body.source, 'cache');
   assert.strictEqual(res.body.fit, 'no-duration');
 });
+
+test('LY-3b: saves srcDur=252 to .meta.json and lyricsCache, second read uses cache without refetching', async () => {
+  const mfs = makeMockFs();
+  const fn = loadLyricsFns({
+    fs: mfs,
+    fetchedPath: '/cache/f.lrc',
+    lrclib: () => ({ syncedLyrics: '[03:20.00] Long outro', plainLyrics: '', duration: 252 }),
+  });
+  const res1 = makeRes();
+  await fn.handleLyrics({}, res1, 'Outro Song', 'Artist', true, 250, 'lrclib');
+  assert.strictEqual(res1.body.source, 'lrclib');
+  assert.strictEqual(res1.body.fit, 'ok');
+  const meta = JSON.parse(mfs.files['/cache/f.lrc.meta.json']);
+  assert.strictEqual(meta.srcDur, 252);
+  const memEntry = [...fn.lyricsCache.values()][0];
+  assert.strictEqual(memEntry.srcDur, 252);
+
+  // Simulate restart (clear in-memory lyricsCache, keep disk cache + meta)
+  fn.lyricsCache.clear();
+  fn.calls.length = 0;
+  const res2 = makeRes();
+  await fn.handleLyrics({}, res2, 'Outro Song', 'Artist', true, 250, 'lrclib');
+  assert.strictEqual(res2.body.source, 'cache');
+  assert.strictEqual(res2.body.fit, 'ok');
+  assert.strictEqual(fn.calls.length, 0);
+  assert.ok(mfs.files['/cache/f.lrc']);
+});
