@@ -2,7 +2,7 @@
 // on channel "ArtistVEVO" -> song "Song" by "Artist"), and picks the lrclib result that actually matches.
 
 (function () {
-  const NOISE = /\b(official|video|audio|lyrics?|visuali[sz]er|hd|hq|4k|8k|remaster(ed)?|clip|mv|m\/v|explicit|clean|color\s*coded|live\s*performance|performance\s*video|full\s*album|tiny\s*desk)\b/i;
+  const NOISE = /\b(official|video|audio|lyrics?|visuali[sz]er|hd|hq|4k|8k|remaster(ed)?|clip|mv|m\/v|explicit|clean|color\s*coded|live\s*performance|performance\s*video|full\s*album|album|track\s*(?:no\.?)?\s*\d+|tiny\s*desk)\b/i;
   const FEAT = /\b(feat\.?|ft\.?|featuring|with|cùng\s*với|prod\.?|produced\s+by)\b/i;
   const BRACKETS = /\s*[([{【「『](.*?)[)\]}】」』]/g;
   const DASH = /\s+[-–—|]\s+/;
@@ -56,15 +56,26 @@
     };
 
     if (/[|｜]/.test(song)) {
-      const isPipeNoise = (seg) => /^\d{4}$/.test(seg) || !cleanTitle(seg) || /^(?:ep|album|ost|from)\s+/i.test(seg) || /\b(?:performance|show|teaser|trailer)\b/i.test(seg) || /^(?:official|mv|music\s*video|visualizer|lyrics?|live|audio|video)(?:\s+(?:video|mv))*$/i.test(seg);
+      const stripPipeNoiseWords = (seg) => seg.replace(/\b(?:official|music|video|mv|m\/v|audio|lyrics?|visualizer|live|performance|show|teaser|trailer|hd|4k)\b/gi, '').replace(/[^\p{L}\p{N}]+/gu, '');
+      const isPipeNoise = (seg) => /^\d{4}$/.test(seg) || !cleanTitle(seg) || /^(?:ep|album|ost|from)\s+/i.test(seg) || /\b(?:performance|show|teaser|trailer)\b/i.test(seg) || !stripPipeNoiseWords(seg);
       const segs = song.split(/\s*[|｜]\s*/).map((s) => s.trim()).filter((s) => s && !isPipeNoise(s));
       const artistSegs = [];
       const titleSegs = [];
       for (const seg of segs) {
+        const dp = seg.split(DASH);
+        if (dp.length >= 2) {
+          const l = dp[0], r = dp.slice(1).join(' - ');
+          const lCh = matchesChannel(l), rCh = matchesChannel(r);
+          const lMulti = splitArtists(l).length > 1, rMulti = splitArtists(r).length > 1;
+          if ((lCh && !rCh && !rMulti) || (rCh && !lCh && !lMulti)) {
+            titleSegs.push(seg);
+            continue;
+          }
+        }
         if (matchesChannel(seg) || splitArtists(seg).length > 1) artistSegs.push(seg);
         else titleSegs.push(seg);
       }
-      song = titleSegs[0] || segs[0] || song;
+      song = titleSegs.find((s) => !DASH.test(s)) || titleSegs[0] || segs[0] || song;
       for (const aSeg of artistSegs) {
         extraArtists.push(cleanArtist(aSeg));
         for (const dp of aSeg.split(DASH)) {

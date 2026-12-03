@@ -11,6 +11,10 @@ const CASES = [
   ['CHÚNG TA CỦA TƯƠNG LAI | SƠN TÙNG M-TP | OFFICIAL MUSIC VIDEO', 'Sơn Tùng M-TP Official', ['CHÚNG TA CỦA TƯƠNG LAI'], ['SƠN TÙNG M-TP']],
   ['Dracula (with JENNIE)', 'Tame Impala', ['Dracula'], ['Tame Impala']],
   ['Calvin Harris - How Deep Is Your Love (Official Video)', 'CalvinHarrisVEVO', ['How Deep Is Your Love'], ['Calvin Harris']],
+  ['HIEUTHUHAI - NOLOVENOLIFE | Official Music Video', 'HIEUTHUHAI', ['NOLOVENOLIFE'], ['HIEUTHUHAI']],
+  ['SƠN TÙNG M-TP | CHÚNG TA CỦA TƯƠNG LAI | OFFICIAL MUSIC VIDEO', 'Sơn Tùng M-TP Official', ['CHÚNG TA CỦA TƯƠNG LAI'], ['SƠN TÙNG M-TP']],
+  ['Đen - Bài Này Chill Phết ft. MIN (M/V)', 'Đen Vâu Official', ['Bài Này Chill Phết'], ['Đen']],
+  ['MONO - Waiting For You (Album 22 - Track No.10)', 'MONO', ['Waiting For You'], ['MONO']],
 ];
 
 for (const [title, channel, expTitles, expArtists] of CASES) {
