@@ -157,3 +157,64 @@ test('DI-8b-2: eclipse:track sends setTrack then setPlayback; waiting/readyState
   assert.equal(calls[0].method, 'setPlayback');
   assert.equal(calls[0].data.playing, true);
 });
+
+test('DI-9b: logs Live Activity results and errors to EclipseLog when enabled', async () => {
+  const Module = require('node:module');
+  const { join } = require('node:path');
+  const logs = [];
+  let shouldReject = false;
+  let enabledVal = null;
+  const winListeners = {};
+  const audioListeners = {};
+  const audio = {
+    paused: false, ended: false, readyState: 4, currentTime: 12.34, duration: 180, playbackRate: 1,
+    addEventListener(ev, fn) { (audioListeners[ev] ||= []).push(fn); },
+  };
+  globalThis.window = {
+    EclipseCore: {
+      state: { currentTrack: { id: 't1', title: 'Song 1', artist: 'Artist 1', duration: 180 }, syncedLyrics: [], isShuffle: false },
+      audio, thumb: () => 'https://example.com/art.jpg',
+    },
+    EclipseLog: { add: (lvl, msg) => logs.push({ lvl, msg }) },
+    addEventListener(ev, fn) { (winListeners[ev] ||= []).push(fn); },
+  };
+  globalThis.localStorage = { getItem: (k) => (k === 'eclipse_live_activity' ? enabledVal : null), setItem: () => {} };
+  const origLoad = Module._load;
+  Module._load = function (request) {
+    if (request === '@capacitor/core') {
+      return {
+        Capacitor: { getPlatform: () => 'ios' },
+        registerPlugin: () => ({
+          setTrack: () => Promise.resolve({ result: 'updated', bytes: 1234, activityState: 'active', activities: 1, appState: 'background' }),
+          setLyrics: () => Promise.resolve({ result: 'updated', bytes: 1234, activityState: 'active', activities: 1, appState: 'background' }),
+          setPlayback: () => (shouldReject ? Promise.reject(new Error('boom')) : Promise.resolve({ result: 'updated', bytes: 1234, activityState: 'active', activities: 1, appState: 'background' })),
+          addListener: () => {}, isAvailable: () => Promise.resolve({ available: true }), stop: () => Promise.resolve(),
+        }),
+      };
+    }
+    return origLoad.apply(this, arguments);
+  };
+  try {
+    const modPath = join(__dirname, '..', 'mobile', 'live-activity.js');
+    delete require.cache[require.resolve(modPath)];
+    require(modPath)();
+  } finally { Module._load = origLoad; }
+
+  (winListeners['eclipse:track'] || []).forEach((fn) => fn());
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(logs.some((l) => l.msg.includes('LA setTrack') && l.msg.includes('updated') && l.msg.includes('background')), true);
+  assert.equal(logs.some((l) => l.msg.includes('LA setPlayback') && l.msg.includes('updated') && l.msg.includes('background')), true);
+
+  logs.length = 0;
+  shouldReject = true;
+  (audioListeners.playing || []).forEach((fn) => fn());
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(logs.some((l) => l.msg.includes('LA setPlayback ERROR boom')), true);
+
+  logs.length = 0;
+  enabledVal = '0';
+  shouldReject = false;
+  (winListeners['eclipse:track'] || []).forEach((fn) => fn());
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(logs.length, 0);
+});

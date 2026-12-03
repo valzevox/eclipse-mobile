@@ -9,7 +9,29 @@ module.exports = function liveActivity() {
   if (Capacitor.getPlatform() !== 'ios') return;
   const plugin = registerPlugin('EclipseLiveActivity');
   const enabled = () => localStorage.getItem(KEY) !== '0';
-  const send = (method, data) => { if (enabled()) plugin[method](data).catch(() => {}); };
+  const summarize = (method, data) => {
+    if (!data) return '';
+    if (method === 'setTrack') return String(data.id || '').slice(0, 40);
+    if (method === 'setLyrics') {
+      try { return `${JSON.parse(data.lines || '[]').length} lines`; } catch { return '0 lines'; }
+    }
+    if (method === 'setPlayback') {
+      return `playing=${!!data.playing} pos=${Number(data.position || 0).toFixed(1)} dur=${Number(data.duration || 0).toFixed(1)}`;
+    }
+    return '';
+  };
+  const send = (method, data) => {
+    if (!enabled()) return;
+    plugin[method](data).then((r) => {
+      if (window.EclipseLog && typeof window.EclipseLog.add === 'function') {
+        window.EclipseLog.add('info', `LA ${method} ${summarize(method, data)} -> ${JSON.stringify(r || {})}`);
+      }
+    }).catch((e) => {
+      if (window.EclipseLog && typeof window.EclipseLog.add === 'function') {
+        window.EclipseLog.add('info', `LA ${method} ERROR ${(e && e.message) || e}`);
+      }
+    });
+  };
 
   const core = () => window.EclipseCore;
   const keyOf = (t) => (t ? `${t.platform || ''}:${t.id || ''}:${t.title || ''}` : '');

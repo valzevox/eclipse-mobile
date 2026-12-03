@@ -49,7 +49,11 @@ public class EclipseLiveActivityPlugin: CAPPlugin, CAPBridgedPlugin {
             let title = call.getString("title") ?? ""
             let artist = call.getString("artist") ?? ""
             let artwork = call.getString("artwork") ?? ""
-            DispatchQueue.main.async { LyricsActivity.shared.setTrack(id: id, title: title, artist: artist, artworkURL: artwork) }
+            DispatchQueue.main.async {
+                LyricsActivity.shared.setTrack(id: id, title: title, artist: artist, artworkURL: artwork)
+                call.resolve(LyricsActivity.shared.diagnosticInfo())
+            }
+            return
         }
         #endif
         call.resolve()
@@ -60,7 +64,11 @@ public class EclipseLiveActivityPlugin: CAPPlugin, CAPBridgedPlugin {
         if #available(iOS 16.2, *) {
             let id = call.getString("id") ?? ""
             let json = call.getString("lines") ?? "[]"
-            DispatchQueue.main.async { LyricsActivity.shared.setLyrics(id: id, json: json) }
+            DispatchQueue.main.async {
+                LyricsActivity.shared.setLyrics(id: id, json: json)
+                call.resolve(LyricsActivity.shared.diagnosticInfo())
+            }
+            return
         }
         #endif
         call.resolve()
@@ -76,7 +84,9 @@ public class EclipseLiveActivityPlugin: CAPPlugin, CAPBridgedPlugin {
             let shuffle = call.getBool("shuffle") ?? false
             DispatchQueue.main.async {
                 LyricsActivity.shared.setPlayback(playing: playing, position: position, rate: rate, duration: duration, shuffle: shuffle)
+                call.resolve(LyricsActivity.shared.diagnosticInfo())
             }
+            return
         }
         #endif
         call.resolve()
@@ -97,6 +107,13 @@ final class LyricsActivity {
     static let shared = LyricsActivity()
     typealias State = EclipseLyricsAttributes.ContentState
 
+    private init() {
+        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.shown = nil
+            self?.refresh()
+        }
+    }
+
     private struct Line: Decodable { let t: Double; let x: String }
 
     private var activity: Activity<EclipseLyricsAttributes>?
@@ -115,6 +132,25 @@ final class LyricsActivity {
     private var shown: State?
     private var nextLine: DispatchWorkItem?
     private var idleEnd: DispatchWorkItem?
+    private(set) var lastPushResult: String = ""
+    private(set) var lastPushBytes: Int = 0
+
+    func diagnosticInfo() -> [String: Any] {
+        let appState: String
+        switch UIApplication.shared.applicationState {
+        case .active: appState = "active"
+        case .inactive: appState = "inactive"
+        case .background: appState = "background"
+        @unknown default: appState = "unknown"
+        }
+        return [
+            "result": lastPushResult,
+            "bytes": lastPushBytes,
+            "activityState": activity.map { String(describing: $0.activityState) } ?? "nil",
+            "activities": Activity<EclipseLyricsAttributes>.activities.count,
+            "appState": appState
+        ]
+    }
 
     func setTrack(id: String, title: String, artist: String, artworkURL: String) {
         if id != trackId {
@@ -209,22 +245,61 @@ final class LyricsActivity {
     }
 
     private func push(_ state: State) {
-        if state == shown { return }
-        let content = ActivityContent(state: state, staleDate: nil)
+        var s = state
+        var trimSuffix = ""
+        var byteCount = (try? JSONEncoder().encode(s))?.count ?? 0
+        if byteCount > 3500 {
+            s = State(title: s.title, artist: s.artist, line: s.line, next: s.next, playing: s.playing, artwork: nil, duration: s.duration, position: s.position, start: s.start, shuffle: s.shuffle)
+            trimSuffix = "-trimmed"
+            byteCount = (try? JSONEncoder().encode(s))?.count ?? 0
+            if byteCount > 3500 {
+                s = State(title: s.title, artist: s.artist, line: String(s.line.prefix(60)), next: String(s.next.prefix(40)), playing: s.playing, artwork: nil, duration: s.duration, position: s.position, start: s.start, shuffle: s.shuffle)
+                byteCount = (try? JSONEncoder().encode(s))?.count ?? 0
+            }
+        }
+        lastPushBytes = byteCount
+        if s == shown { lastPushResult = "same" + trimSuffix; return }
+        let content = ActivityContent(state: s, staleDate: nil)
         if let a = activity, a.activityState == .active || a.activityState == .stale {
-            shown = state
-            Task { await a.update(content) }
+            shown = s
+            lastPushResult = "updated" + trimSuffix
+            Task { [weak self] in
+                await a.update(content)
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                await MainActor.run {
+                    guard let self = self, self.shown == s, a.content.state != s else { return }
+                    self.lastPushResult = "updated-retry" + trimSuffix
+                    Task { await a.update(content) }
+                }
+            }
             return
         }
         activity = nil
         // only while something plays, and iOS only allows starting one while Eclipse is open
-        guard playing, !title.isEmpty, UIApplication.shared.applicationState == .active,
-              ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        guard playing, !title.isEmpty else { lastPushResult = "skip-not-playing" + trimSuffix; return }
+        guard UIApplication.shared.applicationState == .active else { lastPushResult = "skip-background" + trimSuffix; return }
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { lastPushResult = "skip-disabled" + trimSuffix; return }
         do {
-            activity = try Activity.request(attributes: EclipseLyricsAttributes(), content: content, pushType: nil)
-            shown = state
+            let reqActivity = try Activity.request(attributes: EclipseLyricsAttributes(), content: content, pushType: nil)
+            activity = reqActivity
+            shown = s
+            lastPushResult = "requested" + trimSuffix
+            Task { [weak self] in
+                for await st in reqActivity.activityStateUpdates {
+                    if st == .ended || st == .dismissed {
+                        DispatchQueue.main.async {
+                            guard let self = self, self.activity?.id == reqActivity.id else { return }
+                            self.activity = nil
+                            self.shown = nil
+                            self.lastPushResult = "ended-by-system"
+                        }
+                        break
+                    }
+                }
+            }
         } catch {
             activity = nil
+            lastPushResult = "request-failed: \(error.localizedDescription)"
         }
     }
 
