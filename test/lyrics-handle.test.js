@@ -164,6 +164,7 @@ test('c: handleLyrics with source=lrclib calls fetchLyricsDirect with original t
   assert.ok(calls.some(c => c[0] === 'musixmatch'), 'should reach Musixmatch when source=lrclib; calls=' + JSON.stringify(calls));
   assert.strictEqual(res.statusCode, 200);
   assert.strictEqual(res.body.lyrics, '[00:10.00] Found on Musixmatch');
+  assert.strictEqual(res.body.source, 'musixmatch');
 });
 
 test('d: handleLyrics tries parsed pairs on fallback sources when lrclib returns null', async () => {
@@ -188,4 +189,57 @@ test('d: handleLyrics tries parsed pairs on fallback sources when lrclib returns
   assert.ok(calls.some(c => c[0] === 'zingmp3' && c[1] === 'LAVIEM'));
   assert.strictEqual(res.statusCode, 200);
   assert.strictEqual(res.body.lyrics, '[00:05.00] LAVIEM synced');
+  assert.strictEqual(res.body.source, 'zingmp3');
+});
+
+test('e: fetchZingMp3Lyrics rejects wrong artist and picks strict match', async () => {
+  const isStrictLyricMatchSrc = extractFn('isStrictLyricMatch', serverSrc);
+  const fetchZingMp3LyricsSrc = extractFn('fetchZingMp3Lyrics', serverSrc);
+  const songs1 = [
+    { id: 'WRONG', name: 'Sóng Gió', artist: 'Other Artist' },
+    { id: 'RIGHT', name: 'Sóng Gió', artist: 'JACK' },
+  ];
+  const songs2 = [
+    { id: 'WRONG', name: 'Sóng Gió', artist: 'Other Artist' },
+  ];
+  let currentSongs = songs1;
+  const requestedIds = [];
+  const ctx = {
+    parseForLyrics,
+    norm,
+    isStrictLyricMatch: (t, a, st, sa) => norm(st) === norm(t) && norm(sa) === norm(a),
+    Buffer,
+    StringDecoder: require('node:string_decoder').StringDecoder,
+    crypto: require('node:crypto'),
+    fetchZingCookies: async () => 'cookie=1',
+    https: {
+      get: (url, opts, cb) => {
+        const { EventEmitter } = require('node:events');
+        const req = new EventEmitter();
+        req.destroy = () => {};
+        const res = new EventEmitter();
+        process.nextTick(() => {
+          cb(res);
+          if (url.includes('ac.mp3.zing.vn')) {
+            res.emit('data', JSON.stringify({ data: [{ song: currentSongs }] }));
+          } else {
+            const m = /id=([^&]+)/.exec(url);
+            if (m) requestedIds.push(m[1]);
+            res.emit('data', Buffer.from(JSON.stringify({ err: 0, data: { sentences: [{ words: [{ startTime: 1000, data: 'Hello' }] }] } })));
+          }
+          res.emit('end');
+        });
+        return req;
+      },
+    },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(fetchZingMp3LyricsSrc, ctx);
+
+  await ctx.fetchZingMp3Lyrics('Sóng Gió', 'JACK');
+  assert.strictEqual(requestedIds[0], 'RIGHT');
+
+  currentSongs = songs2;
+  const r2 = await ctx.fetchZingMp3Lyrics('Sóng Gió', 'JACK');
+  assert.strictEqual(r2, null);
 });
