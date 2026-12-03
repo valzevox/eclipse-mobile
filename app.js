@@ -3902,11 +3902,69 @@ function crossfadeOnTrackChange() {
   }
 
   // Looks the song up (/api/stream-info) and gives its stream to the audio element. Resolves false when
+  async function resolveAudioMatch(track, signal) {
+    try {
+      if (localStorage.getItem('eclipse_prefer_official_audio') === '0') return null;
+      const plat = (track && track.platform) || state.platform;
+      if (plat !== 'youtube' || !track || !track.id) return null;
+      if ('_audio' in track) return track._audio;
+      const now = Date.now();
+      let cache = {};
+      try { cache = JSON.parse(localStorage.getItem('eclipse_audio_match') || '{}'); } catch (_) {}
+      const hit = cache[track.id];
+      if (hit && hit.at && now - hit.at < 7 * 86400000) {
+        track._audio = { id: hit.id, url: hit.url, duration: hit.duration };
+        return track._audio;
+      }
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), 2500);
+      if (signal) {
+        if (signal.aborted) ac.abort();
+        else signal.addEventListener('abort', () => ac.abort(), { once: true });
+      }
+      try {
+        const u = `http://127.0.0.1:${state.serverPort}/api/audio-match?title=${encodeURIComponent(track.title || '')}&artist=${encodeURIComponent(track.artist || '')}&duration=${encodeURIComponent(Math.round(track.duration || 0))}&id=${encodeURIComponent(track.id)}`;
+        const r = await fetch(u, { signal: ac.signal });
+        const j = await r.json();
+        if (j && j.match && j.match.id) {
+          track._audio = { id: j.match.id, url: j.match.url, duration: j.match.duration };
+          const keys = Object.keys(cache);
+          if (keys.length >= 500) delete cache[keys[0]];
+          cache[track.id] = { ...track._audio, at: now };
+          try { localStorage.setItem('eclipse_audio_match', JSON.stringify(cache)); } catch (_) {}
+          return track._audio;
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+      track._audio = null;
+      return null;
+    } catch (_) {
+      if (track) track._audio = null;
+      return null;
+    }
+  }
+
   // another song was started meanwhile; throws when there is nothing to play.
   async function attachStream(track, resolvedUrl, resolvedId, currentToken, signal, fresh) {
-    const streamInfoUrl = `http://127.0.0.1:${state.serverPort}/api/stream-info?url=${encodeURIComponent(resolvedUrl || '')}&id=${encodeURIComponent(resolvedId || '')}${fresh ? '&fresh=1' : ''}&platform=${track.platform || state.platform}&title=${encodeURIComponent(track.title || '')}&artist=${encodeURIComponent(track.artist || '')}&duration=${encodeURIComponent(track.duration || 0)}&thumbnail=${encodeURIComponent(track.thumbnail || '')}`;
-    const res = await fetch(streamInfoUrl, { signal });
-    const data = await res.json();
+    const am = await resolveAudioMatch(track, signal);
+    const useUrl = am ? am.url : resolvedUrl;
+    const useId = am ? am.id : resolvedId;
+    const useDur = am ? am.duration : (track.duration || 0);
+    if (am) {
+      if (window.EclipseLog?.info) window.EclipseLog.info(`audio-match ${track.id} -> ${am.id} (${am.duration}s)`);
+      if (state.currentTrack === track && state._lyricsLoadedDur && state._lyricsLoadedDur !== am.duration && typeof reloadLyrics === 'function') {
+        reloadLyrics();
+      }
+    }
+    const buildStreamUrl = (u, idVal, dVal) => `http://127.0.0.1:${state.serverPort}/api/stream-info?url=${encodeURIComponent(u || '')}&id=${encodeURIComponent(idVal || '')}${fresh ? '&fresh=1' : ''}&platform=${track.platform || state.platform}&title=${encodeURIComponent(track.title || '')}&artist=${encodeURIComponent(track.artist || '')}&duration=${encodeURIComponent(dVal || 0)}&thumbnail=${encodeURIComponent(track.thumbnail || '')}`;
+    let res = await fetch(buildStreamUrl(useUrl, useId, useDur), { signal });
+    let data = await res.json();
+    if (am && (!data || !data.success || !data.streamUrl) && currentToken === state.loadToken) {
+      track._audio = null;
+      res = await fetch(buildStreamUrl(resolvedUrl, resolvedId, track.duration || 0), { signal });
+      data = await res.json();
+    }
 
     if (currentToken !== state.loadToken) return false;
 
@@ -4145,7 +4203,11 @@ function crossfadeOnTrackChange() {
       await new Promise(r => setTimeout(r, 350));
       if (token !== state.loadToken) return;
       const onlineParam = getAdv('online_lyrics', true) ? '1' : '0';
-      const dur = state.currentTrack && (state.currentTrack.title || '') === title ? Math.round(Number(state.currentTrack.duration) || 0) : 0;
+      const rawDur = state.currentTrack && (state.currentTrack.title || '') === title
+        ? ((state.currentTrack._audio && state.currentTrack._audio.duration) || state.currentTrack.duration || 0)
+        : 0;
+      const dur = Math.round(Number(rawDur) || 0);
+      state._lyricsLoadedDur = dur;
       const res = await fetch(`http://127.0.0.1:${state.serverPort}/api/lyrics?title=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}&online=${onlineParam}${dur ? `&duration=${dur}` : ''}&source=${lyricsSourcePref()}`);
       const data = await res.json();
 
