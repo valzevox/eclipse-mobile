@@ -257,18 +257,20 @@ final class LyricsActivity {
                 byteCount = (try? JSONEncoder().encode(s))?.count ?? 0
             }
         }
+        let sent = s
+        let suffix = trimSuffix
         lastPushBytes = byteCount
-        if s == shown { lastPushResult = "same" + trimSuffix; return }
-        let content = ActivityContent(state: s, staleDate: nil)
+        if sent == shown { lastPushResult = "same" + suffix; return }
+        let content = ActivityContent(state: sent, staleDate: nil)
         if let a = activity, a.activityState == .active || a.activityState == .stale {
-            shown = s
-            lastPushResult = "updated" + trimSuffix
+            shown = sent
+            lastPushResult = "updated" + suffix
             Task { [weak self] in
                 await a.update(content)
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 await MainActor.run {
-                    guard let self = self, self.shown == s, a.content.state != s else { return }
-                    self.lastPushResult = "updated-retry" + trimSuffix
+                    guard let self = self, self.shown == sent, a.content.state != sent else { return }
+                    self.lastPushResult = "updated-retry" + suffix
                     Task { await a.update(content) }
                 }
             }
@@ -276,14 +278,14 @@ final class LyricsActivity {
         }
         activity = nil
         // only while something plays, and iOS only allows starting one while Eclipse is open
-        guard playing, !title.isEmpty else { lastPushResult = "skip-not-playing" + trimSuffix; return }
-        guard UIApplication.shared.applicationState == .active else { lastPushResult = "skip-background" + trimSuffix; return }
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else { lastPushResult = "skip-disabled" + trimSuffix; return }
+        guard playing, !title.isEmpty else { lastPushResult = "skip-not-playing" + suffix; return }
+        guard UIApplication.shared.applicationState == .active else { lastPushResult = "skip-background" + suffix; return }
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { lastPushResult = "skip-disabled" + suffix; return }
         do {
             let reqActivity = try Activity.request(attributes: EclipseLyricsAttributes(), content: content, pushType: nil)
             activity = reqActivity
-            shown = s
-            lastPushResult = "requested" + trimSuffix
+            shown = sent
+            lastPushResult = "requested" + suffix
             Task { [weak self] in
                 for await st in reqActivity.activityStateUpdates {
                     if st == .ended || st == .dismissed {
