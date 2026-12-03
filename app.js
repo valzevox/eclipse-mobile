@@ -20560,9 +20560,26 @@ async function fetchAndApplyTranslation() {
     if (el.nativeAudio) updateSyncedLyricsHighlight(el.nativeAudio.currentTime || 0);
     window.dispatchEvent(new Event('eclipse:lyrics'));
   }
+  function syncColorMixFallback() {
+    if (typeof CSS === 'undefined' || !CSS.supports || CSS.supports('color', 'color-mix(in srgb, red 50%, transparent)')) return;
+    const root = document.documentElement;
+    root.classList.add('no-color-mix');
+    try {
+      const c = getComputedStyle(root).getPropertyValue('--md-sys-color-on-surface').trim();
+      const m = /^#([0-9a-f]{6})$/i.exec(c);
+      if (m) {
+        const n = parseInt(m[1], 16);
+        root.style.setProperty('--lyric-unsung-fb', `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, 0.38)`);
+      } else {
+        const rgb = /(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(c);
+        if (rgb) root.style.setProperty('--lyric-unsung-fb', `rgba(${rgb[1]}, ${rgb[2]}, ${rgb[3]}, 0.38)`);
+      }
+    } catch (_) {}
+  }
+  syncColorMixFallback();
+
   (function initLyricsOffsetControls() {
-    const cycleBtn = document.getElementById('btn-cycle-lyrics-source');
-    if (!cycleBtn || !cycleBtn.parentElement || document.getElementById('lyrics-offset-group')) return;
+    if (!el.lyricsContainer || document.getElementById('lyrics-offset-group')) return;
     const grp = document.createElement('span');
     grp.id = 'lyrics-offset-group';
     grp.className = 'lyrics-offset-group';
@@ -20571,12 +20588,7 @@ async function fetchAndApplyTranslation() {
       '<button type="button" class="lyrics-action-btn lyrics-offset-btn" id="btn-lyrics-offset-minus" aria-label="Lyrics earlier">-0.5s</button>' +
       '<button type="button" class="lyrics-action-btn lyrics-offset-val" id="btn-lyrics-offset-reset" aria-label="Reset lyrics offset">0.0s</button>' +
       '<button type="button" class="lyrics-action-btn lyrics-offset-btn" id="btn-lyrics-offset-plus" aria-label="Lyrics later">+0.5s</button>';
-    const isMob = document.documentElement.classList.contains('is-mobile');
-    if (isMob && cycleBtn.parentElement.parentElement) {
-      cycleBtn.parentElement.parentElement.insertAdjacentElement('afterend', grp);
-    } else {
-      cycleBtn.insertAdjacentElement('afterend', grp);
-    }
+    el.lyricsContainer.insertAdjacentElement('beforebegin', grp);
     const step = (delta) => {
       if (!state.currentTrack) return;
       const next = getLyricsOffset(state.currentTrack) + delta;
