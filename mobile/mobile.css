@@ -1372,5 +1372,5 @@ html.is-mobile #mv-stage {
   display: none !important;
 }
 
-.lyrics-offset-group { display: inline-flex; align-items: center; gap: 2px; margin-left: 4px; }
-.lyrics-offset-btn, .lyrics-offset-val { font-size: 11px; padding: 2px 6px; min-width: 0; }
+.lyrics-offset-group { display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; flex-shrink: 0; }
+.lyrics-offset-btn, .lyrics-offset-val { font-size: 12px; min-height: 36px; min-width: 40px; padding: 4px 8px; }
