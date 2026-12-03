@@ -47,57 +47,106 @@
     const channel = cleanArtist(artist);
     let song = String(title || '');
     let fromTitle = '';
-    const parts = song.split(DASH);
-    if (parts.length >= 2) {
-      const left = parts[0], right = parts.slice(1).join(' - ');
-      const ch = norm(channel), l = norm(left), r = norm(right);
-      const leftHasFeat = FEAT.test(left);
-      const rightHasFeat = FEAT.test(right);
-      const leftHasSplit = splitArtists(left).length > 1;
-      const rightHasSplit = splitArtists(right).length > 1;
-      let leftIsArtist = false;
-      if (ch) {
-        const firstCh = norm(splitArtists(channel)[0] || channel);
-        if (l && (l.includes(firstCh) || firstCh.includes(norm(splitArtists(left)[0] || left)))) {
-          leftIsArtist = true;
-        } else if (r && (r.includes(firstCh) || firstCh.includes(norm(splitArtists(right)[0] || right)))) {
-          leftIsArtist = false;
-        } else if (/topic|vevo|records|music/i.test(artist || '')) {
-          leftIsArtist = true;
-        } else if (NOISE.test(right) || /^\d{4}$/.test(right.trim())) {
-          leftIsArtist = false;
-        } else if (NOISE.test(left)) {
-          leftIsArtist = true;
-        } else if (leftHasFeat || leftHasSplit) {
-          leftIsArtist = true;
-        } else if (rightHasFeat || rightHasSplit) {
-          leftIsArtist = false;
-        } else if (/youtube|soundcloud/i.test(channel)) {
-          leftIsArtist = true;
+    const extraArtists = [];
+    const ch = norm(channel);
+    const firstCh = ch ? norm(splitArtists(channel)[0] || channel) : '';
+    const matchesChannel = (s) => {
+      const ns = norm(s);
+      return !!(ns && firstCh && (ns.includes(firstCh) || firstCh.includes(ns)));
+    };
+
+    if (/[|｜]/.test(song)) {
+      const isPipeNoise = (seg) => /^\d{4}$/.test(seg) || !cleanTitle(seg) || /^(?:ep|album|ost|from)\s+/i.test(seg) || /\b(?:performance|show|teaser|trailer)\b/i.test(seg) || /^(?:official|mv|music\s*video|visualizer|lyrics?|live|audio|video)(?:\s+(?:video|mv))*$/i.test(seg);
+      const segs = song.split(/\s*[|｜]\s*/).map((s) => s.trim()).filter((s) => s && !isPipeNoise(s));
+      const artistSegs = [];
+      const titleSegs = [];
+      for (const seg of segs) {
+        if (matchesChannel(seg) || splitArtists(seg).length > 1) artistSegs.push(seg);
+        else titleSegs.push(seg);
+      }
+      song = titleSegs[0] || segs[0] || song;
+      for (const aSeg of artistSegs) {
+        extraArtists.push(cleanArtist(aSeg));
+        for (const dp of aSeg.split(DASH)) {
+          extraArtists.push(cleanArtist(dp));
+          extraArtists.push(...splitArtists(dp));
         }
-      } else {
-        if (rightHasFeat || rightHasSplit) {
-          leftIsArtist = false;
-        } else if (leftHasFeat || leftHasSplit) {
-          leftIsArtist = true;
+        extraArtists.push(...splitArtists(aSeg));
+      }
+      const dParts = song.split(DASH);
+      if (dParts.length >= 2) {
+        const left = dParts[0], right = dParts.slice(1).join(' - ');
+        const leftMulti = splitArtists(left).length > 1 || FEAT.test(left) || matchesChannel(left);
+        const rightMulti = splitArtists(right).length > 1 || FEAT.test(right) || matchesChannel(right);
+        if (rightMulti && !leftMulti) {
+          song = left;
+          extraArtists.unshift(cleanArtist(right), ...splitArtists(right));
+        } else if (leftMulti && !rightMulti) {
+          song = right;
+          extraArtists.unshift(cleanArtist(left), ...splitArtists(left));
+        } else if (/topic|vevo|records|music/i.test(artist || '')) {
+          song = right;
+          extraArtists.unshift(cleanArtist(left), ...splitArtists(left));
+        } else if (NOISE.test(right) || /^\d{4}$/.test(right.trim())) {
+          song = left;
         } else {
-          leftIsArtist = true;
+          song = right;
+          extraArtists.unshift(cleanArtist(left), ...splitArtists(left));
         }
       }
-      if (leftIsArtist) {
-        fromTitle = cleanArtist(left);
-        song = right;
-      } else if (NOISE.test(right)) {
-        song = left;
-      } else {
-        fromTitle = cleanArtist(right);
-        song = left;
+      if (!fromTitle && extraArtists.length) fromTitle = extraArtists[0];
+    } else {
+      const parts = song.split(DASH);
+      if (parts.length >= 2) {
+        const left = parts[0], right = parts.slice(1).join(' - ');
+        const l = norm(left), r = norm(right);
+        const leftHasFeat = FEAT.test(left);
+        const rightHasFeat = FEAT.test(right);
+        const leftHasSplit = splitArtists(left).length > 1;
+        const rightHasSplit = splitArtists(right).length > 1;
+        let leftIsArtist = false;
+        if (ch) {
+          if (l && (l.includes(firstCh) || firstCh.includes(norm(splitArtists(left)[0] || left)))) {
+            leftIsArtist = true;
+          } else if (r && (r.includes(firstCh) || firstCh.includes(norm(splitArtists(right)[0] || right)))) {
+            leftIsArtist = false;
+          } else if (/topic|vevo|records|music/i.test(artist || '')) {
+            leftIsArtist = true;
+          } else if (NOISE.test(right) || /^\d{4}$/.test(right.trim())) {
+            leftIsArtist = false;
+          } else if (NOISE.test(left)) {
+            leftIsArtist = true;
+          } else if (leftHasFeat || leftHasSplit) {
+            leftIsArtist = true;
+          } else if (rightHasFeat || rightHasSplit) {
+            leftIsArtist = false;
+          } else if (/youtube|soundcloud/i.test(channel)) {
+            leftIsArtist = true;
+          }
+        } else {
+          if (rightHasFeat || rightHasSplit) {
+            leftIsArtist = false;
+          } else if (leftHasFeat || leftHasSplit) {
+            leftIsArtist = true;
+          } else {
+            leftIsArtist = true;
+          }
+        }
+        if (leftIsArtist) {
+          fromTitle = cleanArtist(left);
+          song = right;
+        } else if (NOISE.test(right)) {
+          song = left;
+        } else {
+          fromTitle = cleanArtist(right);
+          song = left;
+        }
       }
     }
     const titles = uniq([cleanTitle(song), cleanTitle(song, true)]);
     const lead = fromTitle || channel;
     const spaced = (n) => (n && !/\s/.test(n) ? n.replace(/([a-z])([A-Z])/g, '$1 $2') : '');
-    const artists = uniq([lead, splitArtists(lead)[0], channel, splitArtists(channel)[0], spaced(lead), spaced(channel)].filter(Boolean));
+    const artists = uniq([lead, ...extraArtists, splitArtists(lead)[0], channel, splitArtists(channel)[0], spaced(lead), spaced(channel)].filter(Boolean));
     return { titles, artists };
   }
 
