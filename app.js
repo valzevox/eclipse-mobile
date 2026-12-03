@@ -20532,7 +20532,8 @@ async function fetchAndApplyTranslation() {
     const grp = document.getElementById('lyrics-offset-group');
     if (!grp) return;
     const hasSynced = Array.isArray(state.syncedLyrics) && state.syncedLyrics.some((l) => l.time >= 0);
-    grp.style.display = hasSynced ? 'inline-flex' : 'none';
+    const isMob = document.documentElement.classList.contains('is-mobile');
+    grp.style.display = hasSynced ? (isMob ? 'flex' : 'inline-flex') : 'none';
     const valBtn = document.getElementById('btn-lyrics-offset-reset');
     if (valBtn) {
       const off = getLyricsOffset(state.currentTrack);
@@ -20570,7 +20571,12 @@ async function fetchAndApplyTranslation() {
       '<button type="button" class="lyrics-action-btn lyrics-offset-btn" id="btn-lyrics-offset-minus" aria-label="Lyrics earlier">-0.5s</button>' +
       '<button type="button" class="lyrics-action-btn lyrics-offset-val" id="btn-lyrics-offset-reset" aria-label="Reset lyrics offset">0.0s</button>' +
       '<button type="button" class="lyrics-action-btn lyrics-offset-btn" id="btn-lyrics-offset-plus" aria-label="Lyrics later">+0.5s</button>';
-    cycleBtn.insertAdjacentElement('afterend', grp);
+    const isMob = document.documentElement.classList.contains('is-mobile');
+    if (isMob && cycleBtn.parentElement.parentElement) {
+      cycleBtn.parentElement.insertAdjacentElement('afterend', grp);
+    } else {
+      cycleBtn.insertAdjacentElement('afterend', grp);
+    }
     const step = (delta) => {
       if (!state.currentTrack) return;
       const next = getLyricsOffset(state.currentTrack) + delta;
