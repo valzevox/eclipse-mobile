@@ -1,6 +1,5 @@
 import Foundation
 import UIKit
-import AVFoundation
 import Capacitor
 #if canImport(ActivityKit)
 import ActivityKit
@@ -19,7 +18,6 @@ public class EclipseLiveActivityPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "setLyrics", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setPlayback", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "getLog", returnType: CAPPluginReturnPromise),
     ]
 
     override public func load() {
@@ -90,16 +88,6 @@ public class EclipseLiveActivityPlugin: CAPPlugin, CAPBridgedPlugin {
         #endif
         call.resolve()
     }
-
-    @objc func getLog(_ call: CAPPluginCall) {
-        #if canImport(ActivityKit)
-        if #available(iOS 16.2, *) {
-            call.resolve(["lines": LyricsActivity.readLog()])
-            return
-        }
-        #endif
-        call.resolve(["lines": []])
-    }
 }
 
 #if canImport(ActivityKit)
@@ -150,10 +138,6 @@ final class LyricsActivity {
 
     func setPlayback(playing: Bool, position: Double, rate: Double, duration: Double, shuffle: Bool) {
         self.playing = playing
-        if playing && !sessionActivated {
-            sessionActivated = (try? AVAudioSession.sharedInstance().setActive(true)) != nil
-        }
-        if !playing { sessionActivated = false }
         anchorPosition = max(0, position)
         anchorTime = Date()
         self.rate = rate > 0 ? rate : 1
@@ -172,7 +156,6 @@ final class LyricsActivity {
     func endAll() {
         nextLine?.cancel()
         idleEnd?.cancel()
-        updateChain = nil
         activity = nil
         shown = nil
         for a in Activity<EclipseLyricsAttributes>.activities {
@@ -211,60 +194,18 @@ final class LyricsActivity {
                    start: start, shuffle: shuffle))
         if playing, index + 1 < lines.count {
             let delay = max(0.05, (lines[index + 1].t - pos) / rate)
-            expectedFire = Date().addingTimeInterval(delay)
-            let work = DispatchWorkItem { [weak self] in
-                guard let self = self else { return }
-                let late = Date().timeIntervalSince(self.expectedFire ?? Date())
-                Self.log("fire late=\(String(format: "%.2f", late))s app=\(UIApplication.shared.applicationState.rawValue)")
-                self.refresh()
-            }
+            let work = DispatchWorkItem { [weak self] in self?.refresh() }
             nextLine = work
             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
         }
     }
 
-    private var updateChain: Task<Void, Never>?
-    private var expectedFire: Date?
-    private var sessionActivated = false
-
-    private init() {
-        NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
-            guard let typeVal = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-                  let type = AVAudioSession.InterruptionType(rawValue: typeVal),
-                  type == .began else { return }
-            self?.sessionActivated = false
-        }
-    }
-
-    static func log(_ s: String) {
-        var a = UserDefaults.standard.stringArray(forKey: "eclipse_la_log") ?? []
-        a.append("\(Date().timeIntervalSince1970) \(s)")
-        if a.count > 200 { a.removeFirst(a.count - 200) }
-        UserDefaults.standard.set(a, forKey: "eclipse_la_log")
-    }
-    static func readLog() -> [String] {
-        UserDefaults.standard.stringArray(forKey: "eclipse_la_log") ?? []
-    }
-
     private func push(_ state: State) {
-        if state == shown {
-            Self.log("push skip same")
-            return
-        }
+        if state == shown { return }
         let content = ActivityContent(state: state, staleDate: nil)
         if let a = activity, a.activityState == .active || a.activityState == .stale {
             shown = state
-            Self.log("push st=\(a.activityState) \"\(state.line.prefix(20))\"")
-            let prev = updateChain
-            updateChain = Task {
-                await prev?.value
-                await withTaskGroup(of: Void.self) { group in
-                    group.addTask { await a.update(content) }
-                    group.addTask { try? await Task.sleep(nanoseconds: 3_000_000_000) }
-                    await group.next()
-                    group.cancelAll()
-                }
-            }
+            Task { await a.update(content) }
             return
         }
         activity = nil
