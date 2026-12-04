@@ -1371,3 +1371,9 @@ html.is-mobile #btn-mv-toggle,
 html.is-mobile #mv-stage {
   display: none !important;
 }
+
+.lyrics-offset-group { display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; flex-shrink: 0; }
+.lyrics-offset-btn, .lyrics-offset-val { font-size: 12px; min-height: 36px; min-width: 40px; padding: 4px 8px; }
+html.is-mobile #lyrics-offset-group { display: flex; width: 100%; justify-content: center; gap: 8px; margin: 6px 0; margin-left: 0; }
+html.is-mobile #lyrics-offset-group .lyrics-offset-btn,
+html.is-mobile #lyrics-offset-group .lyrics-offset-val { width: auto; min-width: 48px; min-height: 36px; padding: 4px 10px; font-size: 12px; }

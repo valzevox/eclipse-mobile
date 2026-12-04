@@ -7487,6 +7487,9 @@ body.perf .home-out, body.perf .home-in {
   box-decoration-break: slice;
   padding-block: 0.14em;
 }
+html.no-color-mix .lyric-line.gradient-line .lyric-fill {
+  background-image: linear-gradient(var(--lyric-sweep, 90deg), var(--lyric-sung, var(--md-sys-color-on-surface)) calc(var(--k) * (100% + var(--lyric-fw, 2%)) - var(--lyric-fw, 2%)), var(--lyric-unsung-fb, rgba(255, 255, 255, 0.38)) calc(var(--k) * (100% + var(--lyric-fw, 2%))));
+}
 
 .right-panel-header { min-height: 0; padding: 4px 6px 0; margin-bottom: -4px; }
 .right-panel-header-actions { gap: 6px; }

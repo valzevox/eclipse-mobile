@@ -3902,11 +3902,69 @@ function crossfadeOnTrackChange() {
   }
 
   // Looks the song up (/api/stream-info) and gives its stream to the audio element. Resolves false when
+  async function resolveAudioMatch(track, signal) {
+    try {
+      if (localStorage.getItem('eclipse_prefer_official_audio') === '0') return null;
+      const plat = (track && track.platform) || state.platform;
+      if (plat !== 'youtube' || !track || !track.id) return null;
+      if ('_audio' in track) return track._audio;
+      const now = Date.now();
+      let cache = {};
+      try { cache = JSON.parse(localStorage.getItem('eclipse_audio_match') || '{}'); } catch (_) {}
+      const hit = cache[track.id];
+      if (hit && hit.at && now - hit.at < 7 * 86400000) {
+        track._audio = { id: hit.id, url: hit.url, duration: hit.duration };
+        return track._audio;
+      }
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), 2500);
+      if (signal) {
+        if (signal.aborted) ac.abort();
+        else signal.addEventListener('abort', () => ac.abort(), { once: true });
+      }
+      try {
+        const u = `http://127.0.0.1:${state.serverPort}/api/audio-match?title=${encodeURIComponent(track.title || '')}&artist=${encodeURIComponent(track.artist || '')}&duration=${encodeURIComponent(Math.round(track.duration || 0))}&id=${encodeURIComponent(track.id)}`;
+        const r = await fetch(u, { signal: ac.signal });
+        const j = await r.json();
+        if (j && j.match && j.match.id) {
+          track._audio = { id: j.match.id, url: j.match.url, duration: j.match.duration };
+          const keys = Object.keys(cache);
+          if (keys.length >= 500) delete cache[keys[0]];
+          cache[track.id] = { ...track._audio, at: now };
+          try { localStorage.setItem('eclipse_audio_match', JSON.stringify(cache)); } catch (_) {}
+          return track._audio;
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+      track._audio = null;
+      return null;
+    } catch (_) {
+      if (track) track._audio = null;
+      return null;
+    }
+  }
+
   // another song was started meanwhile; throws when there is nothing to play.
   async function attachStream(track, resolvedUrl, resolvedId, currentToken, signal, fresh) {
-    const streamInfoUrl = `http://127.0.0.1:${state.serverPort}/api/stream-info?url=${encodeURIComponent(resolvedUrl || '')}&id=${encodeURIComponent(resolvedId || '')}${fresh ? '&fresh=1' : ''}&platform=${track.platform || state.platform}&title=${encodeURIComponent(track.title || '')}&artist=${encodeURIComponent(track.artist || '')}&duration=${encodeURIComponent(track.duration || 0)}&thumbnail=${encodeURIComponent(track.thumbnail || '')}`;
-    const res = await fetch(streamInfoUrl, { signal });
-    const data = await res.json();
+    const am = await resolveAudioMatch(track, signal);
+    const useUrl = am ? am.url : resolvedUrl;
+    const useId = am ? am.id : resolvedId;
+    const useDur = am ? am.duration : (track.duration || 0);
+    if (am) {
+      if (window.EclipseLog?.info) window.EclipseLog.info(`audio-match ${track.id} -> ${am.id} (${am.duration}s)`);
+      if (state.currentTrack === track && state._lyricsLoadedDur && state._lyricsLoadedDur !== am.duration && typeof reloadLyrics === 'function') {
+        reloadLyrics();
+      }
+    }
+    const buildStreamUrl = (u, idVal, dVal) => `http://127.0.0.1:${state.serverPort}/api/stream-info?url=${encodeURIComponent(u || '')}&id=${encodeURIComponent(idVal || '')}${fresh ? '&fresh=1' : ''}&platform=${track.platform || state.platform}&title=${encodeURIComponent(track.title || '')}&artist=${encodeURIComponent(track.artist || '')}&duration=${encodeURIComponent(dVal || 0)}&thumbnail=${encodeURIComponent(track.thumbnail || '')}`;
+    let res = await fetch(buildStreamUrl(useUrl, useId, useDur), { signal });
+    let data = await res.json();
+    if (am && (!data || !data.success || !data.streamUrl) && currentToken === state.loadToken) {
+      track._audio = null;
+      res = await fetch(buildStreamUrl(resolvedUrl, resolvedId, track.duration || 0), { signal });
+      data = await res.json();
+    }
 
     if (currentToken !== state.loadToken) return false;
 
@@ -4131,6 +4189,8 @@ function crossfadeOnTrackChange() {
     state.forceLyricsScroll = true;
     state.forceSnapLyrics = true;
     state.syncedLyrics = [];
+    state.syncedLyricsBase = [];
+    updateLyricsOffsetUI();
     state.isCustomLyrics = false;
     // the previous song's translations were shown under the new song's lines until its own translation loaded
     state.currentTranslations = null;
@@ -4143,7 +4203,11 @@ function crossfadeOnTrackChange() {
       await new Promise(r => setTimeout(r, 350));
       if (token !== state.loadToken) return;
       const onlineParam = getAdv('online_lyrics', true) ? '1' : '0';
-      const dur = state.currentTrack && (state.currentTrack.title || '') === title ? Math.round(Number(state.currentTrack.duration) || 0) : 0;
+      const rawDur = state.currentTrack && (state.currentTrack.title || '') === title
+        ? ((state.currentTrack._audio && state.currentTrack._audio.duration) || state.currentTrack.duration || 0)
+        : 0;
+      const dur = Math.round(Number(rawDur) || 0);
+      state._lyricsLoadedDur = dur;
       const res = await fetch(`http://127.0.0.1:${state.serverPort}/api/lyrics?title=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}&online=${onlineParam}${dur ? `&duration=${dur}` : ''}&source=${lyricsSourcePref()}`);
       const data = await res.json();
 
@@ -4201,8 +4265,8 @@ function crossfadeOnTrackChange() {
         return;
       }
 
-      state.syncedLyrics = parsed;
-      window.dispatchEvent(new Event('eclipse:lyrics'));
+      state.syncedLyricsBase = cloneSyncedLyrics(parsed);
+      applyLyricsOffset();
       if (options && options.engineName) {
         showToast('Đã tìm thấy lời từ ' + options.engineName, 'success');
       }
@@ -6008,6 +6072,7 @@ async function fetchAndApplyTranslation() {
       );
       const data = await res.json();
       if (!data.success) throw new Error(data.error || 'Save failed');
+      if (isCurrentSong({ title, artist }) && state.currentTrack) setLyricsOffset(state.currentTrack, 0);
 
       showToast(text ? Tm('Lyrics saved successfully') : Tm('Lyrics removed'), 'info');
       closeCustomLyricsEditor();
@@ -6169,6 +6234,7 @@ async function fetchAndApplyTranslation() {
       );
       const data = await res.json();
       if (!data.success) throw new Error(data.error || 'Save failed');
+      if (isCurrentSong({ title, artist }) && state.currentTrack) setLyricsOffset(state.currentTrack, 0);
 
       showToast(Tm('Synced lyrics saved'), 'info');
       closeSyncMode();
@@ -20479,8 +20545,8 @@ async function fetchAndApplyTranslation() {
       // plain lyrics: NetEase's timed lines take their place, when they are the same lyrics
       const ok = data.lines.filter((wl) => lines.some((l) => S.lineSimilarity(l.text, wl.text) >= 0.6)).length / data.lines.length >= 0.6;
       if (!ok) return;
-      state.syncedLyrics = data.lines.map((l) => ({ time: l.start, text: l.text, words: l.words }));
-      window.dispatchEvent(new Event('eclipse:lyrics'));
+      state.syncedLyricsBase = cloneSyncedLyrics(data.lines.map((l) => ({ time: l.start, text: l.text, words: l.words })));
+      applyLyricsOffset();
       if (el.lyricsStatus) el.lyricsStatus.textContent = 'Synced';
       if (state.trActive) fetchAndApplyTranslation();
     }
@@ -20488,6 +20554,117 @@ async function fetchAndApplyTranslation() {
     renderMiniLyrics();
     if (el.nativeAudio) updateSyncedLyricsHighlight(el.nativeAudio.currentTime || 0);
   }
+
+  function lyricsOffsetKey(track) {
+    if (!track || !track.id) return '';
+    return `${track.platform || ''}:${track.id}`;
+  }
+  function cloneSyncedLyrics(lines) {
+    if (!Array.isArray(lines)) return [];
+    return lines.map((l) => ({
+      ...l,
+      words: Array.isArray(l.words) ? l.words.map((w) => ({ ...w })) : l.words,
+    }));
+  }
+  function getLyricsOffset(track) {
+    const key = lyricsOffsetKey(track);
+    if (!key) return 0;
+    try {
+      const map = JSON.parse(localStorage.getItem('eclipse_lyrics_offset') || '{}');
+      const v = Number(map[key]);
+      if (!Number.isFinite(v)) return 0;
+      return Math.max(-10, Math.min(10, Math.round(v * 10) / 10));
+    } catch (_) {
+      return 0;
+    }
+  }
+  function setLyricsOffset(track, sec) {
+    const key = lyricsOffsetKey(track);
+    if (!key) return 0;
+    const clamped = Math.max(-10, Math.min(10, Math.round(sec * 10) / 10));
+    try {
+      const map = JSON.parse(localStorage.getItem('eclipse_lyrics_offset') || '{}');
+      if (clamped === 0) delete map[key];
+      else map[key] = clamped;
+      localStorage.setItem('eclipse_lyrics_offset', JSON.stringify(map));
+    } catch (_) {}
+    return clamped;
+  }
+  function updateLyricsOffsetUI() {
+    const grp = document.getElementById('lyrics-offset-group');
+    if (!grp) return;
+    const hasSynced = Array.isArray(state.syncedLyrics) && state.syncedLyrics.some((l) => l.time >= 0);
+    const isMob = document.documentElement.classList.contains('is-mobile');
+    grp.style.display = hasSynced ? (isMob ? 'flex' : 'inline-flex') : 'none';
+    const valBtn = document.getElementById('btn-lyrics-offset-reset');
+    if (valBtn) {
+      const off = getLyricsOffset(state.currentTrack);
+      valBtn.textContent = `${off > 0 ? '+' : ''}${off.toFixed(1)}s`;
+    }
+  }
+  function applyLyricsOffset() {
+    if (!Array.isArray(state.syncedLyricsBase)) return;
+    const offset = getLyricsOffset(state.currentTrack);
+    state.syncedLyrics = state.syncedLyricsBase.map((l) => ({
+      ...l,
+      time: l.time < 0 ? -1 : l.time + offset,
+      words: Array.isArray(l.words)
+        ? l.words.map((w) => ({
+            ...w,
+            start: w.start < 0 ? -1 : w.start + offset,
+            end: w.end < 0 ? -1 : w.end + offset,
+          }))
+        : l.words,
+    }));
+    updateLyricsOffsetUI();
+    renderLyricsView();
+    if (typeof renderMiniLyrics === 'function') renderMiniLyrics();
+    if (el.nativeAudio) updateSyncedLyricsHighlight(el.nativeAudio.currentTime || 0);
+    window.dispatchEvent(new Event('eclipse:lyrics'));
+  }
+  function syncColorMixFallback() {
+    if (typeof CSS === 'undefined' || !CSS.supports || CSS.supports('color', 'color-mix(in srgb, red 50%, transparent)')) return;
+    const root = document.documentElement;
+    root.classList.add('no-color-mix');
+    try {
+      const c = getComputedStyle(root).getPropertyValue('--md-sys-color-on-surface').trim();
+      const m = /^#([0-9a-f]{6})$/i.exec(c);
+      if (m) {
+        const n = parseInt(m[1], 16);
+        root.style.setProperty('--lyric-unsung-fb', `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, 0.38)`);
+      } else {
+        const rgb = /(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(c);
+        if (rgb) root.style.setProperty('--lyric-unsung-fb', `rgba(${rgb[1]}, ${rgb[2]}, ${rgb[3]}, 0.38)`);
+      }
+    } catch (_) {}
+  }
+  syncColorMixFallback();
+
+  (function initLyricsOffsetControls() {
+    if (!el.lyricsContainer || document.getElementById('lyrics-offset-group')) return;
+    const grp = document.createElement('span');
+    grp.id = 'lyrics-offset-group';
+    grp.className = 'lyrics-offset-group';
+    grp.style.display = 'none';
+    grp.innerHTML =
+      '<button type="button" class="lyrics-action-btn lyrics-offset-btn" id="btn-lyrics-offset-minus" aria-label="Lyrics earlier">-0.5s</button>' +
+      '<button type="button" class="lyrics-action-btn lyrics-offset-val" id="btn-lyrics-offset-reset" aria-label="Reset lyrics offset">0.0s</button>' +
+      '<button type="button" class="lyrics-action-btn lyrics-offset-btn" id="btn-lyrics-offset-plus" aria-label="Lyrics later">+0.5s</button>';
+    el.lyricsContainer.insertAdjacentElement('beforebegin', grp);
+    const step = (delta) => {
+      if (!state.currentTrack) return;
+      const next = getLyricsOffset(state.currentTrack) + delta;
+      setLyricsOffset(state.currentTrack, next);
+      applyLyricsOffset();
+    };
+    document.getElementById('btn-lyrics-offset-minus')?.addEventListener('click', () => step(-0.5));
+    document.getElementById('btn-lyrics-offset-plus')?.addEventListener('click', () => step(0.5));
+    document.getElementById('btn-lyrics-offset-reset')?.addEventListener('click', () => {
+      if (!state.currentTrack) return;
+      setLyricsOffset(state.currentTrack, 0);
+      applyLyricsOffset();
+    });
+  })();
   var reloadLyrics = () => { if (state.currentTrack) loadSyncedLyrics(state.currentTrack.title, state.currentTrack.artist, state.loadToken); };
   wireSettingDropdown('lyrics-source', 'eclipse_lyrics_source', 'lrclib', reloadLyrics);
   wireSettingDropdown('word-source', 'eclipse_word_source', 'auto', reloadLyrics);

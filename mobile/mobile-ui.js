@@ -282,6 +282,26 @@
   // the phone's own playback rows go to Tracks → Playback
   const playbackGroup = document.querySelector('.m3-group[data-group="playback"]');
   const addPlaybackRow = (row) => { if (playbackGroup) playbackGroup.append(row); else trRow.parentElement.insertBefore(row, trRow); };
+  if (playbackGroup || trRow) {
+    const prefOn = localStorage.getItem('eclipse_prefer_official_audio') !== '0';
+    const row = document.createElement('div');
+    row.className = 'setting-item';
+    row.innerHTML = `
+      <div class="setting-item-top" style="align-items: center;">
+        <div style="display: flex; flex-direction: column; gap: 2px;">
+          <span class="setting-name" data-i18n>Play the official audio for music videos</span>
+          <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n>Lyrics match better. Live, cover and remix videos play as they are.</span>
+        </div>
+        <button class="effect-switch-btn${prefOn ? ' active' : ''}" type="button" aria-label="Play the official audio for music videos" data-i18n-attr="aria-label"><span class="thumb"></span></button>
+      </div>`;
+    const sw = row.querySelector('button');
+    sw.addEventListener('click', () => {
+      const on = !sw.classList.contains('active');
+      sw.classList.toggle('active', on);
+      localStorage.setItem('eclipse_prefer_official_audio', on ? '1' : '0');
+    });
+    addPlaybackRow(row);
+  }
   if (window.EclipseLiveActivity && trRow) {
     const la = window.EclipseLiveActivity;
     const row = document.createElement('div');
