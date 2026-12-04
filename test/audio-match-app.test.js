@@ -78,14 +78,14 @@ test('b: toggle off -> does not call /api/audio-match', async () => {
   assert.equal(called, 0);
 });
 
-test('c: /api/audio-match aborts/errors -> returns null and sets track._audio = null', async () => {
+test('c: /api/audio-match aborts/errors -> returns null without locking track._audio', async () => {
   const track = { id: 'mv3', platform: 'youtube', title: 'Song', artist: 'Artist', duration: 300 };
   const { ctx } = createHarness({
     fetchImpl: async () => { throw new Error('AbortError'); },
   });
   const am = await ctx.resolveAudioMatch(track);
   assert.equal(am, null);
-  assert.equal(track._audio, null);
+  assert.equal(track._audio, undefined);
 });
 
 test('d: cached in localStorage -> returns cached match without calling /api/audio-match', async () => {

@@ -3917,7 +3917,7 @@ function crossfadeOnTrackChange() {
         return track._audio;
       }
       const ac = new AbortController();
-      const timer = setTimeout(() => ac.abort(), 2500);
+      const timer = setTimeout(() => ac.abort(), 6000);
       if (signal) {
         if (signal.aborted) ac.abort();
         else signal.addEventListener('abort', () => ac.abort(), { once: true });
@@ -3940,7 +3940,6 @@ function crossfadeOnTrackChange() {
       track._audio = null;
       return null;
     } catch (_) {
-      if (track) track._audio = null;
       return null;
     }
   }
