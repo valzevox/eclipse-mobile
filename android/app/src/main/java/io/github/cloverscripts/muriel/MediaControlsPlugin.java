@@ -983,8 +983,9 @@ public class MediaControlsPlugin extends Plugin {
                 .setLocalOnly(true)
                 .setRequestPromotedOngoing(true)
                 .setTimeoutAfter(Math.max(60_000, s.expires - System.currentTimeMillis()))
-                // only shown while playing, so the middle button is always "pause"
-                .addAction(android.R.drawable.ic_media_pause, "Pause", PlaybackService.intent(ctx, PlaybackService.ACTION_TOGGLE, 2))
+                .addAction(android.R.drawable.ic_media_previous, "Previous", PlaybackService.intent(ctx, PlaybackService.ACTION_PREV, 1))
+                .addAction(nowPlaying ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play, nowPlaying ? "Pause" : "Play",
+                        PlaybackService.intent(ctx, PlaybackService.ACTION_TOGGLE, 2))
                 .addAction(android.R.drawable.ic_media_next, "Next", PlaybackService.intent(ctx, PlaybackService.ACTION_NEXT, 3));
         if (s.shortText != null) b.setShortCriticalText(s.shortText);
         // the chip runs the clock itself; nothing is posted for it each second
