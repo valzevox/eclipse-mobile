@@ -184,23 +184,22 @@ struct SongProgress: View {
     }
 }
 
-// shuffle · previous · play/pause · next, run in the app by EclipsePlayerIntent
+// previous · -10s · play/pause · +10s · next, run in the app by EclipsePlayerIntent
 @available(iOS 17.0, *)
 struct PlayerButtons: View {
     let state: EclipseLyricsAttributes.ContentState
 
     var body: some View {
         HStack {
-            button("shuffle", "shuffle", 17, on: state.shuffle)
+            button("prev", "backward.fill", 20)
             Spacer()
-            button("prev", "backward.fill", 21)
+            button("seekBack10", "gobackward.10", 20)
             Spacer()
             button("toggle", state.playing ? "pause.fill" : "play.fill", 28)
             Spacer()
-            button("next", "forward.fill", 21)
+            button("seekFwd10", "goforward.10", 20)
             Spacer()
-            // keeps play/pause in the middle
-            Color.clear.frame(width: 34, height: 34)
+            button("next", "forward.fill", 20)
         }
         .padding(.horizontal, 8)
     }
