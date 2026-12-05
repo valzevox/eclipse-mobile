@@ -118,6 +118,11 @@ module.exports = function mediaControls() {
       else if (action === 'seek' && Number.isFinite(position)) core().seek(position);
       else if (action === 'shuffle') core().toggleShuffle();
       else if (action === 'repeat') core().toggleRepeat();
+      else if (action === 'seekBack10' && core().audio) core().seek(Math.max(0, (core().audio.currentTime || 0) - 10));
+      else if (action === 'seekFwd10' && core().audio) {
+        const dur = Number.isFinite(core().audio.duration) && core().audio.duration > 0 ? core().audio.duration : Infinity;
+        core().seek(Math.min(dur, (core().audio.currentTime || 0) + 10));
+      }
       // the native side already counts play / next / previous as playing; if nothing started, it hears so
       update();
     });

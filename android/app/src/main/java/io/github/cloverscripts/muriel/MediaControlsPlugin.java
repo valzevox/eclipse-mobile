@@ -861,16 +861,15 @@ public class MediaControlsPlugin extends Plugin {
                 .setSilent(true)
                 .setOngoing(playing)
                 // Android 12 and older draw these buttons themselves; newer versions use the session's
-                .addAction(shuffle ? R.drawable.ic_shuffle_on : R.drawable.ic_shuffle_off, shuffle ? "Shuffle on" : "Shuffle off",
-                        PlaybackService.intent(ctx, PlaybackService.ACTION_SHUFFLE, 5))
                 .addAction(android.R.drawable.ic_media_previous, "Previous", PlaybackService.intent(ctx, PlaybackService.ACTION_PREV, 1))
+                .addAction(android.R.drawable.ic_media_rew, "-10s", PlaybackService.intent(ctx, PlaybackService.ACTION_SEEK_BACK_10, 5))
                 .addAction(playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play, playing ? "Pause" : "Play",
                         PlaybackService.intent(ctx, PlaybackService.ACTION_TOGGLE, 2))
+                .addAction(android.R.drawable.ic_media_ff, "+10s", PlaybackService.intent(ctx, PlaybackService.ACTION_SEEK_FWD_10, 6))
                 .addAction(android.R.drawable.ic_media_next, "Next", PlaybackService.intent(ctx, PlaybackService.ACTION_NEXT, 3))
-                .addAction(repeatIcon(), repeatLabel(), PlaybackService.intent(ctx, PlaybackService.ACTION_REPEAT, 6))
                 .setStyle(new androidx.media.app.NotificationCompat.MediaStyle()
                         .setMediaSession(session.getSessionToken())
-                        .setShowActionsInCompactView(1, 2, 3));
+                        .setShowActionsInCompactView(0, 2, 4));
         return b.build();
     }
 

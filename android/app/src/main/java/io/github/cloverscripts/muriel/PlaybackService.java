@@ -27,6 +27,8 @@ public class PlaybackService extends Service {
     static final String ACTION_DISMISS = "io.github.cloverscripts.muriel.DISMISS";
     static final String ACTION_SHUFFLE = "io.github.cloverscripts.muriel.SHUFFLE_BUTTON";
     static final String ACTION_REPEAT = "io.github.cloverscripts.muriel.REPEAT_BUTTON";
+    static final String ACTION_SEEK_BACK_10 = "io.github.cloverscripts.muriel.SEEK_BACK_10";
+    static final String ACTION_SEEK_FWD_10 = "io.github.cloverscripts.muriel.SEEK_FWD_10";
     // the Live Update (the island, MediaControlsPlugin.postIsland) was swiped away
     static final String ACTION_ISLAND_DISMISSED = "io.github.cloverscripts.muriel.ISLAND_DISMISSED";
     // set when started with startForegroundService(): Android then insists on startForeground()
@@ -69,6 +71,8 @@ public class PlaybackService extends Service {
         else if (ACTION_PREV.equals(action) && plugin != null) plugin.start("prev");
         else if (ACTION_SHUFFLE.equals(action) && plugin != null) plugin.send("shuffle", -1);
         else if (ACTION_REPEAT.equals(action) && plugin != null) plugin.send("repeat", -1);
+        else if (ACTION_SEEK_BACK_10.equals(action) && plugin != null) plugin.send("seekBack10", -1);
+        else if (ACTION_SEEK_FWD_10.equals(action) && plugin != null) plugin.send("seekFwd10", -1);
         else if (ACTION_DISMISS.equals(action)) { stopSelf(); return START_NOT_STICKY; }
         show(intent != null && intent.getBooleanExtra(EXTRA_FOREGROUND, false));
         return START_NOT_STICKY;
