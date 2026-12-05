@@ -37,7 +37,8 @@ module.exports = function liveActivity() {
     lastSync = Date.now();
     const t = core().state.currentTrack;
     const duration = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : Number(t && t.duration) || 0;
-    send('setPlayback', { id: keyOf(t), playing: !a.paused && !a.ended, position: a.currentTime || 0, rate: a.playbackRate || 1, duration, shuffle: !!core().state.isShuffle });
+    const compactMode = localStorage.getItem('eclipse_di_compact_mode') === 'lyric' ? 'lyric' : 'wave';
+    send('setPlayback', { id: keyOf(t), playing: !a.paused && !a.ended, position: a.currentTime || 0, rate: a.playbackRate || 1, duration, shuffle: !!core().state.isShuffle, compactMode });
   }
 
   function hook() {

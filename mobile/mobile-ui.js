@@ -346,6 +346,25 @@
       if (!ok) row.querySelector('.la-hint').textContent = 'Turn on Live Activities for Eclipse in the iPhone Settings app first (needs iOS 16.2 or newer).';
     });
     addPlaybackRow(row);
+    const cmOn = localStorage.getItem('eclipse_di_compact_mode') === 'lyric';
+    const cmRow = document.createElement('div');
+    cmRow.className = 'setting-item';
+    cmRow.dataset.setting = 'di-compact-mode';
+    cmRow.innerHTML = `
+      <div class="setting-item-top" style="align-items: center;">
+        <div style="display: flex; flex-direction: column; gap: 2px;">
+          <span class="setting-name" data-i18n>Compact island: lyric line</span>
+          <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n>Show the current lyric line on the right side of the compact Dynamic Island instead of the waveform.</span>
+        </div>
+        <button class="effect-switch-btn${cmOn ? ' active' : ''}" type="button" aria-label="Compact island: lyric line" data-i18n-attr="aria-label"><span class="thumb"></span></button>
+      </div>`;
+    const cmSw = cmRow.querySelector('button');
+    cmSw.addEventListener('click', () => {
+      const on = !cmSw.classList.contains('active');
+      cmSw.classList.toggle('active', on);
+      localStorage.setItem('eclipse_di_compact_mode', on ? 'lyric' : 'wave');
+    });
+    addPlaybackRow(cmRow);
   }
 
   // Android: let Eclipse off battery optimization so the phone doesn't stop it in the background (media-controls.js)

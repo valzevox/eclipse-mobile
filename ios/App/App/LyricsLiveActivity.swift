@@ -75,8 +75,9 @@ public class EclipseLiveActivityPlugin: CAPPlugin, CAPBridgedPlugin {
             let rate = call.getDouble("rate") ?? 1
             let duration = call.getDouble("duration") ?? 0
             let shuffle = call.getBool("shuffle") ?? false
+            let compactMode = call.getString("compactMode") == "lyric" ? "lyric" : "wave"
             DispatchQueue.main.async {
-                LyricsActivity.shared.setPlayback(id: id, playing: playing, position: position, rate: rate, duration: duration, shuffle: shuffle)
+                LyricsActivity.shared.setPlayback(id: id, playing: playing, position: position, rate: rate, duration: duration, shuffle: shuffle, compactMode: compactMode)
             }
         }
         #endif
@@ -113,9 +114,10 @@ final class LyricsActivity {
     private var rate = 1.0
     private var duration = 0.0
     private var shuffle = false
+    private var compactMode = "wave"
     private var shown: State?
     private struct PendingPlayback {
-        let playing: Bool; let position: Double; let rate: Double; let duration: Double; let shuffle: Bool
+        let playing: Bool; let position: Double; let rate: Double; let duration: Double; let shuffle: Bool; let compactMode: String
     }
     private var nextLine: DispatchWorkItem?
     private var idleEnd: DispatchWorkItem?
@@ -151,6 +153,7 @@ final class LyricsActivity {
             self.rate = pp.rate > 0 ? pp.rate : 1
             self.duration = pp.duration.isFinite && pp.duration > 0 ? pp.duration : 0
             self.shuffle = pp.shuffle
+            self.compactMode = pp.compactMode
         }
         refresh()
     }
@@ -162,10 +165,10 @@ final class LyricsActivity {
         refresh()
     }
 
-    func setPlayback(id: String, playing: Bool, position: Double, rate: Double, duration: Double, shuffle: Bool) {
+    func setPlayback(id: String, playing: Bool, position: Double, rate: Double, duration: Double, shuffle: Bool, compactMode: String = "wave") {
         if !id.isEmpty && id != trackId {
             if pendingPlayback.count >= 4 { pendingPlayback.removeAll() }
-            pendingPlayback[id] = PendingPlayback(playing: playing, position: position, rate: rate, duration: duration, shuffle: shuffle)
+            pendingPlayback[id] = PendingPlayback(playing: playing, position: position, rate: rate, duration: duration, shuffle: shuffle, compactMode: compactMode)
             return
         }
         self.playing = playing
@@ -174,6 +177,7 @@ final class LyricsActivity {
         self.rate = rate > 0 ? rate : 1
         self.duration = duration.isFinite && duration > 0 ? duration : 0
         self.shuffle = shuffle
+        self.compactMode = compactMode
         // a long pause ends the activity, so it doesn't stay on the lock screen all night
         idleEnd?.cancel()
         if !playing {
@@ -214,7 +218,7 @@ final class LyricsActivity {
         let start = playing && duration > 0 ? anchorTime.addingTimeInterval(-anchorPosition / rate) : nil
         push(State(title: title, artist: artist, line: "", next: "",
                    playing: playing, artwork: artwork, duration: duration, position: min(anchorPosition, duration > 0 ? duration : anchorPosition),
-                   start: start, shuffle: shuffle))
+                   start: start, shuffle: shuffle, compactMode: compactMode))
     }
 
     private func push(_ state: State) {

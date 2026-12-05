@@ -67,7 +67,15 @@ struct EclipseLyricsLiveActivity: Widget {
             } compactLeading: {
                 Artwork(data: state.artwork, size: 24, radius: 7)
             } compactTrailing: {
-                PlayingMark(playing: state.playing, size: 14)
+                if state.compactMode == "lyric" && !state.line.isEmpty {
+                    Text(state.line)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .frame(maxWidth: 72, alignment: .trailing)
+                } else {
+                    PlayingMark(playing: state.playing, size: 14)
+                }
             } minimal: {
                 Artwork(data: state.artwork, size: 24, radius: 12)
             }
