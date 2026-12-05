@@ -301,6 +301,28 @@
       localStorage.setItem('eclipse_prefer_official_audio', on ? '1' : '0');
     });
     addPlaybackRow(row);
+    if (!window.Capacitor || window.Capacitor.getPlatform?.() !== 'ios') {
+      const slOn = localStorage.getItem('eclipse_status_lyrics') === '1';
+      const slRow = document.createElement('div');
+      slRow.className = 'setting-item';
+      slRow.dataset.setting = 'status-lyrics';
+      slRow.innerHTML = `
+        <div class="setting-item-top" style="align-items: center;">
+          <div style="display: flex; flex-direction: column; gap: 2px;">
+            <span class="setting-name" data-i18n>Status bar lyrics</span>
+            <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n>Show the current synced lyric line in the Android status bar.</span>
+          </div>
+          <button class="effect-switch-btn${slOn ? ' active' : ''}" type="button" aria-label="Status bar lyrics" data-i18n-attr="aria-label"><span class="thumb"></span></button>
+        </div>`;
+      const slSw = slRow.querySelector('button');
+      slSw.addEventListener('click', () => {
+        const on = !slSw.classList.contains('active');
+        slSw.classList.toggle('active', on);
+        localStorage.setItem('eclipse_status_lyrics', on ? '1' : '0');
+        window.dispatchEvent(new Event('eclipse:lyrics'));
+      });
+      addPlaybackRow(slRow);
+    }
   }
   if (window.EclipseLiveActivity && trRow) {
     const la = window.EclipseLiveActivity;
