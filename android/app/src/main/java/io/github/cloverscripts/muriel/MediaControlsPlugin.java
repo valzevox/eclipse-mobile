@@ -130,7 +130,7 @@ public class MediaControlsPlugin extends Plugin {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable releaseLater = this::releaseLocks;
     // the page's play state at the last update: the Live Update's clock runs from it
-    private boolean nowPlaying;
+    boolean nowPlaying;
     private long positionMs;
     private long positionAt;
     private float rate = 1f;
@@ -894,20 +894,22 @@ public class MediaControlsPlugin extends Plugin {
         final long clockBase;
         // then it removes itself, in case the app is gone without taking it away
         final long expires;
+        final boolean isPlaying;
 
-        Island(String title, String artist, Bitmap art, String shortText, long clockBase, long expires) {
+        Island(String title, String artist, Bitmap art, String shortText, long clockBase, long expires, boolean isPlaying) {
             this.title = title;
             this.artist = artist;
             this.art = art;
             this.shortText = shortText;
             this.clockBase = clockBase;
             this.expires = expires;
+            this.isPlaying = isPlaying;
         }
 
         boolean looksLike(Island o) {
             return o != null && title.equals(o.title) && artist.equals(o.artist) && art == o.art
                     && Objects.equals(shortText, o.shortText) && (clockBase == 0) == (o.clockBase == 0)
-                    && Math.abs(clockBase - o.clockBase) < 1500;
+                    && Math.abs(clockBase - o.clockBase) < 1500 && isPlaying == o.isPlaying;
         }
     }
 
@@ -916,18 +918,21 @@ public class MediaControlsPlugin extends Plugin {
         return "on".equals(islandMode) || ("auto".equals(islandMode) && "vivo".equals(VENDOR));
     }
 
-    // while a song plays or the next one loads, with the setting on; null otherwise
+    // while a song is loaded (playing, loading, or paused), with the setting on; null otherwise
     private Island islandNow() {
-        // the music stopped: one that was swiped away may come back with the next
-        if (!playing) islandDismissed = false;
-        if (!playing || islandDismissed || !islandOn() || title.isEmpty()) return null;
+        // the song cleared or setting turned off: one that was swiped away may come back with the next
+        if (!islandOn() || title.isEmpty()) {
+            islandDismissed = false;
+            return null;
+        }
+        if (islandDismissed) return null;
         long now = System.currentTimeMillis();
         float speed = rate > 0.05f ? rate : 1f;
         long position = positionMs + (nowPlaying ? (long) ((now - positionAt) * speed) : 0);
         // at another speed than 1x the clock would run wrong
         long clockBase = nowPlaying && !ISLAND_SHOWS_TEXT && Math.abs(speed - 1f) < 0.01f ? positionAt - positionMs : 0;
         long left = nowPlaying && durationMs > 0 ? (long) (Math.max(0, durationMs - position) / speed) + 2 * 60_000 : 30 * 60_000;
-        return new Island(title, artist, artwork, ISLAND_SHOWS_TEXT ? title : null, clockBase, now + left);
+        return new Island(title, artist, artwork, ISLAND_SHOWS_TEXT ? title : null, clockBase, now + left, nowPlaying);
     }
 
     private synchronized void scheduleIsland() {

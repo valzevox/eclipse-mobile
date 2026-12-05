@@ -65,7 +65,7 @@ public class PlaybackService extends Service {
             return START_NOT_STICKY;
         }
         if (ACTION_TOGGLE.equals(action) && plugin != null) {
-            if (MediaControlsPlugin.playing) plugin.send("pause", -1); else plugin.start("play");
+            if (plugin.nowPlaying) plugin.send("pause", -1); else plugin.start("play");
         }
         else if (ACTION_NEXT.equals(action) && plugin != null) plugin.start("next");
         else if (ACTION_PREV.equals(action) && plugin != null) plugin.start("prev");
