@@ -69,13 +69,14 @@ public class EclipseLiveActivityPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func setPlayback(_ call: CAPPluginCall) {
         #if canImport(ActivityKit)
         if #available(iOS 16.2, *) {
+            let id = call.getString("id") ?? ""
             let playing = call.getBool("playing") ?? false
             let position = call.getDouble("position") ?? 0
             let rate = call.getDouble("rate") ?? 1
             let duration = call.getDouble("duration") ?? 0
             let shuffle = call.getBool("shuffle") ?? false
             DispatchQueue.main.async {
-                LyricsActivity.shared.setPlayback(playing: playing, position: position, rate: rate, duration: duration, shuffle: shuffle)
+                LyricsActivity.shared.setPlayback(id: id, playing: playing, position: position, rate: rate, duration: duration, shuffle: shuffle)
             }
         }
         #endif
@@ -113,18 +114,40 @@ final class LyricsActivity {
     private var duration = 0.0
     private var shuffle = false
     private var shown: State?
+    private struct PendingPlayback {
+        let playing: Bool; let position: Double; let rate: Double; let duration: Double; let shuffle: Bool
+    }
     private var nextLine: DispatchWorkItem?
     private var idleEnd: DispatchWorkItem?
+    private var pendingPlayback: [String: PendingPlayback] = [:]
 
     func setTrack(id: String, title: String, artist: String, artworkURL: String) {
+        if id != trackId {
+            nextLine?.cancel(); nextLine = nil
+            lines = []
+            playing = false
+            anchorPosition = 0
+            anchorTime = Date()
+            duration = 0
+            artwork = nil
+            self.artworkURL = ""
+            shown = nil
+        }
         trackId = id
         self.title = String(title.prefix(80))
         self.artist = String(artist.prefix(60))
-        lines = []
-        if artworkURL != self.artworkURL {
+        if !artworkURL.isEmpty && artworkURL != self.artworkURL {
             self.artworkURL = artworkURL
             artwork = nil
             loadArtwork(artworkURL, for: id)
+        }
+        if let pp = pendingPlayback.removeValue(forKey: id) {
+            self.playing = pp.playing
+            anchorPosition = max(0, pp.position)
+            anchorTime = Date()
+            self.rate = pp.rate > 0 ? pp.rate : 1
+            self.duration = pp.duration.isFinite && pp.duration > 0 ? pp.duration : 0
+            self.shuffle = pp.shuffle
         }
         refresh()
     }
@@ -136,7 +159,12 @@ final class LyricsActivity {
         refresh()
     }
 
-    func setPlayback(playing: Bool, position: Double, rate: Double, duration: Double, shuffle: Bool) {
+    func setPlayback(id: String, playing: Bool, position: Double, rate: Double, duration: Double, shuffle: Bool) {
+        if !id.isEmpty && id != trackId {
+            if pendingPlayback.count >= 4 { pendingPlayback.removeAll() }
+            pendingPlayback[id] = PendingPlayback(playing: playing, position: position, rate: rate, duration: duration, shuffle: shuffle)
+            return
+        }
         self.playing = playing
         anchorPosition = max(0, position)
         anchorTime = Date()
