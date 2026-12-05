@@ -121,6 +121,7 @@ final class LyricsActivity {
     private var idleEnd: DispatchWorkItem?
     private var pendingPlayback: [String: PendingPlayback] = [:]
     private var dismissedTrackId: String?
+    private var updateChain: Task<Void, Never>?
 
     func setTrack(id: String, title: String, artist: String, artworkURL: String) {
         if id != trackId {
@@ -221,7 +222,11 @@ final class LyricsActivity {
         let content = ActivityContent(state: state, staleDate: nil)
         if let a = activity, a.activityState == .active || a.activityState == .stale {
             shown = state
-            Task { await a.update(content) }
+            let prev = updateChain
+            updateChain = Task {
+                await prev?.value
+                await a.update(content)
+            }
             return
         }
         if let a = activity, a.activityState == .dismissed {
