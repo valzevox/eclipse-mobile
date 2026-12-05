@@ -94,6 +94,10 @@ struct LockScreenLyrics: View {
                 LyricLines(state: state, big: 20, small: 15)
                 SongProgress(state: state)
                     .padding(.top, 4)
+                if #available(iOS 17.0, *) {
+                    PlayerButtons(state: state)
+                        .padding(.top, 4)
+                }
             }
         }
         .padding(16)
