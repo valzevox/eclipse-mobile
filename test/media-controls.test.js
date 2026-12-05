@@ -53,7 +53,7 @@ test('one update per song change with title, cover, length and play state', asyn
   audio.dispatchEvent(new Event('playing'));
   await tick();
   assert.strictEqual(calls.length, 1);
-  assert.deepStrictEqual(calls[0], { title: 'Song', artist: 'Someone', album: '', artwork: 'https://i.ytimg.com/vi/a/mqdefault.jpg', duration: 201.5, position: 3, playing: true, loading: false, rate: 1, shuffle: false, repeat: 'off', island: 'auto' });
+  assert.deepStrictEqual(calls[0], { title: 'Song', artist: 'Someone', album: '', artwork: 'https://i.ytimg.com/vi/a/mqdefault.jpg', duration: 201.5, position: 3, playing: true, loading: false, rate: 1, shuffle: false, repeat: 'off', island: 'auto', ticker: '' });
 });
 
 test('the island setting goes along: the phone decides until it is picked, then on or off', async () => {

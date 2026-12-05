@@ -38,7 +38,20 @@ module.exports = function mediaControls() {
       shuffle: !!c.state.isShuffle,
       repeat: c.state.repeatMode || (c.state.isRepeat ? 'one' : 'off'), // 'off', 'all' or 'one'
       island: islandMode(),
+      ticker: currentTicker(c, a),
     }).catch(() => {});
+  }
+
+  let lastTicker = '';
+  function currentTicker(c, a) {
+    if (localStorage.getItem('eclipse_status_lyrics') !== '1') return '';
+    const lines = c.state.syncedLyrics || [];
+    const pos = a.currentTime || 0;
+    let line = '';
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].time <= pos + 0.15) line = lines[i].text || ''; else break;
+    }
+    return line;
   }
   // several events arrive together on a song change; send once
   const update = () => { if (!pending) pending = setTimeout(send, 80); };
@@ -104,7 +117,17 @@ module.exports = function mediaControls() {
   function hook() {
     const c = core();
     if (!c || !c.audio) return;
-    window.addEventListener('eclipse:track', update);
+    window.addEventListener('eclipse:track', () => { lastTicker = ''; update(); });
+    window.addEventListener('eclipse:lyrics', update);
+    if (core() && core().audio) {
+      core().audio.addEventListener('timeupdate', () => {
+        if (localStorage.getItem('eclipse_status_lyrics') !== '1') return;
+        const c = core();
+        if (!c || !c.audio) return;
+        const line = currentTicker(c, c.audio);
+        if (line !== lastTicker) { lastTicker = line; update(); }
+      });
+    }
     window.addEventListener('eclipse:loading', update);
     window.addEventListener('eclipse:modes', update);
     ['playing', 'pause', 'seeked', 'ratechange', 'durationchange', 'ended'].forEach((ev) => c.audio.addEventListener(ev, update));

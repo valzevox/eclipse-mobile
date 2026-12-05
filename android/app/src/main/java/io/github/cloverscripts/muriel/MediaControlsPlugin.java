@@ -119,6 +119,7 @@ public class MediaControlsPlugin extends Plugin {
     static final String CUSTOM_REPEAT = "io.github.cloverscripts.muriel.REPEAT";
     private boolean shuffle;
     private String repeat = "off"; // "off", "all" (the playlist) or "one" (the song)
+    private String ticker = "";
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -207,6 +208,7 @@ public class MediaControlsPlugin extends Plugin {
         rate = call.getFloat("rate", 1f);
         shuffle = Boolean.TRUE.equals(call.getBoolean("shuffle", false));
         repeat = call.getString("repeat", "off");
+        ticker = call.getString("ticker", "");
         if (!"all".equals(repeat) && !"one".equals(repeat)) repeat = "off";
         islandMode = call.getString("island", "auto");
         if (!"on".equals(islandMode) && !"off".equals(islandMode)) islandMode = "auto";
@@ -860,6 +862,7 @@ public class MediaControlsPlugin extends Plugin {
                 .setShowWhen(false)
                 .setSilent(true)
                 .setOngoing(playing)
+                .setTicker(ticker.isEmpty() ? null : ticker)
                 // Android 12 and older draw these buttons themselves; newer versions use the session's
                 .addAction(android.R.drawable.ic_media_previous, "Previous", PlaybackService.intent(ctx, PlaybackService.ACTION_PREV, 1))
                 .addAction(android.R.drawable.ic_media_rew, "-10s", PlaybackService.intent(ctx, PlaybackService.ACTION_SEEK_BACK_10, 5))
