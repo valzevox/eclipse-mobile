@@ -1095,6 +1095,39 @@ public class MediaControlsPlugin extends Plugin {
         handler.removeCallbacks(islandPost);
         handler.post(islandPost);
         try { ctx.getSystemService(NotificationManager.class).cancel(ISLAND_ID); } catch (Exception ignored) {}
+        IslandOverlay.hide(ctx);
+    }
+
+    @PluginMethod
+    public void getOverlayInfo(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("sdk", Build.VERSION.SDK_INT);
+        ret.put("vendor", VENDOR);
+        ret.put("hasPermission", IslandOverlay.hasPermission(getContext()));
+        ret.put("hasCutout", IslandOverlay.hasCutout(getActivity()));
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void requestOverlayPermission(PluginCall call) {
+        IslandOverlay.requestPermission(getContext());
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void setOverlay(PluginCall call) {
+        boolean show = Boolean.TRUE.equals(call.getBoolean("show", false));
+        String t = call.getString("title", "");
+        String a = call.getString("artist", "");
+        boolean p = Boolean.TRUE.equals(call.getBoolean("playing", false));
+        handler.post(() -> {
+            if (show) {
+                IslandOverlay.show(getContext(), getActivity(), t, a, p);
+            } else {
+                IslandOverlay.hide(getContext());
+            }
+        });
+        call.resolve();
     }
 
     @Override

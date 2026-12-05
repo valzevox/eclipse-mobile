@@ -322,6 +322,30 @@
         window.dispatchEvent(new Event('eclipse:lyrics'));
       });
       addPlaybackRow(slRow);
+      const ovOn = localStorage.getItem('eclipse_di_overlay') === 'on';
+      const ovRow = document.createElement('div');
+      ovRow.className = 'setting-item';
+      ovRow.dataset.setting = 'di-overlay';
+      ovRow.innerHTML = `
+        <div class="setting-item-top" style="align-items: center;">
+          <div style="display: flex; flex-direction: column; gap: 2px;">
+            <span class="setting-name" data-i18n>Camera island overlay</span>
+            <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n>Show a floating mini island near the camera cutout (Android 15 and below, requires overlay permission).</span>
+          </div>
+          <button class="effect-switch-btn${ovOn ? ' active' : ''}" type="button" aria-label="Camera island overlay" data-i18n-attr="aria-label"><span class="thumb"></span></button>
+        </div>`;
+      const ovSw = ovRow.querySelector('button');
+      ovSw.addEventListener('click', () => {
+        const on = !ovSw.classList.contains('active');
+        ovSw.classList.toggle('active', on);
+        localStorage.setItem('eclipse_di_overlay', on ? 'on' : 'off');
+        if (on && window.Capacitor?.Plugins?.MurielMedia?.requestOverlayPermission) {
+          window.Capacitor.Plugins.MurielMedia.getOverlayInfo?.().then((info) => {
+            if (info && !info.hasPermission) window.Capacitor.Plugins.MurielMedia.requestOverlayPermission();
+          }).catch(() => {});
+        }
+      });
+      addPlaybackRow(ovRow);
     }
   }
   if (window.EclipseLiveActivity && trRow) {

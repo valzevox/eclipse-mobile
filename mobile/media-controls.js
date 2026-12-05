@@ -3,6 +3,7 @@
 // so the song and play state go to a native media session (android/.../MediaControlsPlugin.java) and its
 // buttons come back here.
 const { Capacitor, registerPlugin } = require('@capacitor/core');
+const { decideOverlay } = require('./overlay-policy');
 
 module.exports = function mediaControls() {
   if (Capacitor.getPlatform() !== 'android') return;
@@ -42,6 +43,25 @@ module.exports = function mediaControls() {
       island: islandMode(),
       ticker,
     }).catch(() => {});
+    if (typeof plugin.getOverlayInfo === 'function' && typeof plugin.setOverlay === 'function') {
+      plugin.getOverlayInfo().then((info) => {
+        const setting = localStorage.getItem('eclipse_di_overlay') === 'on' ? 'on' : 'off';
+        const landscape = typeof window !== 'undefined' && window.innerWidth > window.innerHeight;
+        const appForeground = typeof document !== 'undefined' && document.visibilityState === 'visible';
+        const res = decideOverlay({
+          sdk: info && info.sdk,
+          vendor: info && info.vendor,
+          hasCutout: !!(info && info.hasCutout),
+          landscape,
+          hasPermission: !!(info && info.hasPermission),
+          setting,
+          playing,
+          appForeground,
+          pausedForMs: 0,
+        });
+        plugin.setOverlay({ show: res.show, title: t.title || '', artist: t.artist || '', playing }).catch(() => {});
+      }).catch(() => {});
+    }
   }
 
   let lastTicker = '';
