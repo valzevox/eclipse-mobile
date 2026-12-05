@@ -177,27 +177,13 @@ final class LyricsActivity {
         playing ? anchorPosition + Date().timeIntervalSince(anchorTime) * rate : anchorPosition
     }
 
-    // shows the line being sung now and wakes up again for the next one
     private func refresh() {
         nextLine?.cancel()
-        let pos = position()
-        var index = -1
-        for (i, l) in lines.enumerated() {
-            if l.t <= pos + 0.15 { index = i } else { break }
-        }
-        let line = index >= 0 ? lines[index].x : ""
-        let next = index + 1 < lines.count ? lines[index + 1].x : ""
         // while playing, the progress bar runs from when the song was at 0:00
         let start = playing && duration > 0 ? anchorTime.addingTimeInterval(-anchorPosition / rate) : nil
-        push(State(title: title, artist: artist, line: String(line.prefix(120)), next: String(next.prefix(120)),
+        push(State(title: title, artist: artist, line: "", next: "",
                    playing: playing, artwork: artwork, duration: duration, position: min(anchorPosition, duration > 0 ? duration : anchorPosition),
                    start: start, shuffle: shuffle))
-        if playing, index + 1 < lines.count {
-            let delay = max(0.05, (lines[index + 1].t - pos) / rate)
-            let work = DispatchWorkItem { [weak self] in self?.refresh() }
-            nextLine = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
-        }
     }
 
     private func push(_ state: State) {
