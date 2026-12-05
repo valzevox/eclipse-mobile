@@ -24,6 +24,8 @@ module.exports = function mediaControls() {
     let art = '';
     try { art = (c.thumb && c.thumb(t)) || t.thumbnail || ''; } catch (e) { art = t.thumbnail || ''; }
     const duration = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : Number(t.duration) || 0;
+    const ticker = currentTicker(c, a);
+    lastTicker = ticker;
     plugin.update({
       title: t.title || '',
       artist: t.artist || '',
@@ -38,7 +40,7 @@ module.exports = function mediaControls() {
       shuffle: !!c.state.isShuffle,
       repeat: c.state.repeatMode || (c.state.isRepeat ? 'one' : 'off'), // 'off', 'all' or 'one'
       island: islandMode(),
-      ticker: currentTicker(c, a),
+      ticker,
     }).catch(() => {});
   }
 

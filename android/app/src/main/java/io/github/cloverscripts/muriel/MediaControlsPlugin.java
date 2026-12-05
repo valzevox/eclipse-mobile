@@ -120,6 +120,11 @@ public class MediaControlsPlugin extends Plugin {
     private boolean shuffle;
     private String repeat = "off"; // "off", "all" (the playlist) or "one" (the song)
     private String ticker = "";
+    private String lastTickerPosted = "";
+
+    static boolean tickerIsNew(String ticker, String lastPosted) {
+        return ticker != null && !ticker.isEmpty() && !ticker.equals(lastPosted);
+    }
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -850,6 +855,8 @@ public class MediaControlsPlugin extends Plugin {
     }
 
     private Notification buildNotification(Context ctx) {
+        boolean fresh = tickerIsNew(ticker, lastTickerPosted);
+        lastTickerPosted = ticker == null ? "" : ticker;
         NotificationCompat.Builder b = new NotificationCompat.Builder(ctx, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat_eclipse)
                 .setContentTitle(title)
@@ -858,7 +865,7 @@ public class MediaControlsPlugin extends Plugin {
                 .setContentIntent(openApp(ctx))
                 .setDeleteIntent(PlaybackService.intent(ctx, PlaybackService.ACTION_DISMISS, 4))
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .setOnlyAlertOnce(true)
+                .setOnlyAlertOnce(!fresh)
                 .setShowWhen(false)
                 .setSilent(true)
                 .setOngoing(playing)
