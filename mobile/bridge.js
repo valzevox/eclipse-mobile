@@ -230,6 +230,7 @@ require('./live-activity')();
 require('./media-controls')();
 require('./sponsorblock')();
 require('./exit-report')();
+require('./ryd')();
 require('./background-audio')();
 require('./audio-interruption')();
 document.documentElement.classList.add('is-mobile');
