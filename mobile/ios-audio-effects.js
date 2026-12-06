@@ -65,7 +65,7 @@ module.exports = function mobileAudioEffects() {
   });
 
   document.addEventListener('click', (e) => {
-    if (e.target?.closest?.('#btn-reset-eq-bands')) {
+    if (e.target?.closest?.('#btn-reset-eq-bands, #btn-reset-audio')) {
       filters.forEach((f) => { f.gain.value = 0; });
       if (bassFilter) bassFilter.gain.value = 0;
     }
