@@ -219,7 +219,11 @@ if (Capacitor.getPlatform() === 'android') {
 // eclipse://link?code=… (the QR code in Settings → Sync, scanned with the camera) opens the app; sync.js links it
 {
   const { App } = require('@capacitor/app');
-  const deliver = undefined;
+  const deliver = (url) => {
+    if (!url) return;
+    if (typeof window.EclipseOpenUrl === 'function') window.EclipseOpenUrl(url);
+    window.dispatchEvent(new CustomEvent('eclipse:open-url', { detail: { url } }));
+  };
   App.addListener('appUrlOpen', (e) => deliver(e && e.url));
   App.getLaunchUrl().then((r) => deliver(r && r.url)).catch(() => {});
 }
