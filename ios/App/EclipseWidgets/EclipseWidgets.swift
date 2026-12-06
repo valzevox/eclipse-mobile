@@ -11,6 +11,9 @@ struct EclipseWidgets: WidgetBundle {
     var body: some Widget {
         EclipseLyricsLiveActivity()
         EclipseNowPlayingWidget()
+        if #available(iOS 18.0, *) {
+            EclipsePlayPauseControl()
+        }
     }
 }
 
@@ -180,6 +183,19 @@ struct NowPlayingWidgetView: View {
             Spacer(minLength: 0)
         }
         .padding(12)
+    }
+}
+
+@available(iOS 18.0, *)
+struct EclipsePlayPauseControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "EclipsePlayPauseControl") {
+            ControlWidgetButton(action: EclipsePlayerIntent(command: "play")) {
+                Label("Eclipse", systemImage: "playpause.fill")
+            }
+        }
+        .displayName("Eclipse Play/Pause")
+        .description("Toggle playback from Control Center.")
     }
 }
 
