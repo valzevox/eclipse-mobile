@@ -227,6 +227,9 @@ public class EclipseAudioEffectsPlugin: CAPPlugin, CAPBridgedPlugin {
                 let file = try AVAudioFile(forReading: localUrl)
                 self.currentFile = file
                 self.playerNode.stop()
+                self.engine.disconnectNodeOutput(self.playerNode)
+                self.engine.connect(self.playerNode, to: self.eq, format: file.processingFormat)
+                try? AVAudioSession.sharedInstance().setActive(true)
                 if !self.engine.isRunning {
                     try self.engine.start()
                 }
