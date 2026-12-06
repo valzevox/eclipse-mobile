@@ -1,6 +1,9 @@
 import Foundation
 import UIKit
 import Capacitor
+#if canImport(WidgetKit)
+import WidgetKit
+#endif
 #if canImport(ActivityKit)
 import ActivityKit
 #endif
@@ -227,7 +230,7 @@ final class LyricsActivity {
             ud.set(artwork, forKey: "np_artwork")
         }
         #if canImport(WidgetKit)
-        WidgetKit.WidgetCenter.shared.reloadTimelines(ofKind: "EclipseNowPlayingWidget")
+        WidgetCenter.shared.reloadTimelines(ofKind: "EclipseNowPlayingWidget")
         #endif
     }
 
