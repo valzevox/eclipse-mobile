@@ -1,7 +1,13 @@
 package io.github.cloverscripts.muriel;
 
+import android.media.audiofx.BassBoost;
+import android.media.audiofx.Equalizer;
+import android.media.audiofx.LoudnessEnhancer;
+
 import androidx.media3.common.MediaItem;
 import androidx.media3.exoplayer.ExoPlayer;
+
+import com.getcapacitor.JSArray;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -12,6 +18,31 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 @CapacitorPlugin(name = "NativeAudio")
 public class NativeAudioPlugin extends Plugin {
     private ExoPlayer player;
+    private Equalizer equalizer;
+    private BassBoost bassBoost;
+    private LoudnessEnhancer loudnessEnhancer;
+
+    private void releaseEffects() {
+        try { if (equalizer != null) equalizer.release(); } catch (Exception ignored) {}
+        try { if (bassBoost != null) bassBoost.release(); } catch (Exception ignored) {}
+        try { if (loudnessEnhancer != null) loudnessEnhancer.release(); } catch (Exception ignored) {}
+        equalizer = null;
+        bassBoost = null;
+        loudnessEnhancer = null;
+    }
+
+    private void ensureEffects(int sessionId) {
+        if (sessionId == 0) return;
+        if (equalizer == null) {
+            try { equalizer = new Equalizer(0, sessionId); } catch (Exception ignored) {}
+        }
+        if (bassBoost == null) {
+            try { bassBoost = new BassBoost(0, sessionId); } catch (Exception ignored) {}
+        }
+        if (loudnessEnhancer == null) {
+            try { loudnessEnhancer = new LoudnessEnhancer(sessionId); } catch (Exception ignored) {}
+        }
+    }
 
     private ExoPlayer ensurePlayer() {
         if (player == null) {
@@ -55,8 +86,48 @@ public class NativeAudioPlugin extends Plugin {
         });
     }
 
+    @PluginMethod
+    public void setEq(PluginCall call) {
+        boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", true));
+        JSArray bands = call.getArray("bands");
+        int bass = call.getInt("bassStrength", 0);
+        int gainMb = call.getInt("loudnessGainMb", 0);
+        getActivity().runOnUiThread(() -> {
+            ExoPlayer p = ensurePlayer();
+            ensureEffects(p.getAudioSessionId());
+            if (equalizer != null) {
+                try {
+                    equalizer.setEnabled(enabled);
+                    if (enabled && bands != null) {
+                        short num = equalizer.getNumberOfBands();
+                        short[] range = equalizer.getBandLevelRange();
+                        for (short i = 0; i < num && i < bands.length(); i++) {
+                            double db = bands.optDouble(i, 0);
+                            short mb = (short) Math.max(range[0], Math.min(range[1], Math.round(db * 100)));
+                            equalizer.setBandLevel(i, mb);
+                        }
+                    }
+                } catch (Exception ignored) {}
+            }
+            if (bassBoost != null) {
+                try {
+                    bassBoost.setEnabled(enabled && bass > 0);
+                    if (enabled && bass > 0) bassBoost.setStrength((short) Math.min(1000, Math.max(0, bass)));
+                } catch (Exception ignored) {}
+            }
+            if (loudnessEnhancer != null) {
+                try {
+                    loudnessEnhancer.setEnabled(enabled && gainMb != 0);
+                    if (enabled && gainMb != 0) loudnessEnhancer.setTargetGain(gainMb);
+                } catch (Exception ignored) {}
+            }
+            call.resolve();
+        });
+    }
+
     @Override
     protected void handleOnDestroy() {
+        releaseEffects();
         if (player != null) {
             player.release();
             player = null;
