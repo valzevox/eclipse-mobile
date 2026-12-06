@@ -134,11 +134,17 @@ public class EclipseAudioEffectsPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "setBandGain", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setBands", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setBassBoost", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "reset", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "reset", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "playUrl", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "pause", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "resume", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise)
     ]
 
     private let engine = AVAudioEngine()
+    private let playerNode = AVAudioPlayerNode()
     private let eq = AVAudioUnitEQ(numberOfBands: 11)
+    private var currentFile: AVAudioFile?
     private let frequencies: [Float] = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
 
     override public func load() {
@@ -156,7 +162,10 @@ public class EclipseAudioEffectsPlugin: CAPPlugin, CAPBridgedPlugin {
         bass.gain = 0
         bass.bypass = true
         eq.bypass = true
+        engine.attach(playerNode)
         engine.attach(eq)
+        engine.connect(playerNode, to: eq, format: nil)
+        engine.connect(eq, to: engine.mainMixerNode, format: nil)
     }
 
     @objc func setEnabled(_ call: CAPPluginCall) {
@@ -204,6 +213,60 @@ public class EclipseAudioEffectsPlugin: CAPPlugin, CAPBridgedPlugin {
         eq.bands[10].gain = 0
         eq.bands[10].bypass = true
         eq.bypass = true
+        call.resolve()
+    }
+
+    @objc func playUrl(_ call: CAPPluginCall) {
+        guard let urlStr = call.getString("url"), let url = URL(string: urlStr) else {
+            call.reject("Missing url")
+            return
+        }
+        let startPlayback: (URL) -> Void = { [weak self] localUrl in
+            guard let self = self else { return }
+            do {
+                let file = try AVAudioFile(forReading: localUrl)
+                self.currentFile = file
+                self.playerNode.stop()
+                if !self.engine.isRunning {
+                    try self.engine.start()
+                }
+                self.playerNode.scheduleFile(file, at: nil, completionHandler: nil)
+                self.playerNode.play()
+                call.resolve(["playing": true])
+            } catch {
+                call.reject("AVAudioEngine play failed: \(error.localizedDescription)")
+            }
+        }
+        if url.isFileURL {
+            startPlayback(url)
+        } else {
+            URLSession.shared.downloadTask(with: url) { tempUrl, _, err in
+                if let err = err {
+                    call.reject("Download failed: \(err.localizedDescription)")
+                    return
+                }
+                guard let tempUrl = tempUrl else {
+                    call.reject("No temp file")
+                    return
+                }
+                startPlayback(tempUrl)
+            }.resume()
+        }
+    }
+
+    @objc func pause(_ call: CAPPluginCall) {
+        playerNode.pause()
+        call.resolve()
+    }
+
+    @objc func resume(_ call: CAPPluginCall) {
+        if !engine.isRunning { try? engine.start() }
+        playerNode.play()
+        call.resolve()
+    }
+
+    @objc func stop(_ call: CAPPluginCall) {
+        playerNode.stop()
         call.resolve()
     }
 }
