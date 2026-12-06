@@ -33,7 +33,7 @@ const result = await build({
   platform: 'browser',
   target: ['safari16'],
   minify: true,
-  sourcemap: 'linked',
+  sourcemap: (process.argv.includes('--debug') || process.env.ECLIPSE_DEBUG === '1') ? 'linked' : false,
   legalComments: 'none',
   alias: {
     fs: shim('fs'), http: shim('http'), https: shim('https'), child_process: shim('child_process'),
@@ -43,11 +43,13 @@ const result = await build({
   inject: [join(root, 'mobile', 'globals.js')],
   define: { 'process.env.NODE_ENV': '"production"', 'require.main': 'undefined' },
   plugins: [swapLocal],
-  metafile: true,
+  metafile: process.argv.includes('--debug') || process.env.ECLIPSE_DEBUG === '1',
   logLevel: 'warning',
 });
 
-writeFileSync(join(out, 'meta.json'), JSON.stringify(result.metafile));
+if ((process.argv.includes('--debug') || process.env.ECLIPSE_DEBUG === '1') && result.metafile) {
+  writeFileSync(join(out, 'meta.json'), JSON.stringify(result.metafile));
+}
 
 for (const f of ['app.js', 'styles.css', 'audio-engine.js', 'm3shapes.js', 'lyrics-rtl.js', 'track-sort.js', 'search-text.js', 'track-match.js', 'library-tools.js', 'library-pages.js', 'update-notifier.js', 'lyrics-match.js', 'encore.js', 'sync-core.js', 'sync.js', 'share-link.js', 'profiles-core.js', 'profiles.js', 'lastfm-core.js', 'lastfm.js', 'backup-core.js', 'backup.js', 'i18n.js', 'lyrics-sources.js', 'track-trim.js', 'download-batch.js', 'track-audio.js', 'now-playing.js', 'next-track-coordinator.js', 'preload-manager.js', 'auto-eq.js', 'automix-dj.js', 'mv-player.js']) cpSync(join(root, f), join(out, f));
 cpSync(join(root, 'automix'), join(out, 'automix'), { recursive: true });

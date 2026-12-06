@@ -52,3 +52,5 @@ release-notes-*.md
 *.pfx
 *.key
 *.pem
+
+reports/
