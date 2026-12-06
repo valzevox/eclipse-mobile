@@ -249,7 +249,14 @@ public class EclipseAudioEffectsPlugin: CAPPlugin, CAPBridgedPlugin {
                     call.reject("No temp file")
                     return
                 }
-                startPlayback(tempUrl)
+                let m4aUrl = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
+                try? FileManager.default.removeItem(at: m4aUrl)
+                do {
+                    try FileManager.default.moveItem(at: tempUrl, to: m4aUrl)
+                    startPlayback(m4aUrl)
+                } catch {
+                    call.reject("Move temp file failed: \(error.localizedDescription)")
+                }
             }.resume()
         }
     }

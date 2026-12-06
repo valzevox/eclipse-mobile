@@ -47,26 +47,22 @@ module.exports = function iosAudioEffects() {
 
   if (iosPlugin) {
     let lastSrc = '';
-    const attachAudio = () => {
-      const a = window.EclipseCore && window.EclipseCore.audio;
-      if (!a || a.__iosEqHooked) return;
-      a.__iosEqHooked = true;
-      a.addEventListener('play', () => {
-        if (!a.src) return;
-        a.muted = true;
-        if (a.src !== lastSrc) {
-          lastSrc = a.src;
-          iosPlugin.playUrl({ url: a.src }).catch(() => { a.muted = false; });
-        } else {
-          iosPlugin.resume().catch(() => { a.muted = false; });
-        }
-        syncAll();
-      });
-      a.addEventListener('pause', () => {
-        iosPlugin.pause().catch(() => {});
-      });
-    };
-    window.addEventListener('eclipse:track', attachAudio);
-    attachAudio();
+    document.addEventListener('play', (e) => {
+      const a = e.target;
+      if (!a || a.tagName !== 'AUDIO' || !a.src) return;
+      a.muted = true;
+      if (a.src !== lastSrc) {
+        lastSrc = a.src;
+        iosPlugin.playUrl({ url: a.src }).catch(() => { a.muted = false; });
+      } else {
+        iosPlugin.resume().catch(() => { a.muted = false; });
+      }
+      syncAll();
+    }, true);
+    document.addEventListener('pause', (e) => {
+      const a = e.target;
+      if (!a || a.tagName !== 'AUDIO') return;
+      iosPlugin.pause().catch(() => {});
+    }, true);
   }
 };
