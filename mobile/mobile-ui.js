@@ -301,6 +301,25 @@
       localStorage.setItem('eclipse_prefer_official_audio', on ? '1' : '0');
     });
     addPlaybackRow(row);
+    const sbOn = localStorage.getItem('eclipse_sponsorblock') !== '0';
+    const sbRow = document.createElement('div');
+    sbRow.className = 'setting-item';
+    sbRow.dataset.setting = 'sponsorblock';
+    sbRow.innerHTML = `
+      <div class="setting-item-top" style="align-items: center;">
+        <div style="display: flex; flex-direction: column; gap: 2px;">
+          <span class="setting-name" data-i18n>SponsorBlock</span>
+          <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n>Automatically skip sponsor and non-music segments on YouTube tracks.</span>
+        </div>
+        <button class="effect-switch-btn${sbOn ? ' active' : ''}" type="button" aria-label="SponsorBlock" data-i18n-attr="aria-label"><span class="thumb"></span></button>
+      </div>`;
+    const sbSw = sbRow.querySelector('button');
+    sbSw.addEventListener('click', () => {
+      const on = !sbSw.classList.contains('active');
+      sbSw.classList.toggle('active', on);
+      localStorage.setItem('eclipse_sponsorblock', on ? '1' : '0');
+    });
+    addPlaybackRow(sbRow);
     if (!window.Capacitor || window.Capacitor.getPlatform?.() !== 'ios') {
       const slOn = localStorage.getItem('eclipse_status_lyrics') === '1';
       const slRow = document.createElement('div');
