@@ -238,6 +238,7 @@ require('./ryd')();
 require('./gapless')();
 require('./crossfade')();
 require('./state-store')();
+require('./smart-playlist')();
 require('./background-audio')();
 require('./audio-interruption')();
 document.documentElement.classList.add('is-mobile');
