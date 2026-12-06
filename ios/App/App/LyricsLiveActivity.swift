@@ -219,6 +219,16 @@ final class LyricsActivity {
         push(State(title: title, artist: artist, line: "", next: "",
                    playing: playing, artwork: artwork, duration: duration, position: min(anchorPosition, duration > 0 ? duration : anchorPosition),
                    start: start, shuffle: shuffle, compactMode: compactMode))
+        let bid = Bundle.main.bundleIdentifier ?? "com.valzevox.eclipsemobile"
+        if let ud = UserDefaults(suiteName: "group.\(bid)") {
+            ud.set(title, forKey: "np_title")
+            ud.set(artist, forKey: "np_artist")
+            ud.set(playing, forKey: "np_playing")
+            ud.set(artwork, forKey: "np_artwork")
+        }
+        #if canImport(WidgetKit)
+        WidgetKit.WidgetCenter.shared.reloadTimelines(ofKind: "EclipseNowPlayingWidget")
+        #endif
     }
 
     private func push(_ state: State) {

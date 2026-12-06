@@ -10,6 +10,7 @@ import WidgetKit
 struct EclipseWidgets: WidgetBundle {
     var body: some Widget {
         EclipseLyricsLiveActivity()
+        EclipseNowPlayingWidget()
     }
 }
 
@@ -81,6 +82,104 @@ struct EclipseLyricsLiveActivity: Widget {
             }
             .keylineTint(pink)
         }
+    }
+}
+
+private func eclipseSharedDefaults() -> UserDefaults {
+    if let explicit = Bundle.main.object(forInfoDictionaryKey: "EclipseAppGroup") as? String, !explicit.isEmpty,
+       let ud = UserDefaults(suiteName: explicit) {
+        return ud
+    }
+    let bid = Bundle.main.bundleIdentifier ?? "com.valzevox.eclipsemobile"
+    let base = bid.hasSuffix(".EclipseWidgets") ? String(bid.dropLast(".EclipseWidgets".count)) : bid
+    return UserDefaults(suiteName: "group.\(base)") ?? .standard
+}
+
+struct NowPlayingEntry: TimelineEntry {
+    let date: Date
+    let title: String
+    let artist: String
+    let playing: Bool
+    let artwork: Data?
+}
+
+struct NowPlayingProvider: TimelineProvider {
+    func placeholder(in context: Context) -> NowPlayingEntry {
+        NowPlayingEntry(date: Date(), title: "Eclipse", artist: "Now Playing", playing: false, artwork: nil)
+    }
+
+    func getSnapshot(in context: Context, completion: @escaping (NowPlayingEntry) -> Void) {
+        completion(loadEntry())
+    }
+
+    func getTimeline(in context: Context, completion: @escaping (Timeline<NowPlayingEntry>) -> Void) {
+        completion(Timeline(entries: [loadEntry()], policy: .never))
+    }
+
+    private func loadEntry() -> NowPlayingEntry {
+        let ud = eclipseSharedDefaults()
+        return NowPlayingEntry(
+            date: Date(),
+            title: ud.string(forKey: "np_title") ?? "Eclipse",
+            artist: ud.string(forKey: "np_artist") ?? "",
+            playing: ud.bool(forKey: "np_playing"),
+            artwork: ud.data(forKey: "np_artwork")
+        )
+    }
+}
+
+struct EclipseNowPlayingWidget: Widget {
+    let kind = "EclipseNowPlayingWidget"
+
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: kind, provider: NowPlayingProvider()) { entry in
+            NowPlayingWidgetView(entry: entry)
+                .containerBackground(.black, for: .widget)
+        }
+        .configurationDisplayName("Eclipse")
+        .description("Now playing song and playback controls.")
+        .supportedFamilies([.systemSmall, .systemMedium])
+    }
+}
+
+struct NowPlayingWidgetView: View {
+    let entry: NowPlayingEntry
+    @Environment(\.widgetFamily) var family
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Artwork(data: entry.artwork, size: family == .systemSmall ? 44 : 56, radius: 12)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(entry.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                if !entry.artist.isEmpty {
+                    Text(entry.artist)
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.65))
+                        .lineLimit(1)
+                }
+                if family == .systemMedium, #available(iOS 17.0, *) {
+                    HStack(spacing: 14) {
+                        Button(intent: EclipsePlayerIntent(command: "prev")) {
+                            Image(systemName: "backward.fill")
+                        }
+                        Button(intent: EclipsePlayerIntent(command: "play")) {
+                            Image(systemName: entry.playing ? "pause.fill" : "play.fill")
+                        }
+                        Button(intent: EclipsePlayerIntent(command: "next")) {
+                            Image(systemName: "forward.fill")
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.white)
+                    .padding(.top, 2)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
     }
 }
 
