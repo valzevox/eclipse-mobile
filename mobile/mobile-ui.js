@@ -301,14 +301,14 @@
       localStorage.setItem('eclipse_prefer_official_audio', on ? '1' : '0');
     });
     addPlaybackRow(row);
-    const sbOn = localStorage.getItem('eclipse_sponsorblock') !== '0';
+    const sbOn = localStorage.getItem('eclipse_sponsorblock') === '1';
     const sbRow = document.createElement('div');
     sbRow.className = 'setting-item';
     sbRow.dataset.setting = 'sponsorblock';
     sbRow.innerHTML = `
       <div class="setting-item-top" style="align-items: center;">
         <div style="display: flex; flex-direction: column; gap: 2px;">
-          <span class="setting-name" data-i18n>SponsorBlock</span>
+          <span class="setting-name" data-no-i18n>SponsorBlock</span>
           <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n>Automatically skip sponsor and non-music segments on YouTube tracks.</span>
         </div>
         <button class="effect-switch-btn${sbOn ? ' active' : ''}" type="button" aria-label="SponsorBlock" data-i18n-attr="aria-label"><span class="thumb"></span></button>

@@ -70,6 +70,7 @@ class EclipseBridgeViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(EclipseLiveActivityPlugin())
         bridge?.registerPluginInstance(EclipseAudioSessionPlugin())
+        bridge?.registerPluginInstance(EclipseAudioEffectsPlugin())
     }
 }
 
@@ -121,5 +122,88 @@ public class EclipseAudioSessionPlugin: CAPPlugin, CAPBridgedPlugin {
         guard awake != .invalid else { return }
         UIApplication.shared.endBackgroundTask(awake)
         awake = .invalid
+    }
+}
+
+@objc(EclipseAudioEffectsPlugin)
+public class EclipseAudioEffectsPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "EclipseAudioEffectsPlugin"
+    public let jsName = "EclipseAudioEffects"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "setEnabled", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setBandGain", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setBands", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setBassBoost", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "reset", returnType: CAPPluginReturnPromise)
+    ]
+
+    private let engine = AVAudioEngine()
+    private let eq = AVAudioUnitEQ(numberOfBands: 11)
+    private let frequencies: [Float] = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
+
+    override public func load() {
+        for (idx, freq) in frequencies.enumerated() {
+            let band = eq.bands[idx]
+            band.filterType = .parametric
+            band.frequency = freq
+            band.bandwidth = 1.0
+            band.gain = 0
+            band.bypass = false
+        }
+        let bass = eq.bands[10]
+        bass.filterType = .lowShelf
+        bass.frequency = 80
+        bass.gain = 0
+        bass.bypass = true
+        eq.bypass = true
+        engine.attach(eq)
+    }
+
+    @objc func setEnabled(_ call: CAPPluginCall) {
+        let enabled = call.getBool("enabled") ?? false
+        eq.bypass = !enabled
+        call.resolve(["enabled": !eq.bypass])
+    }
+
+    @objc func setBandGain(_ call: CAPPluginCall) {
+        let idx = call.getInt("band") ?? -1
+        guard idx >= 0 && idx < frequencies.count else {
+            call.reject("Invalid band index")
+            return
+        }
+        let gain = max(-12.0, min(12.0, Float(call.getDouble("gainDb") ?? 0)))
+        eq.bands[idx].gain = gain
+        call.resolve(["band": idx, "gainDb": gain])
+    }
+
+    @objc func setBands(_ call: CAPPluginCall) {
+        let gains = call.getArray("gains", Double.self) ?? []
+        for (idx, val) in gains.prefix(frequencies.count).enumerated() {
+            eq.bands[idx].gain = max(-12.0, min(12.0, Float(val)))
+        }
+        call.resolve()
+    }
+
+    @objc func setBassBoost(_ call: CAPPluginCall) {
+        let gainDb: Float
+        if let g = call.getDouble("gainDb") {
+            gainDb = max(0, min(12.0, Float(g)))
+        } else {
+            let strength = max(0, min(1000.0, Float(call.getDouble("strength") ?? 0)))
+            gainDb = (strength / 1000.0) * 12.0
+        }
+        eq.bands[10].gain = gainDb
+        eq.bands[10].bypass = gainDb <= 0.01
+        call.resolve(["gainDb": gainDb])
+    }
+
+    @objc func reset(_ call: CAPPluginCall) {
+        for i in 0..<frequencies.count {
+            eq.bands[i].gain = 0
+        }
+        eq.bands[10].gain = 0
+        eq.bands[10].bypass = true
+        eq.bypass = true
+        call.resolve()
     }
 }

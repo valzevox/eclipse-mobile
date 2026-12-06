@@ -53,12 +53,12 @@ module.exports = function sponsorblock() {
     currentId = vid;
     segments = [];
     skipped = new Set();
-    if (localStorage.getItem(KEY_ENABLED) === '0') return;
+    if (localStorage.getItem(KEY_ENABLED) !== '1') return;
     segments = await fetchSegments(vid, DEFAULT_CATEGORIES);
   }
 
   function onTimeUpdate() {
-    if (localStorage.getItem(KEY_ENABLED) === '0') return;
+    if (localStorage.getItem(KEY_ENABLED) !== '1') return;
     const c = core();
     const a = c && c.audio;
     if (!a || !segments.length) return;
