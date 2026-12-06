@@ -32,14 +32,13 @@ public class NativeAudioPlugin extends Plugin {
     }
 
     private void ensureEffects(int sessionId) {
-        if (sessionId == 0) return;
         if (equalizer == null) {
             try { equalizer = new Equalizer(0, sessionId); } catch (Exception ignored) {}
         }
         if (bassBoost == null) {
             try { bassBoost = new BassBoost(0, sessionId); } catch (Exception ignored) {}
         }
-        if (loudnessEnhancer == null) {
+        if (loudnessEnhancer == null && sessionId != 0) {
             try { loudnessEnhancer = new LoudnessEnhancer(sessionId); } catch (Exception ignored) {}
         }
     }
@@ -93,8 +92,8 @@ public class NativeAudioPlugin extends Plugin {
         int bass = call.getInt("bassStrength", 0);
         int gainMb = call.getInt("loudnessGainMb", 0);
         getActivity().runOnUiThread(() -> {
-            ExoPlayer p = ensurePlayer();
-            ensureEffects(p.getAudioSessionId());
+            int sessionId = (player != null) ? player.getAudioSessionId() : 0;
+            ensureEffects(sessionId);
             if (equalizer != null) {
                 try {
                     equalizer.setEnabled(enabled);
