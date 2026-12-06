@@ -241,6 +241,7 @@ require('./state-store')();
 require('./smart-playlist')();
 require('./ab-loop')();
 require('./repeat-n')();
+require('./listenbrainz')();
 require('./background-audio')();
 require('./audio-interruption')();
 document.documentElement.classList.add('is-mobile');
