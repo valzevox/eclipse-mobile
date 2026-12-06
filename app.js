@@ -21198,6 +21198,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function openDonateModal(isMilestone = false) {
+    return;
     const modal = document.getElementById('donate-modal');
     if (!modal) return;
     if (typeof openModal === 'function') {
