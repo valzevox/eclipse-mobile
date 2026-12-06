@@ -76,6 +76,8 @@ dependencies {
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     // media session + media-style notification for the "now playing" controls (MediaControlsPlugin)
     implementation "androidx.media:media:1.7.0"
+    implementation "androidx.media3:media3-exoplayer:1.5.1"
+    implementation "androidx.media3:media3-session:1.5.1"
     // the version Capacitor already ships; named here because MediaControlsPlugin uses its Live Update calls
     // (NotificationCompat.Builder#setRequestPromotedOngoing / setShortCriticalText, in 1.17)
     implementation "androidx.core:core:$androidxCoreVersion"
