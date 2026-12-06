@@ -382,6 +382,26 @@
         if (window.EclipseCore && typeof window.EclipseCore.toast === 'function') window.EclipseCore.toast('Copied exit report');
       });
       addPlaybackRow(erRow);
+      const hrOn = localStorage.getItem('eclipse_high_refresh') !== '0';
+      const hrRow = document.createElement('div');
+      hrRow.className = 'setting-item';
+      hrRow.dataset.setting = 'high-refresh';
+      hrRow.innerHTML = `
+        <div class="setting-item-top" style="align-items: center;">
+          <div style="display: flex; flex-direction: column; gap: 2px;">
+            <span class="setting-name" data-i18n>High refresh rate (90/120 Hz)</span>
+            <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n>Prefer the highest display refresh rate supported by your screen.</span>
+          </div>
+          <button class="effect-switch-btn${hrOn ? ' active' : ''}" type="button" aria-label="High refresh rate" data-i18n-attr="aria-label"><span class="thumb"></span></button>
+        </div>`;
+      const hrSw = hrRow.querySelector('button');
+      hrSw.addEventListener('click', () => {
+        const on = !hrSw.classList.contains('active');
+        hrSw.classList.toggle('active', on);
+        localStorage.setItem('eclipse_high_refresh', on ? '1' : '0');
+        window.Capacitor?.Plugins?.MurielMedia?.setHighRefreshRate?.({ enabled: on }).catch(() => {});
+      });
+      addPlaybackRow(hrRow);
     }
   }
   if (window.EclipseLiveActivity && trRow) {

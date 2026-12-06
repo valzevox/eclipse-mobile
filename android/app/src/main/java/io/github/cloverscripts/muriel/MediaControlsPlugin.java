@@ -1128,6 +1128,18 @@ public class MediaControlsPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void setHighRefreshRate(PluginCall call) {
+        boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", true));
+        Context ctx = getContext();
+        if (ctx != null) {
+            ctx.getSharedPreferences("eclipse_display", Context.MODE_PRIVATE)
+                    .edit().putBoolean("high_refresh", enabled).apply();
+        }
+        handler.post(() -> MainActivity.applyHighRefreshRate(getActivity()));
+        call.resolve();
+    }
+
+    @PluginMethod
     public void setOverlay(PluginCall call) {
         boolean show = Boolean.TRUE.equals(call.getBoolean("show", false));
         String t = call.getString("title", "");
