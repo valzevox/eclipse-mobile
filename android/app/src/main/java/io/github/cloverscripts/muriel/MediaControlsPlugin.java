@@ -846,6 +846,7 @@ public class MediaControlsPlugin extends Plugin {
             try { ctx.getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, notification); } catch (Exception ignored) {}
         }
         scheduleIsland();
+        requestTileUpdate(getContext());
     }
 
     // tapping a notification opens the app
@@ -1013,6 +1014,7 @@ public class MediaControlsPlugin extends Plugin {
         if (shown != null && System.currentTimeMillis() >= shown.expires - 10_000) {
             // ran out while the music plays on (a song longer than it said): a new one
             scheduleIsland();
+        requestTileUpdate(getContext());
             return;
         }
         // swiped away: Android asks apps not to post it again, so it stays away until the music stops
@@ -1096,6 +1098,15 @@ public class MediaControlsPlugin extends Plugin {
         handler.post(islandPost);
         try { ctx.getSystemService(NotificationManager.class).cancel(ISLAND_ID); } catch (Exception ignored) {}
         IslandOverlay.hide(ctx);
+    }
+
+    static void requestTileUpdate(Context ctx) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && ctx != null) {
+            try {
+                android.service.quicksettings.TileService.requestListeningState(
+                        ctx, new android.content.ComponentName(ctx, EclipseQuickTileService.class));
+            } catch (Exception ignored) {}
+        }
     }
 
     @PluginMethod
