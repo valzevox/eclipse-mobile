@@ -243,6 +243,7 @@ require('./ab-loop')();
 require('./repeat-n')();
 require('./listenbrainz')();
 require('./stats')();
+require('./replaygain')();
 require('./background-audio')();
 require('./audio-interruption')();
 document.documentElement.classList.add('is-mobile');
