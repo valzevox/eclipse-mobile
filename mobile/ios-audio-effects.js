@@ -1,6 +1,7 @@
 // 10-band EQ + Bass Boost for mobile (Android WebView & iOS WKWebView) via Web Audio API.
 module.exports = function mobileAudioEffects() {
   if (typeof window === 'undefined') return;
+  if (window.Capacitor?.getPlatform?.() === 'ios') return;
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return;
 
