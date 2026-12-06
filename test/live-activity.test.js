@@ -44,7 +44,7 @@ test('sends the song, its synced lines and playback to the plugin', () => {
   assert.strictEqual(lyrics[0], 'setLyrics');
   assert.strictEqual(lyrics[1].id, 'youtube:abc:Song');
   assert.deepStrictEqual(JSON.parse(lyrics[1].lines), [{ t: 1.5, x: 'one' }, { t: 6, x: 'two' }]);
-  assert.deepStrictEqual(playback, ['setPlayback', { id: 'youtube:abc:Song', playing: true, position: 12.5, rate: 1, duration: 0, shuffle: false }]);
+  assert.deepStrictEqual(playback, ['setPlayback', { id: 'youtube:abc:Song', playing: true, position: 12.5, rate: 1, duration: 0, shuffle: false, compactMode: 'wave' }]);
 });
 
 test('the song length and shuffle go along, for the progress bar and the shuffle button', () => {
@@ -53,7 +53,7 @@ test('the song length and shuffle go along, for the progress bar and the shuffle
   state.isShuffle = true;
   Object.assign(audio, { paused: false, currentTime: 3 });
   audio.dispatchEvent(new Event('playing'));
-  assert.deepStrictEqual(calls[0], ['setPlayback', { id: ':x:T', playing: true, position: 3, rate: 1, duration: 200, shuffle: true }]);
+  assert.deepStrictEqual(calls[0], ['setPlayback', { id: ':x:T', playing: true, position: 3, rate: 1, duration: 200, shuffle: true, compactMode: 'wave' }]);
   audio.duration = 201.4; // the real length, once the file is loaded
   audio.dispatchEvent(new Event('durationchange'));
   assert.strictEqual(calls[1][1].duration, 201.4);
