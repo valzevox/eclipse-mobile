@@ -89,6 +89,18 @@
                 android:resource="@xml/eclipse_widget_info" />
         </receiver>
 
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+
+        <service
+            android:name="io.github.cloverscripts.muriel.EclipseMediaLibraryService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaLibraryService" />
+            </intent-filter>
+        </service>
+
     </application>
 
     <!-- Permissions -->
