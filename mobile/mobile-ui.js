@@ -403,6 +403,26 @@
       });
       addPlaybackRow(hrRow);
     }
+    const isIos = window.Capacitor?.getPlatform?.() === 'ios';
+    const glOn = isIos ? localStorage.getItem('eclipse_gapless') === '1' : localStorage.getItem('eclipse_gapless') !== '0';
+    const glRow = document.createElement('div');
+    glRow.className = 'setting-item';
+    glRow.dataset.setting = 'gapless';
+    glRow.innerHTML = `
+      <div class="setting-item-top" style="align-items: center;">
+        <div style="display: flex; flex-direction: column; gap: 2px;">
+          <span class="setting-name" data-i18n>Gapless playback</span>
+          <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n>Preload the next track before the current one ends to minimize silence.</span>
+        </div>
+        <button class="effect-switch-btn${glOn ? ' active' : ''}" type="button" aria-label="Gapless playback" data-i18n-attr="aria-label"><span class="thumb"></span></button>
+      </div>`;
+    const glSw = glRow.querySelector('button');
+    glSw.addEventListener('click', () => {
+      const on = !glSw.classList.contains('active');
+      glSw.classList.toggle('active', on);
+      localStorage.setItem('eclipse_gapless', on ? '1' : '0');
+    });
+    addPlaybackRow(glRow);
   }
   if (window.EclipseLiveActivity && trRow) {
     const la = window.EclipseLiveActivity;
