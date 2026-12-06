@@ -1,34 +1,62 @@
-// Syncs UI 10-band EQ and Bass Boost sliders to native iOS (EclipseAudioEffects) and Android (NativeAudio).
-module.exports = function iosAudioEffects() {
+// 10-band EQ + Bass Boost for mobile (Android WebView & iOS WKWebView) via Web Audio API.
+module.exports = function mobileAudioEffects() {
   if (typeof window === 'undefined') return;
-  const cap = window.Capacitor;
-  const platform = cap && cap.getPlatform?.();
-  const iosPlugin = platform === 'ios' ? cap.Plugins?.EclipseAudioEffects : null;
-  const androidPlugin = platform === 'android' ? cap.Plugins?.NativeAudio : null;
-  if (!iosPlugin && !androidPlugin) return;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
 
-  function readBands() {
-    const inputs = document.querySelectorAll('#eq-bands .eq-band-range');
-    return Array.from(inputs).map((el) => parseFloat(el.value) || 0);
+  const FREQS = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+  let ctx = null;
+  let filters = [];
+  let bassFilter = null;
+  const wired = new WeakSet();
+
+  function ensureGraph(audioEl) {
+    if (!ctx) {
+      ctx = new AC();
+      filters = FREQS.map((f) => {
+        const b = ctx.createBiquadFilter();
+        b.type = 'peaking';
+        b.frequency.value = f;
+        b.Q.value = 1.4;
+        b.gain.value = 0;
+        return b;
+      });
+      bassFilter = ctx.createBiquadFilter();
+      bassFilter.type = 'lowshelf';
+      bassFilter.frequency.value = 80;
+      bassFilter.gain.value = 0;
+      for (let i = 0; i < filters.length - 1; i++) filters[i].connect(filters[i + 1]);
+      filters[filters.length - 1].connect(bassFilter);
+      bassFilter.connect(ctx.destination);
+    }
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    if (audioEl && !wired.has(audioEl)) {
+      wired.add(audioEl);
+      try {
+        const src = ctx.createMediaElementSource(audioEl);
+        src.connect(filters[0]);
+      } catch (_) {}
+    }
   }
 
   function syncAll() {
-    const gains = readBands();
+    if (!filters.length) return;
+    const inputs = document.querySelectorAll('#eq-bands .eq-band-range');
+    inputs.forEach((el, i) => {
+      if (filters[i]) filters[i].gain.value = Math.max(-12, Math.min(12, parseFloat(el.value) || 0));
+    });
     const bassEl = document.getElementById('slider-hq-bass');
-    const bassVal = bassEl ? (parseFloat(bassEl.value) || 0) : 0;
-    const anyEq = gains.some((g) => Math.abs(g) > 0.05);
-    const anyBass = bassVal > 0.05;
-
-    if (iosPlugin) {
-      if (gains.length) iosPlugin.setBands({ gains }).catch(() => {});
-      if (bassEl) iosPlugin.setBassBoost({ gainDb: bassVal }).catch(() => {});
-      if (anyEq || anyBass) iosPlugin.setEnabled({ enabled: true }).catch(() => {});
-    }
-    if (androidPlugin && typeof androidPlugin.setEq === 'function') {
-      const bassStrength = Math.round(Math.max(0, Math.min(12, bassVal)) / 12 * 1000);
-      androidPlugin.setEq({ enabled: anyEq || anyBass, bands: gains, bassStrength }).catch(() => {});
+    if (bassFilter && bassEl) {
+      bassFilter.gain.value = Math.max(-12, Math.min(12, parseFloat(bassEl.value) || 0));
     }
   }
+
+  document.addEventListener('play', (e) => {
+    const a = e.target;
+    if (!a || a.tagName !== 'AUDIO') return;
+    ensureGraph(a);
+    syncAll();
+  }, true);
 
   document.addEventListener('input', (e) => {
     const t = e.target;
@@ -38,31 +66,8 @@ module.exports = function iosAudioEffects() {
 
   document.addEventListener('click', (e) => {
     if (e.target?.closest?.('#btn-reset-eq-bands')) {
-      if (iosPlugin) iosPlugin.reset().catch(() => {});
-      if (androidPlugin && typeof androidPlugin.setEq === 'function') {
-        androidPlugin.setEq({ enabled: false, bands: [], bassStrength: 0 }).catch(() => {});
-      }
+      filters.forEach((f) => { f.gain.value = 0; });
+      if (bassFilter) bassFilter.gain.value = 0;
     }
   });
-
-  if (iosPlugin) {
-    let lastSrc = '';
-    document.addEventListener('play', (e) => {
-      const a = e.target;
-      if (!a || a.tagName !== 'AUDIO' || !a.src) return;
-      a.muted = true;
-      if (a.src !== lastSrc) {
-        lastSrc = a.src;
-        iosPlugin.playUrl({ url: a.src }).catch(() => { a.muted = false; });
-      } else {
-        iosPlugin.resume().catch(() => { a.muted = false; });
-      }
-      syncAll();
-    }, true);
-    document.addEventListener('pause', (e) => {
-      const a = e.target;
-      if (!a || a.tagName !== 'AUDIO') return;
-      iosPlugin.pause().catch(() => {});
-    }, true);
-  }
 };
