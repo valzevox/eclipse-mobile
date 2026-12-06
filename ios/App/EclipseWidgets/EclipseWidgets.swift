@@ -10,7 +10,9 @@ import WidgetKit
 struct EclipseWidgets: WidgetBundle {
     var body: some Widget {
         EclipseLyricsLiveActivity()
-        EclipseNowPlayingWidget()
+        if #available(iOS 17.0, *) {
+            EclipseNowPlayingWidget()
+        }
         if #available(iOS 18.0, *) {
             EclipsePlayPauseControl()
         }
@@ -131,6 +133,7 @@ struct NowPlayingProvider: TimelineProvider {
     }
 }
 
+@available(iOS 17.0, *)
 struct EclipseNowPlayingWidget: Widget {
     let kind = "EclipseNowPlayingWidget"
 
@@ -165,13 +168,13 @@ struct NowPlayingWidgetView: View {
                 }
                 if family == .systemMedium, #available(iOS 17.0, *) {
                     HStack(spacing: 14) {
-                        Button(intent: EclipsePlayerIntent(command: "prev")) {
+                        Button(intent: EclipsePlayerIntent(action: "prev")) {
                             Image(systemName: "backward.fill")
                         }
-                        Button(intent: EclipsePlayerIntent(command: "play")) {
+                        Button(intent: EclipsePlayerIntent(action: "play")) {
                             Image(systemName: entry.playing ? "pause.fill" : "play.fill")
                         }
-                        Button(intent: EclipsePlayerIntent(command: "next")) {
+                        Button(intent: EclipsePlayerIntent(action: "next")) {
                             Image(systemName: "forward.fill")
                         }
                     }
@@ -190,7 +193,7 @@ struct NowPlayingWidgetView: View {
 struct EclipsePlayPauseControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "EclipsePlayPauseControl") {
-            ControlWidgetButton(action: EclipsePlayerIntent(command: "play")) {
+            ControlWidgetButton(action: EclipsePlayerIntent(action: "play")) {
                 Label("Eclipse", systemImage: "playpause.fill")
             }
         }
