@@ -584,10 +584,8 @@ html.is-mobile .eclipse-toast .toast-text { white-space: normal; overflow-wrap: 
    Effects and EQ tabs had controls that did nothing; Tempo (speed/pitch) and Sleep still work */
 html.is-mobile .audio-tab[data-audio-tab="enhance"],
 html.is-mobile .audio-tab[data-audio-tab="effects"],
-html.is-mobile .audio-tab[data-audio-tab="eq"],
 html.is-mobile .audio-panel[data-audio-panel="enhance"],
-html.is-mobile .audio-panel[data-audio-panel="effects"],
-html.is-mobile .audio-panel[data-audio-panel="eq"] { display: none !important; }
+html.is-mobile .audio-panel[data-audio-panel="effects"] { display: none !important; }
 
 /* no color-mix() in old Android WebViews (see the end of styles.css) */
 @supports not (color: color-mix(in srgb, red 50%, transparent)) {
