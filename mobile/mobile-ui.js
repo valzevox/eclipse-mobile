@@ -365,6 +365,23 @@
         }
       });
       addPlaybackRow(ovRow);
+      const erRow = document.createElement('div');
+      erRow.className = 'setting-item';
+      erRow.dataset.setting = 'exit-report';
+      erRow.innerHTML = `
+        <div class="setting-item-top" style="align-items: center;">
+          <div style="display: flex; flex-direction: column; gap: 2px;">
+            <span class="setting-name" data-i18n>Crash &amp; exit report</span>
+            <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n>Copy recent abnormal app exit reasons (Android 11+).</span>
+          </div>
+          <button class="effect-switch-btn" type="button" aria-label="Copy crash report" data-i18n-attr="aria-label"><span class="thumb"></span></button>
+        </div>`;
+      erRow.querySelector('button').addEventListener('click', () => {
+        const text = (JSON.parse(localStorage.getItem('eclipse_exit_reports') || '[]')).join('\n') || 'No abnormal exits recorded.';
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(() => {});
+        if (window.EclipseCore && typeof window.EclipseCore.toast === 'function') window.EclipseCore.toast('Copied exit report');
+      });
+      addPlaybackRow(erRow);
     }
   }
   if (window.EclipseLiveActivity && trRow) {

@@ -229,6 +229,7 @@ window.electronAPI = electronAPI({ ready, port: PORT, fs, fileUrlFor });
 require('./live-activity')();
 require('./media-controls')();
 require('./sponsorblock')();
+require('./exit-report')();
 require('./background-audio')();
 require('./audio-interruption')();
 document.documentElement.classList.add('is-mobile');
