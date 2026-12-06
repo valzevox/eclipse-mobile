@@ -236,6 +236,7 @@ require('./sponsorblock')();
 require('./exit-report')();
 require('./ryd')();
 require('./gapless')();
+require('./crossfade')();
 require('./background-audio')();
 require('./audio-interruption')();
 document.documentElement.classList.add('is-mobile');

@@ -423,6 +423,27 @@
       localStorage.setItem('eclipse_gapless', on ? '1' : '0');
     });
     addPlaybackRow(glRow);
+    if (!isIos) {
+      const cfOn = Number(localStorage.getItem('eclipse_crossfade_sec') || 0) > 0;
+      const cfRow = document.createElement('div');
+      cfRow.className = 'setting-item';
+      cfRow.dataset.setting = 'crossfade-mobile';
+      cfRow.innerHTML = `
+        <div class="setting-item-top" style="align-items: center;">
+          <div style="display: flex; flex-direction: column; gap: 2px;">
+            <span class="setting-name" data-i18n>Crossfade (4s)</span>
+            <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n>Smoothly fade out the end of each track on Android.</span>
+          </div>
+          <button class="effect-switch-btn${cfOn ? ' active' : ''}" type="button" aria-label="Crossfade" data-i18n-attr="aria-label"><span class="thumb"></span></button>
+        </div>`;
+      const cfSw = cfRow.querySelector('button');
+      cfSw.addEventListener('click', () => {
+        const on = !cfSw.classList.contains('active');
+        cfSw.classList.toggle('active', on);
+        localStorage.setItem('eclipse_crossfade_sec', on ? '4' : '0');
+      });
+      addPlaybackRow(cfRow);
+    }
   }
   if (window.EclipseLiveActivity && trRow) {
     const la = window.EclipseLiveActivity;
