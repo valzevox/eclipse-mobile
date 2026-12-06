@@ -320,6 +320,26 @@
       localStorage.setItem('eclipse_sponsorblock', on ? '1' : '0');
     });
     addPlaybackRow(sbRow);
+
+    const rgOn = localStorage.getItem('eclipse_replaygain') === '1';
+    const rgRow = document.createElement('div');
+    rgRow.className = 'setting-item';
+    rgRow.dataset.setting = 'replaygain';
+    rgRow.innerHTML = `
+      <div class="setting-item-top" style="align-items: center;">
+        <div style="display: flex; flex-direction: column; gap: 2px;">
+          <span class="setting-name" data-i18n>Loudness normalization (ReplayGain)</span>
+          <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n>Balance volume levels across tracks automatically.</span>
+        </div>
+        <button class="effect-switch-btn${rgOn ? ' active' : ''}" type="button" aria-label="Loudness normalization" data-i18n-attr="aria-label"><span class="thumb"></span></button>
+      </div>`;
+    const rgSw = rgRow.querySelector('button');
+    rgSw.addEventListener('click', () => {
+      const on = !rgSw.classList.contains('active');
+      rgSw.classList.toggle('active', on);
+      localStorage.setItem('eclipse_replaygain', on ? '1' : '0');
+    });
+    addPlaybackRow(rgRow);
     if (!window.Capacitor || window.Capacitor.getPlatform?.() !== 'ios') {
       const slOn = localStorage.getItem('eclipse_status_lyrics') === '1';
       const slRow = document.createElement('div');

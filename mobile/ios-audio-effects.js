@@ -8,6 +8,8 @@ module.exports = function mobileAudioEffects() {
   let ctx = null;
   let filters = [];
   let bassFilter = null;
+  let compressor = null;
+  let gainNode = null;
   const wired = new WeakSet();
 
   function ensureGraph(audioEl) {
@@ -25,9 +27,19 @@ module.exports = function mobileAudioEffects() {
       bassFilter.type = 'lowshelf';
       bassFilter.frequency.value = 80;
       bassFilter.gain.value = 0;
+      compressor = ctx.createDynamicsCompressor();
+      compressor.threshold.value = -14;
+      compressor.knee.value = 12;
+      compressor.ratio.value = 4;
+      compressor.attack.value = 0.005;
+      compressor.release.value = 0.15;
+      gainNode = ctx.createGain();
+      gainNode.gain.value = 1;
       for (let i = 0; i < filters.length - 1; i++) filters[i].connect(filters[i + 1]);
       filters[filters.length - 1].connect(bassFilter);
-      bassFilter.connect(ctx.destination);
+      bassFilter.connect(compressor);
+      compressor.connect(gainNode);
+      gainNode.connect(ctx.destination);
     }
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
     if (audioEl && !wired.has(audioEl)) {
@@ -48,6 +60,13 @@ module.exports = function mobileAudioEffects() {
     const bassEl = document.getElementById('slider-hq-bass');
     if (bassFilter && bassEl) {
       bassFilter.gain.value = Math.max(-12, Math.min(12, parseFloat(bassEl.value) || 0));
+    }
+    if (gainNode && compressor) {
+      const rgOn = localStorage.getItem('eclipse_replaygain') === '1';
+      compressor.ratio.value = rgOn ? 4 : 1;
+      const t = window.EclipseCore && window.EclipseCore.state && window.EclipseCore.state.currentTrack;
+      const db = rgOn && t && typeof t.loudnessDb === 'number' ? Math.max(-12, Math.min(6, -14 - t.loudnessDb)) : 0;
+      gainNode.gain.value = rgOn ? Math.pow(10, db / 20) : 1;
     }
   }
 
