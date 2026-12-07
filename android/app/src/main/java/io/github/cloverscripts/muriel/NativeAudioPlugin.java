@@ -171,39 +171,6 @@ public class NativeAudioPlugin extends Plugin {
         });
     }
 
-    @PluginMethod
-    public void setVirtualizer(PluginCall call) {
-        boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", false));
-        int strength = Math.max(0, Math.min(1000, call.getInt("strength", 0)));
-        getActivity().runOnUiThread(() -> {
-            int sessionId = (player != null) ? player.getAudioSessionId() : 0;
-            ensureEffects(sessionId);
-            if (virtualizer != null) {
-                try {
-                    virtualizer.setEnabled(enabled && strength > 0);
-                    if (enabled && strength > 0) virtualizer.setStrength((short) strength);
-                } catch (Exception ignored) {}
-            }
-            call.resolve();
-        });
-    }
-
-    @PluginMethod
-    public void setReverbPreset(PluginCall call) {
-        int preset = Math.max(0, Math.min(6, call.getInt("preset", 0)));
-        getActivity().runOnUiThread(() -> {
-            int sessionId = (player != null) ? player.getAudioSessionId() : 0;
-            ensureEffects(sessionId);
-            if (presetReverb != null) {
-                try {
-                    presetReverb.setEnabled(preset > 0);
-                    if (preset > 0) presetReverb.setPreset((short) preset);
-                } catch (Exception ignored) {}
-            }
-            call.resolve();
-        });
-    }
-
     @Override
     protected void handleOnDestroy() {
         releaseEffects();
