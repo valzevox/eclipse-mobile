@@ -50,6 +50,9 @@ module.exports = function mobileAudioEffects() {
       if (androidPlugin && typeof androidPlugin.setReverbPreset === 'function') {
         androidPlugin.setReverbPreset({ preset }).catch(() => {});
       }
+      if (iosPlugin && typeof iosPlugin.setReverbPreset === 'function') {
+        iosPlugin.setReverbPreset({ preset }).catch(() => {});
+      }
     }
   });
 

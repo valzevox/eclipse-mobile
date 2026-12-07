@@ -134,6 +134,7 @@ public class EclipseAudioEffectsPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "setBandGain", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setBands", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setBassBoost", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setReverbPreset", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "reset", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "playUrl", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pause", returnType: CAPPluginReturnPromise),
@@ -146,6 +147,7 @@ public class EclipseAudioEffectsPlugin: CAPPlugin, CAPBridgedPlugin {
     private let engine = AVAudioEngine()
     private let playerNode = AVAudioPlayerNode()
     private let eq = AVAudioUnitEQ(numberOfBands: 11)
+    private let reverb = AVAudioUnitReverb()
     private var currentFile: AVAudioFile?
     private let frequencies: [Float] = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
 
@@ -164,10 +166,13 @@ public class EclipseAudioEffectsPlugin: CAPPlugin, CAPBridgedPlugin {
         bass.gain = 0
         bass.bypass = true
         eq.bypass = true
+        reverb.wetDryMix = 0
         engine.attach(playerNode)
         engine.attach(eq)
+        engine.attach(reverb)
         engine.connect(playerNode, to: eq, format: nil)
-        engine.connect(eq, to: engine.mainMixerNode, format: nil)
+        engine.connect(eq, to: reverb, format: nil)
+        engine.connect(reverb, to: engine.mainMixerNode, format: nil)
     }
 
     @objc func setEnabled(_ call: CAPPluginCall) {
@@ -208,6 +213,21 @@ public class EclipseAudioEffectsPlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve(["gainDb": gainDb])
     }
 
+    @objc func setReverbPreset(_ call: CAPPluginCall) {
+        let preset = max(0, min(6, call.getInt("preset", 0)))
+        let map: [Int: AVAudioUnitReverbPreset] = [
+            1: .smallRoom, 2: .mediumRoom, 3: .largeRoom,
+            4: .mediumHall, 5: .largeHall, 6: .plate
+        ]
+        if let p = map[preset] {
+            reverb.loadFactoryPreset(p)
+            reverb.wetDryMix = 35
+        } else {
+            reverb.wetDryMix = 0
+        }
+        call.resolve(["preset": preset])
+    }
+
     @objc func reset(_ call: CAPPluginCall) {
         for i in 0..<frequencies.count {
             eq.bands[i].gain = 0
@@ -215,6 +235,7 @@ public class EclipseAudioEffectsPlugin: CAPPlugin, CAPBridgedPlugin {
         eq.bands[10].gain = 0
         eq.bands[10].bypass = true
         eq.bypass = true
+        reverb.wetDryMix = 0
         call.resolve()
     }
 
