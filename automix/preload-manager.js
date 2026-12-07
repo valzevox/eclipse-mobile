@@ -94,6 +94,7 @@ class PreloadManager {
         track._preloadedStreamPlatform = platform;
         track._preloadedStreamUrlExpires = expires;
         if (cacheKey) {
+          if (this.preloadedStreams.size >= 20) this.preloadedStreams.delete(this.preloadedStreams.keys().next().value);
           this.preloadedStreams.set(cacheKey, {
             url: streamUrl,
             quality: reqQuality,
