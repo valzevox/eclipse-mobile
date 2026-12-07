@@ -1365,10 +1365,6 @@ html.is-mobile .emi-style-opt.active {
   color: var(--md-sys-color-on-primary, #21005D);
   border-color: var(--md-sys-color-primary, #B69DF8);
 }
-html.is-mobile #btn-mv-toggle,
-html.is-mobile #mv-stage {
-  display: none !important;
-}
 
 .lyrics-offset-group { display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; flex-shrink: 0; }
 .lyrics-offset-btn, .lyrics-offset-val { font-size: 12px; min-height: 36px; min-width: 40px; padding: 4px 8px; }
