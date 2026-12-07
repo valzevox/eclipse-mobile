@@ -3,6 +3,7 @@ package io.github.cloverscripts.muriel;
 import android.media.audiofx.BassBoost;
 import android.media.audiofx.Equalizer;
 import android.media.audiofx.LoudnessEnhancer;
+import android.media.audiofx.PresetReverb;
 import android.media.audiofx.Virtualizer;
 
 import androidx.media3.common.MediaItem;
@@ -23,16 +24,19 @@ public class NativeAudioPlugin extends Plugin {
     private BassBoost bassBoost;
     private LoudnessEnhancer loudnessEnhancer;
     private Virtualizer virtualizer;
+    private PresetReverb presetReverb;
 
     private void releaseEffects() {
         try { if (equalizer != null) equalizer.release(); } catch (Exception ignored) {}
         try { if (bassBoost != null) bassBoost.release(); } catch (Exception ignored) {}
         try { if (loudnessEnhancer != null) loudnessEnhancer.release(); } catch (Exception ignored) {}
         try { if (virtualizer != null) virtualizer.release(); } catch (Exception ignored) {}
+        try { if (presetReverb != null) presetReverb.release(); } catch (Exception ignored) {}
         equalizer = null;
         bassBoost = null;
         loudnessEnhancer = null;
         virtualizer = null;
+        presetReverb = null;
     }
 
     private void ensureEffects(int sessionId) {
@@ -47,6 +51,9 @@ public class NativeAudioPlugin extends Plugin {
         }
         if (virtualizer == null) {
             try { virtualizer = new Virtualizer(0, sessionId); } catch (Exception ignored) {}
+        }
+        if (presetReverb == null) {
+            try { presetReverb = new PresetReverb(0, sessionId); } catch (Exception ignored) {}
         }
     }
 
@@ -94,6 +101,22 @@ public class NativeAudioPlugin extends Plugin {
                 try {
                     virtualizer.setEnabled(enabled && strength > 0);
                     if (enabled && strength > 0) virtualizer.setStrength((short) strength);
+                } catch (Exception ignored) {}
+            }
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
+    public void setReverbPreset(PluginCall call) {
+        int preset = Math.max(0, Math.min(6, call.getInt("preset", 0)));
+        getActivity().runOnUiThread(() -> {
+            int sessionId = (player != null) ? player.getAudioSessionId() : 0;
+            ensureEffects(sessionId);
+            if (presetReverb != null) {
+                try {
+                    presetReverb.setEnabled(preset > 0);
+                    if (preset > 0) presetReverb.setPreset((short) preset);
                 } catch (Exception ignored) {}
             }
             call.resolve();
@@ -159,6 +182,22 @@ public class NativeAudioPlugin extends Plugin {
                 try {
                     virtualizer.setEnabled(enabled && strength > 0);
                     if (enabled && strength > 0) virtualizer.setStrength((short) strength);
+                } catch (Exception ignored) {}
+            }
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
+    public void setReverbPreset(PluginCall call) {
+        int preset = Math.max(0, Math.min(6, call.getInt("preset", 0)));
+        getActivity().runOnUiThread(() -> {
+            int sessionId = (player != null) ? player.getAudioSessionId() : 0;
+            ensureEffects(sessionId);
+            if (presetReverb != null) {
+                try {
+                    presetReverb.setEnabled(preset > 0);
+                    if (preset > 0) presetReverb.setPreset((short) preset);
                 } catch (Exception ignored) {}
             }
             call.resolve();

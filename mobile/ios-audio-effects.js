@@ -94,6 +94,18 @@ module.exports = function mobileAudioEffects() {
     }
   });
 
+  document.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t && t.id === 'select-eq-reverb') {
+      const preset = Math.max(0, Math.min(6, parseInt(t.value, 10) || 0));
+      localStorage.setItem('eclipse_reverb', String(preset));
+      const na = window.Capacitor?.Plugins?.NativeAudio;
+      if (na && typeof na.setReverbPreset === 'function') {
+        na.setReverbPreset({ preset }).catch(() => {});
+      }
+    }
+  });
+
   document.addEventListener('click', (e) => {
     if (e.target?.closest?.('#btn-reset-eq-bands, #btn-reset-audio')) {
       filters.forEach((f) => { f.gain.value = 0; });
@@ -106,6 +118,12 @@ module.exports = function mobileAudioEffects() {
       const na = window.Capacitor?.Plugins?.NativeAudio;
       if (na && typeof na.setVirtualizer === 'function') {
         na.setVirtualizer({ enabled: false, strength: 0 }).catch(() => {});
+      }
+      const rEl = document.getElementById('select-eq-reverb');
+      if (rEl) rEl.value = '0';
+      localStorage.setItem('eclipse_reverb', '0');
+      if (na && typeof na.setReverbPreset === 'function') {
+        na.setReverbPreset({ preset: 0 }).catch(() => {});
       }
     }
   });
