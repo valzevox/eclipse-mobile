@@ -27,15 +27,16 @@ function renderBadge(votes) {
     return;
   }
   if (!el) {
-    const host = document.getElementById('np-like')?.parentElement || document.querySelector('#now-playing-view .np-meta, .np-meta, #now-playing-view');
+    const meta = document.getElementById('np-like')?.closest('.np-meta') || document.querySelector('#now-playing-view .np-meta, .np-meta');
+    const host = meta || document.getElementById('np-like')?.parentElement?.parentElement || document.querySelector('#now-playing-view');
     if (!host) return;
     el = document.createElement('div');
     el.dataset.rydBadge = '1';
-    el.style.cssText = 'font-size:11px;opacity:0.72;margin-top:4px;letter-spacing:0.2px;';
+    el.style.cssText = 'display:block;width:100%;font-size:11px;opacity:0.72;margin-top:4px;letter-spacing:0.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
     host.appendChild(el);
   }
   el.style.display = '';
-  el.textContent = `\uD83D\uDC4D ${formatCount(votes.likes)} \u00B7 \uD83D\uDC4E ${formatCount(votes.dislikes)} \u00B7 Return YouTube Dislike`;
+  el.textContent = `\uD83D\uDC4D ${formatCount(votes.likes)} \u00B7 \uD83D\uDC4E ${formatCount(votes.dislikes)}`;
 }
 
 module.exports = function ryd() {
