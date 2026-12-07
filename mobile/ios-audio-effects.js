@@ -12,12 +12,17 @@ module.exports = function mobileAudioEffects() {
   }
 
   function syncAll() {
-    if (!androidPlugin || typeof androidPlugin.setEq !== 'function') return;
     const gains = readBands();
     const bassEl = document.getElementById('slider-hq-bass');
     const bassVal = bassEl ? (parseFloat(bassEl.value) || 0) : 0;
     const anyEq = gains.some((g) => Math.abs(g) > 0.05);
     const anyBass = bassVal > 0.05;
+    if (iosPlugin) {
+      if (gains.length && typeof iosPlugin.setBands === 'function') iosPlugin.setBands({ gains }).catch(() => {});
+      if (bassEl && typeof iosPlugin.setBassBoost === 'function') iosPlugin.setBassBoost({ gainDb: bassVal }).catch(() => {});
+      if (typeof iosPlugin.setEnabled === 'function') iosPlugin.setEnabled({ enabled: anyEq || anyBass }).catch(() => {});
+    }
+    if (!androidPlugin || typeof androidPlugin.setEq !== 'function') return;
     const bassStrength = Math.round(Math.max(0, Math.min(12, bassVal)) / 12 * 1000);
     androidPlugin.setEq({ enabled: anyEq || anyBass, bands: gains, bassStrength }).catch(() => {});
   }
@@ -85,6 +90,7 @@ module.exports = function mobileAudioEffects() {
       } else {
         iosPlugin.resume().catch(() => { a.muted = false; });
       }
+      syncAll();
     }, true);
     document.addEventListener('pause', (e) => {
       const a = e.target;
