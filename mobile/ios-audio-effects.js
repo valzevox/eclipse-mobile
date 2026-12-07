@@ -3,8 +3,12 @@ module.exports = function mobileAudioEffects() {
   if (typeof window === 'undefined') return;
   const cap = window.Capacitor;
   const platform = cap && cap.getPlatform?.();
+  if (platform === 'ios') {
+    document.documentElement.classList.add('is-ios');
+    return;
+  }
   const androidPlugin = platform === 'android' ? cap.Plugins?.NativeAudio : null;
-  const iosPlugin = platform === 'ios' ? cap.Plugins?.EclipseAudioEffects : null;
+  const iosPlugin = null;
 
   function readBands() {
     const inputs = document.querySelectorAll('#eq-bands .eq-band-range');
