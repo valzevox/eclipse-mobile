@@ -9406,8 +9406,23 @@ async function fetchAndApplyTranslation() {
         <span class="playlist-item-count" data-i18n>${trackCount} track${trackCount === 1 ? '' : 's'}</span>
       `;
 
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'btn-icon-pill playlist-item-del';
+      delBtn.setAttribute('aria-label', 'Delete playlist');
+      delBtn.setAttribute('data-i18n-attr', 'aria-label');
+      delBtn.style.cssText = 'margin-left:auto;flex-shrink:0;opacity:0.75;';
+      delBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path></svg>';
+      delBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        state.playlists = state.playlists.filter((p) => p.id !== pl.id);
+        savePlaylists();
+        renderPlaylistsList();
+      });
+
       item.appendChild(thumbEl);
       item.appendChild(infoEl);
+      item.appendChild(delBtn);
 
       item.addEventListener('click', () => {
         openPlaylistDetail(pl.id);
