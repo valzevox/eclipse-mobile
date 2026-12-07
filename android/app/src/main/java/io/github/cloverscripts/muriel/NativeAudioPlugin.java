@@ -3,6 +3,7 @@ package io.github.cloverscripts.muriel;
 import android.media.audiofx.BassBoost;
 import android.media.audiofx.Equalizer;
 import android.media.audiofx.LoudnessEnhancer;
+import android.media.audiofx.Virtualizer;
 
 import androidx.media3.common.MediaItem;
 import androidx.media3.exoplayer.ExoPlayer;
@@ -21,14 +22,17 @@ public class NativeAudioPlugin extends Plugin {
     private Equalizer equalizer;
     private BassBoost bassBoost;
     private LoudnessEnhancer loudnessEnhancer;
+    private Virtualizer virtualizer;
 
     private void releaseEffects() {
         try { if (equalizer != null) equalizer.release(); } catch (Exception ignored) {}
         try { if (bassBoost != null) bassBoost.release(); } catch (Exception ignored) {}
         try { if (loudnessEnhancer != null) loudnessEnhancer.release(); } catch (Exception ignored) {}
+        try { if (virtualizer != null) virtualizer.release(); } catch (Exception ignored) {}
         equalizer = null;
         bassBoost = null;
         loudnessEnhancer = null;
+        virtualizer = null;
     }
 
     private void ensureEffects(int sessionId) {
@@ -40,6 +44,9 @@ public class NativeAudioPlugin extends Plugin {
         }
         if (loudnessEnhancer == null && sessionId != 0) {
             try { loudnessEnhancer = new LoudnessEnhancer(sessionId); } catch (Exception ignored) {}
+        }
+        if (virtualizer == null) {
+            try { virtualizer = new Virtualizer(0, sessionId); } catch (Exception ignored) {}
         }
     }
 
@@ -72,6 +79,23 @@ public class NativeAudioPlugin extends Plugin {
     public void pause(PluginCall call) {
         getActivity().runOnUiThread(() -> {
             if (player != null) player.pause();
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
+    public void setVirtualizer(PluginCall call) {
+        boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", false));
+        int strength = Math.max(0, Math.min(1000, call.getInt("strength", 0)));
+        getActivity().runOnUiThread(() -> {
+            int sessionId = (player != null) ? player.getAudioSessionId() : 0;
+            ensureEffects(sessionId);
+            if (virtualizer != null) {
+                try {
+                    virtualizer.setEnabled(enabled && strength > 0);
+                    if (enabled && strength > 0) virtualizer.setStrength((short) strength);
+                } catch (Exception ignored) {}
+            }
             call.resolve();
         });
     }
@@ -118,6 +142,23 @@ public class NativeAudioPlugin extends Plugin {
                 try {
                     loudnessEnhancer.setEnabled(enabled && gainMb != 0);
                     if (enabled && gainMb != 0) loudnessEnhancer.setTargetGain(gainMb);
+                } catch (Exception ignored) {}
+            }
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
+    public void setVirtualizer(PluginCall call) {
+        boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", false));
+        int strength = Math.max(0, Math.min(1000, call.getInt("strength", 0)));
+        getActivity().runOnUiThread(() -> {
+            int sessionId = (player != null) ? player.getAudioSessionId() : 0;
+            ensureEffects(sessionId);
+            if (virtualizer != null) {
+                try {
+                    virtualizer.setEnabled(enabled && strength > 0);
+                    if (enabled && strength > 0) virtualizer.setStrength((short) strength);
                 } catch (Exception ignored) {}
             }
             call.resolve();

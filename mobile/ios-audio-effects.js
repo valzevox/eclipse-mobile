@@ -82,12 +82,31 @@ module.exports = function mobileAudioEffects() {
     const t = e.target;
     if (!t) return;
     if (t.classList?.contains('eq-band-range') || t.id === 'slider-hq-bass') syncAll();
+    else if (t.id === 'slider-eq-virtualizer') {
+      const val = Math.max(0, Math.min(100, parseInt(t.value, 10) || 0));
+      const lbl = document.getElementById('val-eq-virtualizer');
+      if (lbl) lbl.textContent = val + '%';
+      localStorage.setItem('eclipse_virtualizer', String(val));
+      const na = window.Capacitor?.Plugins?.NativeAudio;
+      if (na && typeof na.setVirtualizer === 'function') {
+        na.setVirtualizer({ enabled: val > 0, strength: val * 10 }).catch(() => {});
+      }
+    }
   });
 
   document.addEventListener('click', (e) => {
     if (e.target?.closest?.('#btn-reset-eq-bands, #btn-reset-audio')) {
       filters.forEach((f) => { f.gain.value = 0; });
       if (bassFilter) bassFilter.gain.value = 0;
+      const vEl = document.getElementById('slider-eq-virtualizer');
+      const vLbl = document.getElementById('val-eq-virtualizer');
+      if (vEl) vEl.value = '0';
+      if (vLbl) vLbl.textContent = '0%';
+      localStorage.setItem('eclipse_virtualizer', '0');
+      const na = window.Capacitor?.Plugins?.NativeAudio;
+      if (na && typeof na.setVirtualizer === 'function') {
+        na.setVirtualizer({ enabled: false, strength: 0 }).catch(() => {});
+      }
     }
   });
 };
