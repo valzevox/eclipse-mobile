@@ -21,7 +21,11 @@ async function fetchSegments(videoId, categories) {
       ? `https://sponsor.ajay.app/api/skipSegments/${prefix}?categories=${cats}`
       : `https://sponsor.ajay.app/api/skipSegments?videoID=${encodeURIComponent(videoId)}&categories=${cats}`;
     const res = await fetch(url);
-    if (!res.ok) { CACHE.set(videoId, []); return []; }
+    if (!res.ok) {
+      if (CACHE.size >= 100) CACHE.delete(CACHE.keys().next().value);
+      CACHE.set(videoId, []);
+      return [];
+    }
     const data = await res.json();
     let raw = [];
     if (prefix && Array.isArray(data)) {
@@ -31,6 +35,7 @@ async function fetchSegments(videoId, categories) {
       raw = data;
     }
     const parsed = parseSegments(raw, categories);
+    if (CACHE.size >= 100) CACHE.delete(CACHE.keys().next().value);
     CACHE.set(videoId, parsed);
     return parsed;
   } catch {

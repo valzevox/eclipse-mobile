@@ -112,6 +112,7 @@ const fileUrls = new Map();
 async function fileUrlFor(vpath) {
   if (!fileUrls.has(vpath)) {
     await fs._flush(); // a just-written file must reach disk before the WebView reads it
+    if (fileUrls.size >= 200) fileUrls.delete(fileUrls.keys().next().value);
     fileUrls.set(vpath, store.fileUrl(vpath, mimeOf(vpath)));
   }
   return fileUrls.get(vpath);

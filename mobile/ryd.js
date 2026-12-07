@@ -10,7 +10,10 @@ async function fetchVotes(videoId) {
     const res = await fetch(`https://returnyoutubedislikeapi.com/votes?videoId=${encodeURIComponent(videoId)}`);
     if (!res.ok) return null;
     const parsed = parseVotes(await res.json());
-    if (parsed) CACHE.set(videoId, parsed);
+    if (parsed) {
+      if (CACHE.size >= 100) CACHE.delete(CACHE.keys().next().value);
+      CACHE.set(videoId, parsed);
+    }
     return parsed;
   } catch {
     return null;
