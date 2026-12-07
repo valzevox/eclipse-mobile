@@ -4,6 +4,7 @@ module.exports = function mobileAudioEffects() {
   const cap = window.Capacitor;
   const platform = cap && cap.getPlatform?.();
   const androidPlugin = platform === 'android' ? cap.Plugins?.NativeAudio : null;
+  const iosPlugin = platform === 'ios' ? cap.Plugins?.EclipseAudioEffects : null;
 
   function readBands() {
     const inputs = document.querySelectorAll('#eq-bands .eq-band-range');
@@ -66,6 +67,34 @@ module.exports = function mobileAudioEffects() {
       if (androidPlugin && typeof androidPlugin.setReverbPreset === 'function') {
         androidPlugin.setReverbPreset({ preset: 0 }).catch(() => {});
       }
+      if (iosPlugin && typeof iosPlugin.reset === 'function') {
+        iosPlugin.reset().catch(() => {});
+      }
     }
   });
+
+  if (iosPlugin) {
+    let lastSrc = '';
+    document.addEventListener('play', (e) => {
+      const a = e.target;
+      if (!a || a.tagName !== 'AUDIO' || !a.src) return;
+      a.muted = true;
+      if (a.src !== lastSrc) {
+        lastSrc = a.src;
+        iosPlugin.playUrl({ url: a.src }).catch(() => { a.muted = false; });
+      } else {
+        iosPlugin.resume().catch(() => { a.muted = false; });
+      }
+    }, true);
+    document.addEventListener('pause', (e) => {
+      const a = e.target;
+      if (!a || a.tagName !== 'AUDIO') return;
+      iosPlugin.pause().catch(() => {});
+    }, true);
+    document.addEventListener('seeked', (e) => {
+      const a = e.target;
+      if (!a || a.tagName !== 'AUDIO') return;
+      iosPlugin.seek({ time: a.currentTime || 0 }).catch(() => {});
+    }, true);
+  }
 };

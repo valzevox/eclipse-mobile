@@ -1,5 +1,6 @@
 import UIKit
 import AVFoundation
+import MediaPlayer
 import WebKit
 import Capacitor
 
@@ -137,6 +138,8 @@ public class EclipseAudioEffectsPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "playUrl", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pause", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "resume", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "seek", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "getPosition", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise)
     ]
 
@@ -269,9 +272,43 @@ public class EclipseAudioEffectsPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func resume(_ call: CAPPluginCall) {
+        try? AVAudioSession.sharedInstance().setActive(true)
         if !engine.isRunning { try? engine.start() }
         playerNode.play()
         call.resolve()
+    }
+
+    @objc func seek(_ call: CAPPluginCall) {
+        let time = max(0, call.getDouble("time") ?? 0)
+        guard let file = currentFile else { call.resolve(); return }
+        let sr = file.processingFormat.sampleRate
+        let startFrame = AVAudioFramePosition(time * sr)
+        let totalFrames = file.length
+        guard startFrame < totalFrames else { call.resolve(); return }
+        let remaining = AVAudioFrameCount(totalFrames - startFrame)
+        let wasPlaying = playerNode.isPlaying
+        playerNode.stop()
+        playerNode.scheduleSegment(file, startingFrame: startFrame, frameCount: remaining, at: nil) { [weak self] in
+            DispatchQueue.main.async { self?.notifyListeners("ended", data: [:]) }
+        }
+        if wasPlaying {
+            if !engine.isRunning { try? engine.start() }
+            playerNode.play()
+        }
+        call.resolve(["time": time])
+    }
+
+    @objc func getPosition(_ call: CAPPluginCall) {
+        guard let file = currentFile,
+              let nodeTime = playerNode.lastRenderTime,
+              let playerTime = playerNode.playerTime(forNodeTime: nodeTime) else {
+            call.resolve(["currentTime": 0, "duration": 0])
+            return
+        }
+        let sr = file.processingFormat.sampleRate
+        let cur = Double(playerTime.sampleTime) / sr
+        let dur = Double(file.length) / sr
+        call.resolve(["currentTime": max(0, cur), "duration": max(0, dur)])
     }
 
     @objc func stop(_ call: CAPPluginCall) {
