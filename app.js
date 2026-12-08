@@ -4183,6 +4183,10 @@ function crossfadeOnTrackChange() {
   }
 
   async function loadSyncedLyrics(title, artist, token, options) {
+    if (state.currentTrack && state.currentTrack.platform === 'tiktok') {
+      if (el.lyricsContainer) el.lyricsContainer.innerHTML = '';
+      return;
+    }
     if (el.lyricsContainer) {
       el.lyricsContainer.scrollTop = 0;
       el.lyricsContainer.style.transition = 'opacity 200ms cubic-bezier(0.2, 0, 0, 1)';
