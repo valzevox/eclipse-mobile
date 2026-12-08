@@ -3947,10 +3947,10 @@ function crossfadeOnTrackChange() {
   // another song was started meanwhile; throws when there is nothing to play.
   async function attachStream(track, resolvedUrl, resolvedId, currentToken, signal, fresh) {
     if (track && track.platform === 'tiktok' && track.streamUrl) {
-      if (typeof audioEngine !== 'undefined' && audioEngine && typeof audioEngine.setSrc === 'function') {
-        audioEngine.setSrc(track.streamUrl);
-      } else if (el && el.audio) {
-        el.audio.src = track.streamUrl;
+      const a = (typeof audioEngine !== 'undefined' && audioEngine && audioEngine.audio) || (el && el.audio) || document.querySelector('audio');
+      if (a) {
+        a.src = track.streamUrl;
+        a.play().catch(() => {});
       }
       return { ok: true, direct: true };
     }
