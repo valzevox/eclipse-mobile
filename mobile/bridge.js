@@ -234,7 +234,6 @@ window.electronAPI = electronAPI({ ready, port: PORT, fs, fileUrlFor });
 require('./live-activity')();
 require('./media-controls')();
 require('./sponsorblock')();
-require('./ios-audio-effects')();
 require('./exit-report')();
 require('./ryd')();
 require('./gapless')();
