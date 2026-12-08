@@ -16093,7 +16093,7 @@ async function fetchAndApplyTranslation() {
     btn.addEventListener('click', () => {
       // the round buttons in "Create playlist" open the importer in its place
       if (el.createPlaylistModal && el.createPlaylistModal.contains(btn)) closeModal(el.createPlaylistModal);
-      if (btn.dataset.platform && btn.dataset.platform !== 'yandex') setPlatform(btn.dataset.platform, false);
+      if (btn.dataset.platform && btn.dataset.platform !== 'yandex' && btn.dataset.platform !== 'tiktok') setPlatform(btn.dataset.platform, false);
       openLinkImportModal(btn.dataset.platform || '');
     });
   });
