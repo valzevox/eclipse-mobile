@@ -3946,6 +3946,14 @@ function crossfadeOnTrackChange() {
 
   // another song was started meanwhile; throws when there is nothing to play.
   async function attachStream(track, resolvedUrl, resolvedId, currentToken, signal, fresh) {
+    if (track && track.platform === 'tiktok' && track.streamUrl) {
+      if (typeof audioEngine !== 'undefined' && audioEngine && typeof audioEngine.setSrc === 'function') {
+        audioEngine.setSrc(track.streamUrl);
+      } else if (el && el.audio) {
+        el.audio.src = track.streamUrl;
+      }
+      return { ok: true, direct: true };
+    }
     const am = await resolveAudioMatch(track, signal);
     const useUrl = am ? am.url : resolvedUrl;
     const useId = am ? am.id : resolvedId;
@@ -16057,6 +16065,38 @@ async function fetchAndApplyTranslation() {
     try {
       if (/^https?:\/\/(?:[\w-]+\.)*music\.yandex\./i.test(url) || (currentLinkImportPlatform === 'yandex' && /yandex\./i.test(url))) {
         await handleYandexLinkImport(url);
+        return;
+      }
+      if (/tiktok\.com/i.test(url) || currentLinkImportPlatform === 'tiktok') {
+        const ttRes = await fetch(`https://www.tikwm.com/api/?url=${encodeURIComponent(url)}`);
+        const ttJson = await ttRes.json().catch(() => ({}));
+        const d = ttJson && ttJson.data;
+        const audioUrl = d && (d.music || (d.music_info && d.music_info.play));
+        if (!d || !audioUrl) {
+          showImportError(linkImportError, classifyImportError('link', 404, 'unsupported link'));
+          setLinkImportBusy(false);
+          return;
+        }
+        const ttTrack = {
+          id: 'tt_' + (d.id || Date.now()),
+          title: d.title || 'TikTok Audio',
+          artist: (d.author && d.author.nickname) || 'TikTok',
+          duration: Number(d.duration) || 0,
+          platform: 'tiktok',
+          streamUrl: audioUrl
+        };
+        const target = document.getElementById('link-import-target');
+        const targetId = target ? target.value : 'new';
+        let pl = targetId !== 'new' ? state.playlists.find((p) => p.id === targetId) : null;
+        if (!pl) {
+          pl = { id: 'pl_' + Date.now(), name: (d.title || 'TikTok').slice(0, 32), tracks: [] };
+          state.playlists.unshift(pl);
+        }
+        pl.tracks.push(ttTrack);
+        savePlaylists();
+        if (typeof renderPlaylistsList === 'function') renderPlaylistsList();
+        closeLinkImportModal();
+        if (typeof playTrack === 'function') playTrack(ttTrack, pl.tracks);
         return;
       }
       if (url.includes('soundcloud.com')) setPlatform('soundcloud', false);
