@@ -133,42 +133,87 @@ public class EclipseMediaControlsPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "fetchWithCookie", returnType: CAPPluginReturnPromise)
     ]
 
+    // Same contract as Android (MediaControlsPlugin.fetchWithCookie): method, headers and body as given,
+    // answer { status, body, url, headers, setCookies }. It used to send every request as a POST.
     @objc func fetchWithCookie(_ call: CAPPluginCall) {
         guard let urlStr = call.getString("url"), let url = URL(string: urlStr) else {
             call.reject("Missing url")
             return
         }
+        let method = (call.getString("method") ?? "GET").uppercased()
         var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.timeoutInterval = 15
-        if let headers = call.getObject("headers") as? [String: String] {
-            for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+        req.httpMethod = method
+        req.timeoutInterval = 20
+        req.httpShouldHandleCookies = false // only the Cookie header we pass, never the shared jar
+        if let headers = call.getObject("headers") {
+            for (k, v) in headers { req.setValue("\(v)", forHTTPHeaderField: k) }
         }
-        let bodyStr = call.getString("body") ?? "{}"
-        req.httpBody = bodyStr.data(using: .utf8)
-        URLSession.shared.dataTask(with: req) { data, resp, err in
+        if method != "GET" && method != "HEAD" {
+            req.httpBody = (call.getString("body") ?? "").data(using: .utf8)
+        }
+        EclipseMediaControlsPlugin.session.dataTask(with: req) { data, resp, err in
             if let err = err {
                 call.reject(err.localizedDescription)
                 return
             }
-            let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            let http = resp as? HTTPURLResponse
+            var headers: [String: String] = [:]
+            var setCookies: [String] = []
+            for (k, v) in http?.allHeaderFields ?? [:] {
+                let key = "\(k)"
+                if key.lowercased() == "set-cookie" { continue }
+                headers[key] = "\(v)"
+            }
+            if let http = http, let fields = http.allHeaderFields as? [String: String], let u = http.url {
+                for c in HTTPCookie.cookies(withResponseHeaderFields: fields, for: u) {
+                    setCookies.append("\(c.name)=\(c.value); Domain=\(c.domain)")
+                }
+            }
             let body = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
-            call.resolve(["status": status, "body": body])
+            call.resolve([
+                "status": http?.statusCode ?? 0,
+                "body": body,
+                "url": http?.url?.absoluteString ?? urlStr,
+                "headers": headers,
+                "setCookies": setCookies
+            ])
         }.resume()
     }
 
+    private static let session: URLSession = {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.httpShouldSetCookies = false
+        cfg.httpCookieAcceptPolicy = .never
+        return URLSession(configuration: cfg)
+    }()
+
     @objc func openGoogleLogin(_ call: CAPPluginCall) {
+        let fresh = call.getBool("freshSession") ?? false
         DispatchQueue.main.async {
-            guard let rootVC = self.bridge?.viewController else {
+            guard var top = self.bridge?.viewController else {
                 call.resolve(["success": false, "error": "No root view controller"])
                 return
             }
-            let loginVC = GoogleLoginViewController { result in
-                call.resolve(result)
+            // present on whatever is on screen (presenting on a controller that already shows something did nothing)
+            while let p = top.presentedViewController { top = p }
+            let present = {
+                let loginVC = GoogleLoginViewController { result in call.resolve(result) }
+                let nav = UINavigationController(rootViewController: loginVC)
+                nav.modalPresentationStyle = .fullScreen
+                top.present(nav, animated: true)
             }
-            let nav = UINavigationController(rootViewController: loginVC)
-            nav.modalPresentationStyle = .fullScreen
-            rootVC.present(nav, animated: true)
+            guard fresh else { present(); return }
+            // signing in with another account: forget the previous Google session in the sign-in web view
+            let store = WKWebsiteDataStore.default()
+            store.fetchDataRecords(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes()) { records in
+                let ours = records.filter { r in
+                    let n = r.displayName.lowercased()
+                    return n.contains("google") || n.contains("youtube") || n.contains("gstatic")
+                }
+                store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), for: ours) {
+                    DispatchQueue.main.async { present() }
+                }
+            }
         }
     }
 }
@@ -226,10 +271,8 @@ private final class GoogleLoginViewController: UIViewController, WKNavigationDel
         }
         WKWebsiteDataStore.default().httpCookieStore.getAllCookies { [weak self] cookies in
             guard let self = self else { return }
-            let ytCookies = cookies.filter {
-                let d = $0.domain.lowercased()
-                return d.contains("youtube.com") || d.contains("google.com")
-            }
+            // youtube.com only: google.com has cookies of the same names (SID, SAPISID…) with other values
+            let ytCookies = cookies.filter { $0.domain.lowercased().hasSuffix("youtube.com") }
             let hasSapisid = ytCookies.contains {
                 $0.name == "SAPISID" || $0.name == "__Secure-1PAPISID" || $0.name == "__Secure-3PAPISID"
             }
