@@ -69,6 +69,7 @@ class EclipseBridgeViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(EclipseLiveActivityPlugin())
         bridge?.registerPluginInstance(EclipseAudioSessionPlugin())
+        bridge?.registerPluginInstance(EclipseMediaControlsPlugin())
     }
 }
 
@@ -122,4 +123,131 @@ public class EclipseAudioSessionPlugin: CAPPlugin, CAPBridgedPlugin {
         awake = .invalid
     }
 }
+
+@objc(EclipseMediaControlsPlugin)
+public class EclipseMediaControlsPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "EclipseMediaControlsPlugin"
+    public let jsName = "MediaControls"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "openGoogleLogin", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "fetchWithCookie", returnType: CAPPluginReturnPromise)
+    ]
+
+    @objc func fetchWithCookie(_ call: CAPPluginCall) {
+        guard let urlStr = call.getString("url"), let url = URL(string: urlStr) else {
+            call.reject("Missing url")
+            return
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 15
+        if let headers = call.getObject("headers") as? [String: String] {
+            for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+        }
+        let bodyStr = call.getString("body") ?? "{}"
+        req.httpBody = bodyStr.data(using: .utf8)
+        URLSession.shared.dataTask(with: req) { data, resp, err in
+            if let err = err {
+                call.reject(err.localizedDescription)
+                return
+            }
+            let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            let body = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+            call.resolve(["status": status, "body": body])
+        }.resume()
+    }
+
+    @objc func openGoogleLogin(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard let rootVC = self.bridge?.viewController else {
+                call.resolve(["success": false, "error": "No root view controller"])
+                return
+            }
+            let loginVC = GoogleLoginViewController { result in
+                call.resolve(result)
+            }
+            let nav = UINavigationController(rootViewController: loginVC)
+            nav.modalPresentationStyle = .fullScreen
+            rootVC.present(nav, animated: true)
+        }
+    }
+}
+
+private final class GoogleLoginViewController: UIViewController, WKNavigationDelegate {
+    private var webView: WKWebView!
+    private let completion: ([String: Any]) -> Void
+    private var completed = false
+
+    init(completion: @escaping ([String: Any]) -> Void) {
+        self.completion = completion
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "YouTube Sign In"
+        navigationItem.leftBarButtonItem = UIBarButtonItem(
+            barButtonSystemItem: .cancel,
+            target: self,
+            action: #selector(cancelTapped)
+        )
+
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .default()
+        webView = WKWebView(frame: .zero, configuration: config)
+        webView.navigationDelegate = self
+        webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"
+        webView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(webView)
+        NSLayoutConstraint.activate([
+            webView.topAnchor.constraint(equalTo: view.topAnchor),
+            webView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            webView.trailingAnchor.constraint(equalTo: view.trailingAnchor)
+        ])
+
+        if let url = URL(string: "https://accounts.google.com/ServiceLogin?service=youtube&continue=https://music.youtube.com") {
+            webView.load(URLRequest(url: url))
+        }
+    }
+
+    @objc private func cancelTapped() {
+        finish(with: ["success": false, "error": "Login cancelled"])
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard let host = webView.url?.host?.lowercased(),
+              host.contains("music.youtube.com") || host == "www.youtube.com" else {
+            return
+        }
+        WKWebsiteDataStore.default().httpCookieStore.getAllCookies { [weak self] cookies in
+            guard let self = self else { return }
+            let ytCookies = cookies.filter {
+                let d = $0.domain.lowercased()
+                return d.contains("youtube.com") || d.contains("google.com")
+            }
+            let hasSapisid = ytCookies.contains {
+                $0.name == "SAPISID" || $0.name == "__Secure-1PAPISID" || $0.name == "__Secure-3PAPISID"
+            }
+            guard hasSapisid else { return }
+            let header = ytCookies.map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
+            self.finish(with: ["success": true, "cookie": header])
+        }
+    }
+
+    private func finish(with result: [String: Any]) {
+        guard !completed else { return }
+        completed = true
+        DispatchQueue.main.async {
+            self.dismiss(animated: true) {
+                self.completion(result)
+            }
+        }
+    }
+}
+
 

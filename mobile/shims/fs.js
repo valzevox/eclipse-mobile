@@ -4,7 +4,10 @@
 const path = require('path');
 const store = require('./store');
 
-const TEXT_EXT = /\.(json|lrc|txt)$/i;
+// small files server code reads back with readFileSync after a restart. The YouTube account store (ytm-accounts.enc
+// and its key .ytm-master-key.bin) was missing here: after a reload readFileSync threw, so the key was made anew and
+// every saved account was lost, and a profile switch (which reloads) came back signed out.
+const TEXT_EXT = /(\.(json|lrc|txt|enc)|\.enc\.tmp|\.ytm-master-key\.bin)$/i;
 const nodes = new Map(); // vpath -> { isDir, size, mtimeMs, text? }
 let chain = Promise.resolve();
 // a failed write (storage full) used to look saved until the next launch: log it and tell the app

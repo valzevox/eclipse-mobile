@@ -32,6 +32,8 @@
     if (!target || id === P.id) return;
     let ok = false;
     try { ok = P.open(id); } catch (e) {}
+    // the profile's YouTube playlists are synced right after the reload (app.js)
+    if (ok && target.ytAccountId) { try { sessionStorage.setItem('eclipse_yt_after_switch', JSON.stringify({ profile: id, sync: true })); } catch (e) {} }
     if (!ok) { toast(I18n.Tm('Could not switch: the storage is full'), 'error'); return; }
     const C = window.EclipseCore;
     try { if (C && C.state && C.state.isPlaying) C.togglePlay(); if (C && C.audio) C.audio.pause(); } catch (e) {}
@@ -111,12 +113,21 @@
   window.addEventListener('resize', closeMenu);
   window.addEventListener('blur', closeMenu);
 
+  // on the phone a profile is one YouTube account: "Add profile" signs in to another account (app.js)
+  const ytProfiles = () => (window.EclipseYoutubeProfiles && window.EclipseYoutubeProfiles.available() ? window.EclipseYoutubeProfiles : null);
   function openSettings(add) {
+    if (add && ytProfiles()) { ytProfiles().addAccountProfile(); return; }
     const nav = document.getElementById('nav-settings');
     if (nav) nav.click();
-    if (window.showSettingsCategory) window.showSettingsCategory('profiles');
-    if (add) { adding = true; editing = null; draft = null; render(); focusName(); }
+    // opening Settings shows the category list on a phone a moment later; open Profiles after that
+    const show = () => {
+      if (window.showSettingsCategory) window.showSettingsCategory('profiles');
+      if (add) { adding = true; editing = null; draft = null; render(); focusName(); }
+    };
+    show();
+    setTimeout(() => requestAnimationFrame(show), 80);
   }
+  window.EclipseProfileSwitch = (id) => switchTo(id);
 
   // ---------- Settings → Profiles ----------
   let section = null;
@@ -131,6 +142,7 @@
     let linked = 0;
     try { const m = JSON.parse(P.peek(p.id, 'eclipse_sync_members') || '{}'); linked = Math.max(0, Object.values(m).filter((x) => x && !x.del).length - 1); } catch (e) {}
     if (linked) parts.push(linked === 1 ? I18n.T('syncs with 1 device') : I18n.Tf('syncs with {0} devices', linked));
+    if (p.ytAccountId) parts.unshift('YouTube');
     return parts.length ? parts.join(' · ') : I18n.T('Nothing saved yet');
   }
 
@@ -176,6 +188,7 @@
       const open = p.id === me.id;
       const actions = [
         open ? '' : `<button class="btn-pill-primary" type="button" data-act="switch" data-id="${esc(p.id)}" data-i18n>Switch</button>`,
+        open && p.ytAccountId ? `<button class="btn-outline-pill" type="button" data-act="ytsync" data-id="${esc(p.id)}">Đồng bộ YouTube</button>` : '',
         `<button class="btn-icon-pill" type="button" data-act="edit" data-id="${esc(p.id)}" title="${I18n.Th('Rename')}" aria-label="${esc(I18n.Tf('Rename {0}', p.name))}">${PEN}</button>`,
         open ? '' : `<button class="btn-icon-pill profile-delete" type="button" data-act="delete" data-id="${esc(p.id)}" title="${I18n.Th('Delete')}" aria-label="${esc(I18n.Tf('Delete {0}', p.name))}">${TRASH}</button>`,
       ].join('');
@@ -202,8 +215,9 @@
     const act = b.dataset.act;
     const id = b.dataset.id;
     const p = id ? P.list().find((q) => q.id === id) : null;
+    if (act === 'ytsync') { b.disabled = true; Promise.resolve(window.eclipseSyncYoutubePlaylists ? window.eclipseSyncYoutubePlaylists() : Promise.reject(new Error('YouTube chưa sẵn sàng'))).catch((err) => toast(err.message, 'error')).finally(() => { b.disabled = false; render(); }); return; }
     if (act === 'switch' && p) switchTo(p.id);
-    else if (act === 'add') { adding = true; editing = null; draft = null; render(); focusName(); }
+    else if (act === 'add') { if (ytProfiles()) ytProfiles().addAccountProfile(); else { adding = true; editing = null; draft = null; render(); focusName(); } }
     else if (act === 'edit' && p) { editing = p.id; adding = false; draft = null; render(); focusName(); }
     else if (act === 'cancel') { adding = false; editing = null; draft = null; render(); }
     else if (act === 'delete' && p) {
@@ -260,4 +274,5 @@
   mount();
   // another language, or its words just came in: names and counts are put together here
   window.addEventListener('eclipse:i18n', () => { if (!editing && !adding) render(); });
+  window.addEventListener('eclipse:profiles', () => { renderSwitcher(); });
 })();

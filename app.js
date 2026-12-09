@@ -10820,7 +10820,12 @@ async function fetchAndApplyTranslation() {
   const savedPlatform = localStorage.getItem('eclipse_platform') || 'youtube';
   setPlatform(savedPlatform, false);
 
-  if (el.platformYt) el.platformYt.addEventListener('click', () => setPlatform('youtube'));
+  if (el.platformYt) el.platformYt.addEventListener('click', () => {
+    setPlatform('youtube');
+    if (typeof window.eclipseQuickYoutubeLoginAndImport === 'function') {
+      window.eclipseQuickYoutubeLoginAndImport();
+    }
+  });
   if (el.platformYtm) el.platformYtm.addEventListener('click', () => setPlatform('ytmusic'));
   if (el.platformSc) el.platformSc.addEventListener('click', () => setPlatform('soundcloud'));
 
@@ -15715,14 +15720,19 @@ async function fetchAndApplyTranslation() {
           try {
             const res = await fetch(`http://127.0.0.1:${state.serverPort}/api/ytm/accounts`);
             const data = await res.json();
-            return { loggedIn: !!(data && data.success && data.activeAccount) };
+            const me = window.EclipseProfiles && window.EclipseProfiles.current ? window.EclipseProfiles.current() : null;
+            const active = data && data.success ? data.activeAccount : null;
+            if (!active) return { loggedIn: false };
+            if (me && me.ytAccountId && me.ytAccountId !== active.id) return { loggedIn: false };
+            if (me && !me.ytAccountId && (window.EclipseProfiles.list() || []).some((p) => p.id !== me.id && p.ytAccountId === active.id)) return { loggedIn: false };
+            return { loggedIn: true };
           } catch (_) {
             return { loggedIn: false };
           }
         },
         googleLogin: async () => {
           try {
-            const loginRes = await window.EclipseNative.openGoogleLogin();
+            const loginRes = await window.EclipseNative.openGoogleLogin({ freshSession: true });
             if (!loginRes || !loginRes.success || !loginRes.cookie) {
               return { loggedIn: false, error: loginRes?.error || 'Login cancelled' };
             }
@@ -15732,7 +15742,7 @@ async function fetchAndApplyTranslation() {
               body: JSON.stringify({ cookie: loginRes.cookie })
             });
             const data = await postRes.json();
-            return { loggedIn: !!(data && data.success) };
+            return { loggedIn: !!(data && data.success), error: data && !data.success ? data.error : undefined };
           } catch (err) {
             return { loggedIn: false, error: err?.message || String(err) };
           }
@@ -15748,6 +15758,8 @@ async function fetchAndApplyTranslation() {
                 body: JSON.stringify({ id: data.activeAccount.id })
               });
             }
+            const P = window.EclipseProfiles;
+            if (P && P.current && P.current().ytAccountId) { P.update(P.id, { ytAccountId: '' }); window.dispatchEvent(new Event('eclipse:profiles')); }
           } catch (_) {}
           return { loggedIn: false };
         },
@@ -15759,10 +15771,14 @@ async function fetchAndApplyTranslation() {
               return { success: false, error: data?.error || 'Failed to fetch library' };
             }
             const lib = data.library;
+            // ytm-auth answers { success: false, error } inside library: that error used to be dropped,
+            // which showed up as "0 playlists" with no reason
+            if (lib.success === false) return { success: false, error: lib.error || 'Không lấy được thư viện YouTube', debug: lib.debug || [] };
             return {
               success: true,
               likes: opts.doLikes ? (lib.likes || []) : [],
               playlists: opts.doPlaylists ? (lib.playlists || []) : [],
+              debug: lib.debug || [],
               albums: lib.albums || []
             };
           } catch (err) {
@@ -15774,6 +15790,231 @@ async function fetchAndApplyTranslation() {
     return null;
   };
   const googleProfile = () => (window.EclipseProfiles && window.EclipseProfiles.id) || 'default';
+
+  // ---- each profile = one YouTube account ----
+  // The profile record keeps ytAccountId (profiles-core.js). Opening a profile makes its account the active one in
+  // ytm-auth, and its YouTube playlists are synced into that profile's own playlists (eclipse_yt_playlist_map:
+  // YouTube playlist id -> Eclipse playlist id), so switching profiles shows the other account's playlists.
+  const YT_MAP_KEY = 'eclipse_yt_playlist_map';
+  const YT_LAST_SYNC_KEY = 'eclipse_yt_last_sync';
+  const YT_AFTER_SWITCH = 'eclipse_yt_after_switch'; // sessionStorage: survives the reload of a profile switch
+  const ytApiBase = () => `http://127.0.0.1:${state.serverPort}`;
+  const profilesApi = () => window.EclipseProfiles || null;
+  const currentProfile = () => { const P = profilesApi(); try { return P ? P.current() : null; } catch (_) { return null; } };
+  async function ytAccounts() {
+    const r = await fetch(`${ytApiBase()}/api/ytm/accounts`);
+    const d = await r.json().catch(() => ({}));
+    return { accounts: Array.isArray(d.accounts) ? d.accounts : [], active: d.activeAccount || null };
+  }
+  async function ytSwitchAccount(id) {
+    const r = await fetch(`${ytApiBase()}/api/ytm/switch-account`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
+    const d = await r.json().catch(() => ({}));
+    return !!(d && d.success);
+  }
+  const ytDisplayName = (acc) => {
+    if (!acc) return '';
+    if (acc.name && acc.name !== 'YouTube User') return acc.name;
+    return acc.handle || '';
+  };
+  function bindProfileToAccount(acc) {
+    const P = profilesApi();
+    const me = currentProfile();
+    if (!P || !me || !acc || !acc.id) return;
+    const patch = { ytAccountId: acc.id };
+    const name = ytDisplayName(acc);
+    if (name) patch.name = name;
+    try { P.update(me.id, patch); window.dispatchEvent(new Event('eclipse:profiles')); } catch (_) {}
+  }
+
+  // Pulls the active account's playlists into this profile. New YouTube playlists become Eclipse playlists, ones
+  // imported before only get their new songs (nothing is duplicated). Returns { playlists, added } or throws.
+  let _ytSyncBusy = null;
+  function syncYoutubePlaylists({ silent = false } = {}) {
+    if (_ytSyncBusy) return _ytSyncBusy;
+    _ytSyncBusy = (async () => {
+      const api = googleApi();
+      if (!api) throw new Error('YouTube is not available');
+      if (!silent && typeof showToast === 'function') showToast('Đang đồng bộ playlist từ YouTube...');
+      const res = await api.googleImportLibrary({ profile: googleProfile(), platform: 'youtube', doLikes: false, doPlaylists: true });
+      if (!res || !res.success) {
+        if (!silent) showYoutubeSyncReport(0, [], [`Lỗi: ${res?.error || 'không rõ'}`, ...((res && res.debug) || [])]);
+        throw new Error(res?.error || 'Không thể lấy playlist từ YouTube');
+      }
+      let map = {};
+      try { map = JSON.parse(localStorage.getItem(YT_MAP_KEY) || '{}') || {}; } catch (_) { map = {}; }
+      let added = 0;
+      let synced = 0;
+      const emptyLists = [];
+      for (const pl of (Array.isArray(res.playlists) ? res.playlists : [])) {
+        let tracks = Array.isArray(pl.tracks) ? pl.tracks : [];
+        if (!tracks.length && pl.id) {
+          const listId = String(pl.id).replace(/^VL/, '');
+          try {
+            const impRes = await fetch(`${ytApiBase()}/api/playlist-import?url=${encodeURIComponent(`https://www.youtube.com/playlist?list=${encodeURIComponent(listId)}`)}`);
+            const impData = await impRes.json().catch(() => ({}));
+            if (impRes.ok && impData && impData.success && Array.isArray(impData.tracks)) tracks = impData.tracks;
+          } catch (_) {}
+        }
+        if (!tracks.length) emptyLists.push(pl.title || pl.id);
+        const key = String(pl.id || '').replace(/^VL/, '');
+        const existing = key && map[key] ? state.playlists.find((p) => p.id === map[key]) : null;
+        if (existing) {
+          added += addImportedTracks(existing.id, pl.title, tracks, pl.thumbnail || '', false);
+        } else {
+          const created = createPlaylist(pl.title || pl.name || 'YouTube Playlist', tracks, pl.thumbnail || pl.cover || '', { open: false });
+          if (created) { added += created.tracks.length; if (key) map[key] = created.id; }
+        }
+        synced++;
+      }
+      localStorage.setItem(YT_MAP_KEY, JSON.stringify(map));
+      if (synced > 0) localStorage.setItem(YT_LAST_SYNC_KEY, String(Date.now()));
+      if (typeof savePlaylists === 'function') savePlaylists();
+      if (typeof renderPlaylistsList === 'function') renderPlaylistsList();
+      const found = Array.isArray(res.playlists) ? res.playlists.length : 0;
+      if (synced === 0 || emptyLists.length) console.warn(`YouTube sync: ${found} playlists found, empty: ${emptyLists.join(', ') || '-'} | ${(res.debug || []).join(' | ')}`);
+      if (!silent && (found === 0 || emptyLists.length)) showYoutubeSyncReport(found, emptyLists, res.debug || []);
+      if (!silent && typeof showToast === 'function' && found === 0) {
+        showToast('YouTube không trả về playlist nào cho tài khoản này. Chi tiết đã ghi trong log lỗi (Settings).', 'error');
+      } else if (!silent && typeof showToast === 'function' && emptyLists.length) {
+        showToast(`Đã đồng bộ ${synced} playlist; không lấy được bài của: ${emptyLists.slice(0, 3).join(', ')}`);
+      } else if (!silent && typeof showToast === 'function') {
+        showToast(synced > 0 ? `Đã đồng bộ ${synced} playlist (${added} bài mới)` : 'Đã đăng nhập YouTube (chưa có playlist)');
+      }
+      return { playlists: synced, added };
+    })().finally(() => { _ytSyncBusy = null; });
+    return _ytSyncBusy;
+  }
+  window.eclipseSyncYoutubePlaylists = syncYoutubePlaylists;
+  // what the sync saw, readable on the phone (the shared log only goes to Quick Share on some phones)
+  function showYoutubeSyncReport(found) {
+    if (typeof showToast === 'function') {
+      showToast(found > 0 ? 'Đồng bộ thành công' : 'Đồng bộ thất bại', found > 0 ? undefined : 'error');
+    }
+  }
+
+  // Signs in in the WebView (fresh session) and returns the account ytm-auth saved, or null when cancelled.
+  async function youtubeSignIn() {
+    const api = googleApi();
+    if (!api) return null;
+    const loginRes = await api.googleLogin();
+    if (!loginRes || !loginRes.loggedIn) {
+      if (loginRes && loginRes.error && !/cancel/i.test(loginRes.error) && typeof showToast === 'function') showToast(loginRes.error, 'error');
+      return null;
+    }
+    googleConnected = true;
+    updateGoogleAuthUI();
+    const { active } = await ytAccounts().catch(() => ({ active: null }));
+    return active;
+  }
+
+  // Settings / top bar "Add profile" on the phone: sign in to another YouTube account, then open a new profile
+  // for it (or the profile that already has that account) and pull its playlists in there.
+  let _addAccountBusy = false;
+  window.EclipseYoutubeProfiles = {
+    available: () => isMobileApp(),
+    addAccountProfile: async () => {
+      if (_addAccountBusy) return;
+      const P = profilesApi();
+      if (!P) return;
+      _addAccountBusy = true;
+      try {
+        const before = currentProfile();
+        const acc = await youtubeSignIn();
+        if (!acc || !acc.id) {
+          // signing in made nothing new: the open profile keeps its own account active
+          if (before && before.ytAccountId) await ytSwitchAccount(before.ytAccountId).catch(() => {});
+          return;
+        }
+        const owner = P.list().find((p) => p.ytAccountId === acc.id);
+        let target = owner;
+        if (!target && before && !before.ytAccountId && !(JSON.parse(localStorage.getItem('devsize_playlists') || '[]') || []).length) {
+          target = before; // an empty profile with no account: use it
+        }
+        if (!target) target = P.create({ name: ytDisplayName(acc) || 'YouTube', ytAccountId: acc.id });
+        else P.update(target.id, { ytAccountId: acc.id, name: ytDisplayName(acc) || target.name });
+        window.dispatchEvent(new Event('eclipse:profiles'));
+        if (target.id === P.id) {
+          await syncYoutubePlaylists().catch((e) => showToast && showToast(e.message, 'error'));
+          return;
+        }
+        try { sessionStorage.setItem(YT_AFTER_SWITCH, JSON.stringify({ profile: target.id, sync: true })); } catch (_) {}
+        if (typeof window.EclipseProfileSwitch === 'function') window.EclipseProfileSwitch(target.id);
+        else if (P.open(target.id)) location.reload();
+      } catch (e) {
+        if (typeof showToast === 'function') showToast(e?.message || String(e), 'error');
+      } finally {
+        _addAccountBusy = false;
+      }
+    },
+  };
+
+  // Opening a profile: make its account the active one, then sync its playlists (right after a switch, otherwise
+  // at most every 30 minutes). A profile without an account adopts the active one if no other profile owns it.
+  async function youtubeProfileBoot() {
+    if (!isMobileApp()) return;
+    const P = profilesApi();
+    const me = currentProfile();
+    if (!P || !me) return;
+    let after = null;
+    try { after = JSON.parse(sessionStorage.getItem(YT_AFTER_SWITCH) || 'null'); sessionStorage.removeItem(YT_AFTER_SWITCH); } catch (_) {}
+    const loudBoot = !!(after && after.profile === me.id);
+    const report = (msg) => { console.warn(`YouTube profile: ${msg}`); if (typeof showToast === 'function') showToast(msg, 'error'); };
+    // the in-app server (and state.serverPort) comes up a moment after app.js starts; before, every call failed
+    // and the switch-time sync silently never ran
+    let info = null;
+    for (let i = 0; i < 40 && !info; i++) {
+      if (!state.serverPort) { await new Promise((r) => setTimeout(r, 500)); continue; }
+      try { info = await ytAccounts(); } catch (_) { await new Promise((r) => setTimeout(r, 750)); }
+    }
+    if (!info) { report('Không kết nối được tới máy chủ trong app để đồng bộ YouTube'); return; }
+    if (me.ytAccountId) {
+      if (!info.accounts.some((a) => a.id === me.ytAccountId)) {
+        googleConnected = false; updateGoogleAuthUI();
+        report(`Tài khoản YouTube của profile "${me.name}" không còn đăng nhập. Hãy bấm Add profile hoặc đăng nhập lại.`);
+        return;
+      }
+      if (!info.active || info.active.id !== me.ytAccountId) {
+        const ok = await ytSwitchAccount(me.ytAccountId).catch(() => false);
+        if (!ok) { report('Không đổi được sang tài khoản YouTube của profile này'); return; }
+      }
+    } else {
+      const active = info.active;
+      const owned = active && P.list().some((p) => p.id !== me.id && p.ytAccountId === active.id);
+      if (!active || owned) { googleConnected = false; updateGoogleAuthUI(); return; }
+      bindProfileToAccount(active);
+    }
+    googleConnected = true;
+    updateGoogleAuthUI();
+    // after a switch or an account sign-in, when this profile has none of its YouTube playlists yet, or every 30 min
+    const last = Number(localStorage.getItem(YT_LAST_SYNC_KEY) || 0);
+    let mapped = 0;
+    try { const m = JSON.parse(localStorage.getItem(YT_MAP_KEY) || '{}') || {}; mapped = Object.values(m).filter((id) => state.playlists.some((p) => p.id === id)).length; } catch (_) {}
+    const justSwitched = !!(after && after.profile === me.id);
+    const due = justSwitched || mapped === 0 || Date.now() - last > 30 * 60 * 1000;
+    const loud = justSwitched || mapped === 0;
+    if (due) syncYoutubePlaylists({ silent: !loud }).catch((e) => { if (loud && typeof showToast === 'function') showToast(e.message, 'error'); });
+  }
+  setTimeout(() => { youtubeProfileBoot().catch((e) => console.warn(`YouTube profile boot: ${e && e.message}`)); }, 800);
+
+  let _quickYtAuthBusy = false;
+  window.eclipseQuickYoutubeLoginAndImport = async () => {
+    if (_quickYtAuthBusy) return;
+    const api = googleApi();
+    if (!api) return;
+    _quickYtAuthBusy = true;
+    try {
+      const status = await api.googleAuthStatus().catch(() => ({ loggedIn: false }));
+      if (status && status.loggedIn) return;
+      const acc = await youtubeSignIn();
+      if (!acc) return;
+      bindProfileToAccount(acc);
+      await syncYoutubePlaylists();
+    } catch (e) {
+      if (typeof showToast === 'function') showToast(e?.message || String(e), 'error');
+    } finally {
+      _quickYtAuthBusy = false;
+    }
+  };
 
   function setLinkStatus(text, isError) {
     if (!linkImportStatus) return;

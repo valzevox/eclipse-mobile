@@ -680,7 +680,64 @@ public class MediaControlsPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void fetchWithCookie(PluginCall call) {
+        String urlStr = call.getString("url");
+        String method = call.getString("method", "POST");
+        String bodyStr = call.getString("body", "{}");
+        JSObject headersObj = call.getObject("headers", new JSObject());
+        if (urlStr == null || urlStr.isEmpty()) {
+            call.reject("Missing url");
+            return;
+        }
+        new Thread(() -> {
+            try {
+                okhttp3.OkHttpClient client = new okhttp3.OkHttpClient.Builder()
+                        .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+                        .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+                        .build();
+                okhttp3.Request.Builder reqBuilder = new okhttp3.Request.Builder().url(urlStr);
+                if ("GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method)) {
+                    if ("HEAD".equalsIgnoreCase(method)) reqBuilder.head(); else reqBuilder.get();
+                } else {
+                    okhttp3.RequestBody reqBody = okhttp3.RequestBody.create(
+                            bodyStr,
+                            okhttp3.MediaType.parse("application/json; charset=utf-8")
+                    );
+                    reqBuilder.post(reqBody);
+                }
+                java.util.Iterator<String> keys = headersObj.keys();
+                while (keys.hasNext()) {
+                    String k = keys.next();
+                    String v = headersObj.getString(k);
+                    if (v != null) reqBuilder.header(k, v);
+                }
+                try (okhttp3.Response response = client.newCall(reqBuilder.build()).execute()) {
+                    int status = response.code();
+                    String resp = response.body() != null ? response.body().string() : "";
+                    JSObject ret = new JSObject();
+                    ret.put("status", status);
+                    ret.put("body", resp);
+                    ret.put("url", response.request().url().toString());
+                    JSObject respHeaders = new JSObject();
+                    for (String name : response.headers().names()) {
+                        if (!"set-cookie".equalsIgnoreCase(name)) respHeaders.put(name, response.header(name));
+                    }
+                    ret.put("headers", respHeaders);
+                    // Google rotates session cookies (__Secure-1PSIDTS…) on responses; ytm-auth stores them back
+                    com.getcapacitor.JSArray setCookies = new com.getcapacitor.JSArray();
+                    for (String sc : response.headers("Set-Cookie")) setCookies.put(sc);
+                    ret.put("setCookies", setCookies);
+                    call.resolve(ret);
+                }
+            } catch (Exception e) {
+                call.reject(e.getMessage(), e);
+            }
+        }).start();
+    }
+
+    @PluginMethod
     public void openGoogleLogin(PluginCall call) {
+        final boolean freshSession = Boolean.TRUE.equals(call.getBoolean("freshSession", false));
         Activity activity = getActivity();
         if (activity == null || activity.isFinishing()) {
             call.reject("Activity is not available");
@@ -721,49 +778,47 @@ public class MediaControlsPlugin extends Plugin {
                 final boolean[] resolved = {false};
 
                 webView.setWebViewClient(new WebViewClient() {
+                    // Resolve only once Google has handed the session back to YouTube itself (not on
+                    // accounts.google.com / accounts.youtube.com, where the .youtube.com cookies are not
+                    // all set yet), and read the cookie jar for www.youtube.com so every auth cookie is there.
                     private void checkCookies(String url) {
-                        if (resolved[0]) return;
-                        String cookies = cookieManager.getCookie(url);
-                        if (cookies != null && (cookies.contains("SAPISID=") || cookies.contains("SID="))) {
-                            if (url.contains("music.youtube.com") || url.contains("youtube.com")) {
-                                resolved[0] = true;
-                                JSObject ret = new JSObject();
-                                ret.put("success", true);
-                                ret.put("cookie", cookies);
-
-                                String sapisid = "";
-                                String sid = "";
-                                String ssid = "";
-                                for (String part : cookies.split(";")) {
-                                    String trimmed = part.trim();
-                                    if (trimmed.startsWith("SAPISID=")) sapisid = trimmed.substring(8);
-                                    else if (trimmed.startsWith("SID=")) sid = trimmed.substring(4);
-                                    else if (trimmed.startsWith("SSID=")) ssid = trimmed.substring(5);
-                                }
-                                ret.put("sapisid", sapisid);
-                                ret.put("sid", sid);
-                                ret.put("ssid", ssid);
-
-                                if (loginDialog.isShowing()) {
-                                    loginDialog.dismiss();
-                                }
-                                call.resolve(ret);
-                            }
+                        if (resolved[0] || url == null) return;
+                        String host = "";
+                        try { host = Uri.parse(url).getHost(); } catch (Exception ignored) {}
+                        if (host == null) return;
+                        if (!(host.equals("music.youtube.com") || host.equals("www.youtube.com") || host.equals("m.youtube.com"))) return;
+                        String cookies = cookieManager.getCookie("https://www.youtube.com");
+                        String musicCookies = cookieManager.getCookie("https://music.youtube.com");
+                        if ((cookies == null || cookies.isEmpty()) && musicCookies != null) cookies = musicCookies;
+                        if (cookies == null) return;
+                        String sapisid = "";
+                        String sid = "";
+                        String ssid = "";
+                        for (String part : cookies.split(";")) {
+                            String trimmed = part.trim();
+                            if (trimmed.startsWith("SAPISID=")) sapisid = trimmed.substring(8);
+                            else if (trimmed.startsWith("SID=")) sid = trimmed.substring(4);
+                            else if (trimmed.startsWith("SSID=")) ssid = trimmed.substring(5);
                         }
+                        if (sapisid.isEmpty() || (sid.isEmpty() && !cookies.contains("__Secure-3PSID="))) return;
+                        resolved[0] = true;
+                        cookieManager.flush();
+                        JSObject ret = new JSObject();
+                        ret.put("success", true);
+                        ret.put("cookie", cookies);
+                        ret.put("sapisid", sapisid);
+                        ret.put("sid", sid);
+                        ret.put("ssid", ssid);
+                        if (loginDialog.isShowing()) {
+                            loginDialog.dismiss();
+                        }
+                        call.resolve(ret);
                     }
 
                     @Override
                     public void onPageFinished(WebView view, String url) {
                         super.onPageFinished(view, url);
                         checkCookies(url);
-                    }
-
-                    @Override
-                    public void onLoadResource(WebView view, String url) {
-                        super.onLoadResource(view, url);
-                        if (url != null && (url.contains("youtube.com") || url.contains("music.youtube.com"))) {
-                            checkCookies(url);
-                        }
                     }
                 });
 
@@ -782,7 +837,17 @@ public class MediaControlsPlugin extends Plugin {
                 loginDialog.show();
 
                 String loginUrl = "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F";
-                webView.loadUrl(loginUrl);
+                if (freshSession) {
+                    // Signing in with another account: without this the WebView still held the previous
+                    // Google session, so YouTube came back as the old account (or a mixed cookie jar).
+                    // Each saved Eclipse account keeps its own copy of its cookie, so nothing is lost.
+                    cookieManager.removeAllCookies(done -> {
+                        cookieManager.flush();
+                        webView.loadUrl(loginUrl);
+                    });
+                } else {
+                    webView.loadUrl(loginUrl);
+                }
             } catch (Exception ex) {
                 call.reject("Failed to open login dialog: " + ex.getMessage());
             }

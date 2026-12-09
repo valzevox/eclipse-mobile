@@ -198,3 +198,15 @@ test('install(): localStorage shows the open profile, and later Storage patches 
   assert.strictEqual(api.peek('default', 'devsize_playlists'), '[1]');
   assert.strictEqual(api.remove(b.id), false);
 });
+
+test('a profile keeps the YouTube account it is linked to, and can be unlinked', () => {
+  const store = (() => { const m = new Map(); return { get: (k) => (m.has(k) ? m.get(k) : null), set: (k, v) => m.set(k, String(v)), remove: (k) => m.delete(k), keys: () => [...m.keys()] }; })();
+  const Core = require('../profiles-core');
+  const p = Core.create(store, { name: 'Dũng', ytAccountId: 'UCabc' });
+  assert.equal(Core.list(store).find((q) => q.id === p.id).ytAccountId, 'UCabc');
+  Core.update(store, p.id, { ytAccountId: 'UCxyz', name: 'Nam' });
+  const q = Core.list(store).find((x) => x.id === p.id);
+  assert.equal(q.ytAccountId, 'UCxyz'); assert.equal(q.name, 'Nam');
+  Core.update(store, p.id, { ytAccountId: '' });
+  assert.equal(Core.list(store).find((x) => x.id === p.id).ytAccountId, undefined);
+});

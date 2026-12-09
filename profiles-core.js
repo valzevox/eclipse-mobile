@@ -117,6 +117,7 @@
       emoji: cleanEmoji(opts.emoji),
       created: Date.now(),
     };
+    if (opts.ytAccountId) p.ytAccountId = String(opts.ytAccountId).slice(0, 64);
     save(store, [...profiles, p]);
     return p;
   }
@@ -129,6 +130,8 @@
     if ('name' in patch && cleanName(patch.name)) p.name = cleanName(patch.name);
     if ('color' in patch && cleanColor(patch.color)) p.color = cleanColor(patch.color);
     if ('emoji' in patch) p.emoji = cleanEmoji(patch.emoji);
+    // the YouTube account this profile is signed in to (app.js); '' unlinks it
+    if ('ytAccountId' in patch) { const a = String(patch.ytAccountId || '').slice(0, 64); if (a) p.ytAccountId = a; else delete p.ytAccountId; }
     save(store, profiles);
     return p;
   }
