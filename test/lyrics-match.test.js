@@ -43,11 +43,15 @@ test('pickBest takes the matching song, not just the first result', () => {
   assert.strictEqual(pickBest(list, want, 131).syncedLyrics, '[00:00.06] right');
 });
 
-test('pickBest refuses a title match from the wrong artist unless the length matches', () => {
+test('pickBest refuses a title match from the wrong artist unless the length matches and the title is rare', () => {
   const want = parseForLyrics('Hello', 'Wrong Artist Channel');
   const list = [{ trackName: 'Hello', artistName: 'Adele', duration: 295, syncedLyrics: '[00:01.00] Hello' }];
   assert.strictEqual(pickBest(list, want, 0), null);
-  assert.ok(pickBest(list, want, 296));
+  // "Hello" alone names many songs: a same-length one by another artist is not taken
+  assert.strictEqual(pickBest(list, want, 296), null);
+  const longWant = parseForLyrics('Someone Like You Tonight Again', 'Wrong Artist Channel');
+  const longList = [{ trackName: 'Someone Like You Tonight Again', artistName: 'Adele', duration: 285, syncedLyrics: '[00:01.00] x' }];
+  assert.ok(pickBest(longList, longWant, 286));
   assert.strictEqual(pickBest(null, want, 0), null);
   assert.strictEqual(pickBest([{ trackName: 'Hello', artistName: 'Adele', instrumental: true }], parseForLyrics('Hello', 'Adele'), 0), null);
 });

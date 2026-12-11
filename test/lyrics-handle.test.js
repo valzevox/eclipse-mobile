@@ -49,6 +49,8 @@ function loadLyricsFns(mocks = {}) {
     norm,
     lyricsCache: new Map(),
     LYRICS_CACHE_TTL: 60000,
+    setTimeout, clearTimeout,
+    LYRICS_CACHE_VERSION: 3,
     getCachedLyrics: () => null,
     getCustomLyricsPath: () => (mocks.customPath || null),
     legacyCustomLyricsPath: () => null,
@@ -329,7 +331,7 @@ test('LY-3a: old cache without meta (262.6s) for trackDur=240 is deleted and ref
 });
 
 test('LY-3b: old cache (196.8s) for trackDur=207 is kept, source=cache, fit=ok', async () => {
-  const mfs = makeMockFs({ '/cache/b.lrc': '[03:16.80] Good cached' });
+  const mfs = makeMockFs({ '/cache/b.lrc': '[03:16.80] Good cached', '/cache/b.lrc.meta.json': JSON.stringify({ v: 3, source: 'lrclib' }) });
   const { handleLyrics } = loadLyricsFns({
     fs: mfs,
     fetchedPath: '/cache/b.lrc',
@@ -353,7 +355,7 @@ test('LY-3c: custom lyrics with mismatched length are NOT deleted and still retu
   assert.ok(mfs.files['/custom/c.lrc']);
 });
 
-test('LY-3d: saving new synced lyrics writes .meta.json with v=2, source, trackDur', async () => {
+test('LY-3d: saving new synced lyrics writes .meta.json with v=3, source, trackDur', async () => {
   const mfs = makeMockFs();
   const { handleLyrics } = loadLyricsFns({
     fs: mfs,
@@ -363,13 +365,13 @@ test('LY-3d: saving new synced lyrics writes .meta.json with v=2, source, trackD
   const res = makeRes();
   await handleLyrics({}, res, 'Song', 'Artist', true, 185, 'lrclib');
   const meta = JSON.parse(mfs.files['/cache/d.lrc.meta.json']);
-  assert.strictEqual(meta.v, 2);
+  assert.strictEqual(meta.v, 3);
   assert.strictEqual(meta.source, 'lrclib');
   assert.strictEqual(meta.trackDur, 185);
 });
 
 test('LY-3e: duration=0 keeps cache and returns fit=no-duration', async () => {
-  const mfs = makeMockFs({ '/cache/e.lrc': '[04:22.60] Cached' });
+  const mfs = makeMockFs({ '/cache/e.lrc': '[04:22.60] Cached', '/cache/e.lrc.meta.json': JSON.stringify({ v: 3, source: 'lrclib' }) });
   const { handleLyrics } = loadLyricsFns({
     fs: mfs,
     fetchedPath: '/cache/e.lrc',
@@ -405,4 +407,107 @@ test('LY-3b: saves srcDur=252 to .meta.json and lyricsCache, second read uses ca
   assert.strictEqual(res2.body.fit, 'ok');
   assert.strictEqual(fn.calls.length, 0);
   assert.ok(mfs.files['/cache/f.lrc']);
+});
+
+test('S4b: an empty custom lyrics file is skipped and lyrics come from the network', async () => {
+  const mfs = makeMockFs({ '/custom/empty.lrc': '  \n' });
+  const { handleLyrics } = loadLyricsFns({
+    fs: mfs,
+    customPath: '/custom/empty.lrc',
+    lrclib: () => ({ syncedLyrics: '[00:10.00] From the network', plainLyrics: '', duration: 120 }),
+  });
+  const res = makeRes();
+  await handleLyrics({}, res, 'Song', 'Artist', true, 120, 'lrclib');
+  assert.strictEqual(res.body.isCustom, false);
+  assert.match(res.body.lyrics, /From the network/);
+});
+
+test('S4b: saving empty lyrics deletes the custom file instead of writing an empty one', async () => {
+  const { EventEmitter } = require('node:events');
+  const src = extractFn('handleSaveCustomLyrics', serverSrc);
+  const files = { '/custom/s.lrc': '[00:10.00] Old' };
+  const ctx = {
+    fs: { promises: {
+      writeFile: async (p, t) => { files[p] = t; },
+      unlink: async (p) => { if (!(p in files)) throw new Error('ENOENT'); delete files[p]; },
+    } },
+    getCustomLyricsPath: () => '/custom/s.lrc',
+    legacyCustomLyricsPath: () => '/custom/legacy.lrc',
+    lyricsCache: new Map([['Artist:Song:lrclib', { text: 'x' }]]),
+    MAX_BODY_BYTES: 1e6,
+  };
+  vm.createContext(ctx);
+  vm.runInContext(src, ctx);
+  const save = (lyrics) => new Promise((resolve) => {
+    const req = new EventEmitter();
+    const res = makeRes();
+    res.end = function (str) { this.body = JSON.parse(str); resolve(res); };
+    ctx.handleSaveCustomLyrics(req, res, 'Song', 'Artist');
+    req.emit('data', JSON.stringify({ lyrics }));
+    req.emit('end');
+  });
+  const r = await save('   ');
+  assert.strictEqual(r.body.success, true);
+  assert.ok(!('/custom/s.lrc' in files));
+  assert.strictEqual(ctx.lyricsCache.size, 0);
+  await save('[00:05.00] New');
+  assert.strictEqual(files['/custom/s.lrc'], '[00:05.00] New');
+});
+
+test('S6: lyrics saved by an older version are looked up again, even for the same length', async () => {
+  const mfs = makeMockFs({ '/cache/g.lrc': '[00:10.00] He perdido tanto tiempo', '/cache/g.lrc.meta.json': JSON.stringify({ v: 2, source: 'lrclib', srcDur: 241 }) });
+  const { handleLyrics } = loadLyricsFns({
+    fs: mfs,
+    fetchedPath: '/cache/g.lrc',
+    lrclib: () => ({ syncedLyrics: '[00:10.00] Right song', plainLyrics: '', duration: 241 }),
+  });
+  const res = makeRes();
+  await handleLyrics({}, res, 'Goodbye', 'Park Hyo Shin', true, 241, 'lrclib');
+  assert.strictEqual(res.body.source, 'lrclib');
+  assert.match(mfs.files['/cache/g.lrc'], /Right song/);
+  assert.strictEqual(JSON.parse(mfs.files['/cache/g.lrc.meta.json']).v, 3);
+});
+
+const LRC = (n, words) => Array.from({ length: n }, (_, i) => {
+  const t = 10 + i * 20;
+  const ts = `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}.00`;
+  return words ? `[${ts}]<${ts}>Line <${ts}>${i}` : `[${ts}]Line ${i}`;
+}).join('\n');
+
+test('S9: a slow source does not hold up a quick one', async () => {
+  const { handleLyrics } = loadLyricsFns({
+    lrclib: () => new Promise(() => {}), // never answers
+    kugou: () => ({ syncedLyrics: LRC(11), plainLyrics: '', duration: 240 }),
+  });
+  const res = makeRes();
+  const started = Date.now();
+  await handleLyrics({}, res, 'Song', 'Artist', true, 240, 'lrclib');
+  assert.strictEqual(res.body.source, 'kugou');
+  assert.ok(Date.now() - started < 4000, `took ${Date.now() - started}ms`);
+});
+
+test('S9: word timings and a nearer length win over the first source to answer', async () => {
+  const { handleLyrics } = loadLyricsFns({
+    lrclib: () => ({ syncedLyrics: LRC(11), plainLyrics: '', duration: 236 }),
+    zingmp3: () => new Promise((r) => setTimeout(() => r({ syncedLyrics: LRC(11, true), plainLyrics: '', duration: 240 }), 200)),
+  });
+  const res = makeRes();
+  await handleLyrics({}, res, 'Song', 'Artist', true, 240, 'lrclib');
+  assert.strictEqual(res.body.source, 'zingmp3');
+});
+
+test('S9: with equal answers the old order of the sources decides', async () => {
+  const same = () => ({ syncedLyrics: LRC(11), plainLyrics: '', duration: 240 });
+  const { handleLyrics } = loadLyricsFns({ lrclib: same, netease: same, kugou: same });
+  const res = makeRes();
+  await handleLyrics({}, res, 'Song', 'Artist', true, 240, 'lrclib');
+  assert.strictEqual(res.body.source, 'lrclib');
+});
+
+test('S9: all sources are asked at once', async () => {
+  const { handleLyrics, calls } = loadLyricsFns({
+    lrclib: () => ({ syncedLyrics: LRC(11), plainLyrics: '', duration: 240 }),
+  });
+  await handleLyrics({}, makeRes(), 'Song', 'Artist', true, 240, 'lrclib');
+  for (const src of ['lrclib', 'musixmatch', 'netease', 'kugou', 'zingmp3']) assert.ok(calls.some((c) => c[0] === src), src);
 });

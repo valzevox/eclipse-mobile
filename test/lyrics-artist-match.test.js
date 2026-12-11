@@ -1,0 +1,46 @@
+'use strict';
+// S6: an artist matches by more than a shared first word; SyncLRC answers are checked
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8').replace(/\r\n/g, '\n');
+function extractFn(name) {
+  const i = src.indexOf(`\nfunction ${name}(`);
+  if (i < 0) throw new Error(`Function ${name} not found`);
+  const end = src.indexOf('\n}\n', i);
+  return src.slice(i, end + 3);
+}
+const ctx = {};
+vm.createContext(ctx);
+vm.runInContext(['normalizeLyricMeta', 'cleanLeadArtistForMatch', 'isStrictLyricMatch'].map(extractFn).join('\n'), ctx);
+const m = (...a) => ctx.isStrictLyricMatch(...a);
+
+test('the same first word alone is not the same artist', () => {
+  assert.equal(m('Love Story', 'Taylor Swift', 'Love Story', 'Taylor Momsen'), false);
+  assert.equal(m('Goodbye', 'Park Hyo Shin', 'Goodbye', 'Park Bom'), false);
+});
+
+test('real matches still pass', () => {
+  assert.equal(m('Sóng Gió', 'ICM', 'Sóng Gió', 'K-ICM, Jack'), true);
+  assert.equal(m('Goodbye', 'Park Hyo Shin', 'Goodbye', 'Park Hyo Shin'), true);
+  assert.equal(m('Goodbye', 'Park Hyo Shin', 'Goodbye', 'Park Hyo-shin'), true);
+});
+
+test('SyncLRC: a named answer must be the song asked for, and the title alone is tried only when rare', () => {
+  const i = src.indexOf('\nfunction fetchSyncLrc(');
+  const body = src.slice(i, src.indexOf('\nfunction parseKaraokeToWords', i));
+  assert.match(body, /if \(gotT && !isStrictLyricMatch\(t, a \|\| gotA, gotT, gotA\)\) return resPair\(null\);/);
+  assert.match(body, /if \(!result && a && require\('\.\/lyrics-match'\)\.specific\(t\)\)/);
+  const { specific } = require('../lyrics-match');
+  assert.equal(specific('Goodbye'), false);
+  assert.equal(specific('Goodbye (안녕)'), false);
+  assert.equal(specific('Someone Like You Tonight'), true);
+});
+
+test('two shared words are not enough when the names have more that differ', () => {
+  assert.equal(m('Goodbye', 'Park Hyo Shin', 'Goodbye', 'Park Shin Hye'), false);
+  assert.equal(m('Sóng Gió', 'ICM x JACK', 'Sóng Gió', 'K-ICM, Jack'), true);
+});

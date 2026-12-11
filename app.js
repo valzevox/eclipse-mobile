@@ -3902,6 +3902,15 @@ function crossfadeOnTrackChange() {
   }
 
   // Looks the song up (/api/stream-info) and gives its stream to the audio element. Resolves false when
+  // Only the stream decides which recording plays; the lyrics wait for that decision (loadSyncedLyrics).
+  const audioMatchPending = new WeakMap();
+  async function audioMatchForStream(track, signal) {
+    // _playingAudio: the official audio this stream plays, null when it plays the song itself. _audio alone is not
+    // enough: it stays remembered after "Play the official audio" is turned off, while the video plays.
+    const lookup = resolveAudioMatch(track, signal).then((am) => { track._playingAudio = am || null; return am; });
+    audioMatchPending.set(track, lookup);
+    try { return await lookup; } finally { if (audioMatchPending.get(track) === lookup) audioMatchPending.delete(track); }
+  }
   async function resolveAudioMatch(track, signal) {
     try {
       if (localStorage.getItem('eclipse_prefer_official_audio') === '0') return null;
@@ -3954,21 +3963,21 @@ function crossfadeOnTrackChange() {
       }
       return { ok: true, direct: true };
     }
-    const am = await resolveAudioMatch(track, signal);
+    const am = await audioMatchForStream(track, signal);
     const useUrl = am ? am.url : resolvedUrl;
     const useId = am ? am.id : resolvedId;
     const useDur = am ? am.duration : (track.duration || 0);
     if (am) {
       if (window.EclipseLog?.info) window.EclipseLog.info(`audio-match ${track.id} -> ${am.id} (${am.duration}s)`);
-      if (state.currentTrack === track && state._lyricsLoadedDur && state._lyricsLoadedDur !== am.duration && typeof reloadLyrics === 'function') {
-        reloadLyrics();
-      }
     }
+    refreshLyricsForAudio(track);
     const buildStreamUrl = (u, idVal, dVal) => `http://127.0.0.1:${state.serverPort}/api/stream-info?url=${encodeURIComponent(u || '')}&id=${encodeURIComponent(idVal || '')}${fresh ? '&fresh=1' : ''}&platform=${track.platform || state.platform}&title=${encodeURIComponent(track.title || '')}&artist=${encodeURIComponent(track.artist || '')}&duration=${encodeURIComponent(dVal || 0)}&thumbnail=${encodeURIComponent(track.thumbnail || '')}`;
     let res = await fetch(buildStreamUrl(useUrl, useId, useDur), { signal });
     let data = await res.json();
     if (am && (!data || !data.success || !data.streamUrl) && currentToken === state.loadToken) {
       track._audio = null;
+      track._playingAudio = null;
+      refreshLyricsForAudio(track);
       res = await fetch(buildStreamUrl(resolvedUrl, resolvedId, track.duration || 0), { signal });
       data = await res.json();
     }
@@ -4182,7 +4191,70 @@ function crossfadeOnTrackChange() {
     syncTvLayout(!!isEmpty);
   }
 
+  // How long the recording that plays is: the official audio when it replaces a music video, else the song itself.
+  // The player corrects track.duration once the file is loaded (durationchange), so this is the last resort only.
+  function lyricsTrackDuration() {
+    if (!state.currentTrack) return 0;
+    const t = state.currentTrack;
+    // once the media itself has told its length, that is what plays (the music video when the official audio
+    // could not be played, though the lookup found one)
+    if (state._mediaDurFor === t && state._mediaDur > 1) return Math.round(state._mediaDur);
+    const rec = '_playingAudio' in t ? t._playingAudio : t._audio;
+    const known = Number((rec && rec.duration) || t.duration) || 0;
+    if (known > 0) return Math.round(known);
+    const a = el.nativeAudio;
+    return a && a.currentSrc && Number.isFinite(a.duration) && a.duration > 0 ? Math.round(a.duration) : 0;
+  }
+  // looks the lyrics up again when they were asked for with another length than what plays now
+  function refreshLyricsForAudio(track) {
+    if (state.currentTrack !== track || !(state._lyricsLoadedDur >= 0)) return; // -1: not asked yet, they will use the right one
+    const dur = lyricsTrackDuration();
+    if (dur > 0 && (!state._lyricsLoadedDur || Math.abs(dur - state._lyricsLoadedDur) > 3)) reloadLyrics();
+  }
+
+  // Reads LRC text into [{ time, text, words? }]: time -1 for plain lines.
+  // A line can carry several times ([00:20][01:20]chorus): it is shown at each. Info tags ([ti:], [ar:]...) are
+  // skipped and [offset:ms] is applied (positive = the lines come earlier).
+  function parseLrcText(lrc) {
+    const out = [];
+    let offset = 0;
+    const META = /^\[(ti|ar|al|au|by|re|ve|la|id|length|lang|hash|sign|qq|total|kana|tool|#)\s*:[^\]]*\]$/i;
+    const TIMES = /^((?:\[\d+:\d+(?:\.\d+)?\]\s*)+)(.*)$/;
+    for (const rawLine of String(lrc || '').split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      const off = /^\[offset\s*:\s*([+-]?\d+)\s*\]$/i.exec(line);
+      if (off) { offset = parseInt(off[1], 10) / 1000; continue; }
+      if (META.test(line)) continue;
+      const m = TIMES.exec(line);
+      if (!m) { out.push({ time: -1, text: line }); continue; }
+      const stamps = [...m[1].matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)].map((x) => parseInt(x[1], 10) * 60 + parseFloat(x[2]));
+      const body = m[2].trim();
+      // enhanced LRC: <mm:ss.xx> before each word gives that word its own time (only meaningful for one line time)
+      const words = stamps.length === 1 && body.includes('<') && window.EclipseLyricsSources ? window.EclipseLyricsSources.parseEnhancedLrcWords(body, stamps[0] + 4) : null;
+      const text = body.includes('<') ? body.replace(/<\d+:\d+(?:\.\d+)?>/g, '').replace(/\s+/g, ' ').trim() : body;
+      if (!text) continue;
+      for (const t of stamps) out.push(words ? { time: t, text, words } : { time: t, text });
+    }
+    if (offset) {
+      const shift = (t) => Math.max(0, Math.round((t - offset) * 1000) / 1000);
+      for (const l of out) {
+        if (l.time < 0) continue;
+        l.time = shift(l.time);
+        if (l.words) l.words = l.words.map((w) => ({ ...w, start: shift(w.start), end: shift(w.end) }));
+      }
+    }
+    // lines given out of order (several times per line): put them in time order, unless plain lines are mixed in
+    if (out.length && out.every((l) => l.time >= 0)) out.sort((a, b) => a.time - b.time);
+    return out;
+  }
+
+  let lyricsLoadSeq = 0;
   async function loadSyncedLyrics(title, artist, token, options) {
+    // two lookups for the same song can overlap: only the newest one may show its answer
+    const seq = ++lyricsLoadSeq;
+    const outdated = () => seq !== lyricsLoadSeq || token !== state.loadToken;
+    state._lyricsLoadedDur = -1;
     if (state.currentTrack && state.currentTrack.platform === 'tiktok') {
       if (el.lyricsContainer) el.lyricsContainer.innerHTML = '';
       return;
@@ -4212,17 +4284,19 @@ function crossfadeOnTrackChange() {
     try {
       // skipping through songs fired one lookup (several lrclib requests) per song and got rate limited
       await new Promise(r => setTimeout(r, 350));
-      if (token !== state.loadToken) return;
+      if (outdated()) return;
+      // which recording plays is decided first: the official audio can be much shorter than the video
+      if (state.currentTrack && (state.currentTrack.title || '') === title) {
+        await audioMatchPending.get(state.currentTrack);
+        if (outdated()) return;
+      }
       const onlineParam = getAdv('online_lyrics', true) ? '1' : '0';
-      const rawDur = state.currentTrack && (state.currentTrack.title || '') === title
-        ? ((state.currentTrack._audio && state.currentTrack._audio.duration) || state.currentTrack.duration || 0)
-        : 0;
-      const dur = Math.round(Number(rawDur) || 0);
+      const dur = state.currentTrack && (state.currentTrack.title || '') === title ? lyricsTrackDuration() : 0;
       state._lyricsLoadedDur = dur;
       const res = await fetch(`http://127.0.0.1:${state.serverPort}/api/lyrics?title=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}&online=${onlineParam}${dur ? `&duration=${dur}` : ''}&source=${lyricsSourcePref()}`);
       const data = await res.json();
 
-      if (token !== state.loadToken || (state.currentTrack && (state.currentTrack.title || '') !== title)) return;
+      if (outdated() || (state.currentTrack && (state.currentTrack.title || '') !== title)) return;
 
       if (!data.success || !data.lyrics) {
         if (el.lyricsStatus) el.lyricsStatus.textContent = '';
@@ -4240,27 +4314,7 @@ function crossfadeOnTrackChange() {
 
       state.isCustomLyrics = !!data.isCustom;
 
-      const raw = data.lyrics;
-      const lines = raw.split('\n');
-      const parsed = [];
-      const lrcRegex = /\[(\d+):(\d+(\.\d+)?)\](.*)/;
-
-      for (const line of lines) {
-        const match = lrcRegex.exec(line);
-        if (match) {
-          const min = parseInt(match[1], 10);
-          const sec = parseFloat(match[2]);
-          const raw = match[4].trim();
-          // enhanced LRC: <mm:ss.xx> before each word gives that word its own time
-          const words = raw.includes('<') && window.EclipseLyricsSources ? window.EclipseLyricsSources.parseEnhancedLrcWords(raw, min * 60 + sec + 4) : null;
-          const text = words ? raw.replace(/<\d+:\d+(?:\.\d+)?>/g, '').replace(/\s+/g, ' ').trim() : raw;
-          if (text) {
-            parsed.push(words ? { time: min * 60 + sec, text, words } : { time: min * 60 + sec, text: text });
-          }
-        } else if (line.trim()) {
-          parsed.push({ time: -1, text: line.trim() });
-        }
-      }
+      const parsed = parseLrcText(data.lyrics);
 
       if (parsed.length === 0) {
         if (el.lyricsStatus) el.lyricsStatus.textContent = '';
@@ -4279,7 +4333,9 @@ function crossfadeOnTrackChange() {
       state.syncedLyricsBase = cloneSyncedLyrics(parsed);
       applyLyricsOffset();
       if (options && options.engineName) {
-        showToast('Đã tìm thấy lời từ ' + options.engineName, 'success');
+        // name the source that really answered: with LRCLIB picked, the others are asked too when it has nothing
+        const realSrc = { lrclib: 'LRCLIB', synclrc: 'SyncLRC', zingmp3: 'Zing MP3', nhaccuatui: 'NhacCuaTui', genius: 'Genius', musixmatch: 'Musixmatch', netease: 'NetEase', kugou: 'KuGou', cache: 'bộ nhớ máy' }[data.source];
+        showToast('Đã tìm thấy lời từ ' + (realSrc && realSrc !== options.engineName ? options.engineName + ' (thực ra từ ' + realSrc + ')' : options.engineName), 'success');
       }
       const hasSyncTimes = parsed.some(p => p.time >= 0);
       if (el.lyricsStatus) el.lyricsStatus.textContent = data.isCustom ? (hasSyncTimes ? 'Custom synced' : 'Custom') : (hasSyncTimes ? 'Synced' : 'Plain');
@@ -4307,7 +4363,7 @@ function crossfadeOnTrackChange() {
       if (el.nativeAudio) updateSyncedLyricsHighlight(el.nativeAudio.currentTime || 0);
       if (!data.isCustom) fetchAndUpgradeWords(title, artist, token);
     } catch (e) {
-      if (token === state.loadToken) {
+      if (!outdated()) {
         if (el.lyricsStatus) el.lyricsStatus.textContent = '';
         if (el.lyricsContainer) {
           el.lyricsContainer.innerHTML = '';
@@ -4643,7 +4699,7 @@ async function fetchAndApplyTranslation() {
       el.btnRomanizeLyrics.classList.remove('hidden');
       el.btnRomanizeLyrics.classList.toggle('active', !!state.romActive);
     }
-    const curProv = localStorage.getItem('eclipse_lyrics_source') || 'lrclib';
+    const curProv = lyricsSourcePref();
     const pill = el.lyricsProviderPill || document.getElementById('lyrics-provider-pill');
     if (pill) {
       const provLabels = { custom: 'Custom', lrclib: 'LRCLIB', synclrc: 'SyncLRC', zingmp3: 'Zing MP3', nhaccuatui: 'NhacCuaTui', genius: 'Genius', musixmatch: 'Musixmatch', netease: 'NetEase', kugou: 'KuGou' };
@@ -4651,18 +4707,13 @@ async function fetchAndApplyTranslation() {
     }
   }
 
-  const CUSTOM_SHIFT_LEAD_SECONDS = 4.0;
-
+  // A line lights at its own time, custom lyrics included. Custom lyrics used to light at the line before's time
+  // (a whole line early); the small 0.25s look-ahead for custom lyrics covers the lag of tapping along.
   function getLineStartTime(idx) {
     const lines = state.syncedLyrics;
     if (idx < 0 || idx >= lines.length) return -1;
     const raw = lines[idx].time;
-    if (raw < 0) return -1;
-    if (!state.isCustomLyrics) return raw;
-    for (let j = idx - 1; j >= 0; j--) {
-      if (lines[j].time >= 0) return lines[j].time;
-    }
-    return Math.max(0, raw - CUSTOM_SHIFT_LEAD_SECONDS);
+    return raw < 0 ? -1 : raw;
   }
 
   function getLineEndTime(idx) {
@@ -6087,15 +6138,6 @@ async function fetchAndApplyTranslation() {
 
       showToast(text ? Tm('Lyrics saved successfully') : Tm('Lyrics removed'), 'info');
       closeCustomLyricsEditor();
-      localStorage.setItem('eclipse_lyrics_source', 'custom');
-      const pill = el.lyricsProviderPill || document.getElementById('lyrics-provider-pill');
-      if (pill) pill.textContent = 'Custom';
-      const sourceLabel = document.getElementById('lyrics-source-label');
-      if (sourceLabel) sourceLabel.textContent = 'Custom';
-      const sourceMenu = document.getElementById('lyrics-source-menu');
-      if (sourceMenu) {
-        sourceMenu.querySelectorAll('.m3-dropdown-option').forEach(o => o.classList.toggle('selected', o.dataset.value === 'custom'));
-      }
       if (isCurrentSong({ title, artist })) loadSyncedLyrics(title, artist, state.loadToken);
     } catch (e) {
       showToast(Tm('Failed to save lyrics: {0}', e.message), 'error');
@@ -6249,15 +6291,6 @@ async function fetchAndApplyTranslation() {
 
       showToast(Tm('Synced lyrics saved'), 'info');
       closeSyncMode();
-      localStorage.setItem('eclipse_lyrics_source', 'custom');
-      const pill = el.lyricsProviderPill || document.getElementById('lyrics-provider-pill');
-      if (pill) pill.textContent = 'Custom';
-      const sourceLabel = document.getElementById('lyrics-source-label');
-      if (sourceLabel) sourceLabel.textContent = 'Custom';
-      const sourceMenu = document.getElementById('lyrics-source-menu');
-      if (sourceMenu) {
-        sourceMenu.querySelectorAll('.m3-dropdown-option').forEach(o => o.classList.toggle('selected', o.dataset.value === 'custom'));
-      }
       if (isCurrentSong({ title, artist })) loadSyncedLyrics(title, artist, state.loadToken);
     } catch (e) {
       showToast(Tm('Failed to save synced lyrics: {0}', e.message), 'error');
@@ -6805,6 +6838,11 @@ async function fetchAndApplyTranslation() {
       const audio = el.nativeAudio;
       if (state.currentTrack && Number.isFinite(audio.duration) && audio.duration > 1) {
         const newDur = Math.round(audio.duration);
+        // the length of what really plays: the lyrics go by it, not by what the official-audio lookup expected
+        state._mediaDur = audio.duration;
+        state._mediaDurFor = state.currentTrack;
+        // after this handler: the length it corrects below is the one the lyrics have to fit
+        setTimeout(refreshLyricsForAudio, 0, state.currentTrack);
         if (Math.abs(audio.duration - (state.currentTrack.duration || 0)) > 1.5) {
           state.currentTrack.duration = newDur;
           const tid = state.currentTrack.id;
@@ -20786,7 +20824,14 @@ async function fetchAndApplyTranslation() {
   })();
 
   // ---- lyrics source (LRCLIB or Genius first) and word timings for word-by-word karaoke ----
-  function lyricsSourcePref() { return localStorage.getItem('eclipse_lyrics_source') || 'lrclib'; }
+  // A song's own saved lyrics are always read first, whatever the source, so "Custom" is no longer a source to
+  // pick: a phone left on it (by saving lyrics, or by cycling the source) goes back to LRCLIB.
+  function releaseStuckCustomSource() {
+    try {
+      if (localStorage.getItem('eclipse_lyrics_source') === 'custom') localStorage.setItem('eclipse_lyrics_source', 'lrclib');
+    } catch (e) {}
+  }
+  function lyricsSourcePref() { releaseStuckCustomSource(); return localStorage.getItem('eclipse_lyrics_source') || 'lrclib'; }
   var CJK_WORD = /[぀-ヿ㐀-䶿一-鿿가-힯]/;
   // the words to show for a line, with their times when the line has them (null: no times)
   function lineTimedWords(line) {
@@ -20821,8 +20866,8 @@ async function fetchAndApplyTranslation() {
     if (!lines.length) return;
     // "Auto" keeps word times the lyrics brought themselves
     if (source === 'auto' && lines.some((l) => Array.isArray(l.words) && l.words.length)) return;
-    const dur = Math.round(Number(state.currentTrack && state.currentTrack.duration) || (el.nativeAudio && el.nativeAudio.duration) || 0);
-    const key = `${artist}\u0000${title}`;
+    const dur = lyricsTrackDuration();
+    const key = `${artist}\u0000${title}\u0000${dur}`;
     let data = wordsSessionCache.get(key);
     if (!data || (data.failed && Date.now() - data.at > 10 * 60 * 1000)) {
       try {
@@ -20965,17 +21010,18 @@ async function fetchAndApplyTranslation() {
     });
   })();
   var reloadLyrics = () => { if (state.currentTrack) loadSyncedLyrics(state.currentTrack.title, state.currentTrack.artist, state.loadToken); };
+  releaseStuckCustomSource();
   wireSettingDropdown('lyrics-source', 'eclipse_lyrics_source', 'lrclib', reloadLyrics);
   wireSettingDropdown('word-source', 'eclipse_word_source', 'auto', reloadLyrics);
 
-  const LYRICS_SOURCES = ['custom', 'lrclib', 'synclrc', 'zingmp3', 'nhaccuatui', 'genius', 'musixmatch', 'netease', 'kugou'];
+  const LYRICS_SOURCES = ['lrclib', 'synclrc', 'zingmp3', 'nhaccuatui', 'genius', 'musixmatch', 'netease', 'kugou'];
   const LYRICS_SOURCE_NAMES = { custom: 'Custom', lrclib: 'LRCLIB', synclrc: 'SyncLRC', zingmp3: 'Zing MP3', nhaccuatui: 'NhacCuaTui', genius: 'Genius', musixmatch: 'Musixmatch', netease: 'NetEase', kugou: 'KuGou' };
 
   const btnCycleSource = el.btnCycleLyricsSource || document.getElementById('btn-cycle-lyrics-source');
   if (btnCycleSource) {
     btnCycleSource.addEventListener('click', (e) => {
       e.stopPropagation();
-      const cur = localStorage.getItem('eclipse_lyrics_source') || 'lrclib';
+      const cur = lyricsSourcePref();
       const idx = LYRICS_SOURCES.indexOf(cur);
       const next = LYRICS_SOURCES[(idx + 1) % LYRICS_SOURCES.length];
       localStorage.setItem('eclipse_lyrics_source', next);

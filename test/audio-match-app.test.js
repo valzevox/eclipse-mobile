@@ -106,5 +106,5 @@ test('d: cached in localStorage -> returns cached match without calling /api/aud
 
 test('e & f: app.js attachStream falls back to original id on error and loadSyncedLyrics uses track._audio.duration', () => {
   assert.ok(appSrc.includes('track._audio = null;') && appSrc.includes('buildStreamUrl(resolvedUrl, resolvedId'));
-  assert.ok(appSrc.includes('state.currentTrack._audio && state.currentTrack._audio.duration'));
+  assert.ok(appSrc.includes("const rec = '_playingAudio' in t ? t._playingAudio : t._audio;") && appSrc.includes('(rec && rec.duration) || t.duration'));
 });
