@@ -103,3 +103,24 @@ test('_extractJsonAfter skips non-assignment mentions and decodes the \\x7b stri
   assert.deepEqual(mgr._extractJsonAfter('x = "ytInitialData"; var ytInitialData = {"a":"}"};', 'ytInitialData'), { a: '}' });
   assert.deepEqual(mgr._extractJsonAfter("initialData.push({data: '\\x7b\\x22a\\x22:1\\x7d'}); ytInitialData = '\\x7b\\x22b\\x22:2\\x7d';", 'ytInitialData'), { b: 2 });
 });
+
+test('lists YouTube fills by itself (mixes, Liked, Watch later, albums) are not synced, own playlists are', async () => {
+  const { mgr } = setup(routes());
+  await mgr.init();
+  await mgr.addAccountFromCookie(COOKIE);
+  mgr.getActiveClient = async () => ({
+    getLibrary: async () => ({ playlists: ['LL', 'WL', 'PLmine'].map((id) => ({ id, title: id })) }),
+    music: { getLibrary: async () => ({ playlists: ['LM', 'SE', 'RDTMAK5uy_supermix', 'RDCLAK5uy_top', 'OLAK5uy_album', 'PLmine2'].map((id) => ({ id, title: id })) }) },
+  });
+  mgr._getPlaylistTracks = async () => [{ id: 'v1', title: 't' }];
+  const lib = await mgr.getUserLibrary();
+  assert.equal(lib.success, true);
+  assert.deepEqual(lib.playlists.map((p) => p.id), ['PLmine', 'PLmine2']);
+});
+
+test('the app sync skips those lists too', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'app.js'), 'utf8');
+  const i = src.indexOf('function syncYoutubePlaylists(');
+  const body = src.slice(i, src.indexOf('window.eclipseSyncYoutubePlaylists', i));
+  assert.match(body, /if \(isAutoList\(pl\.id\)\) continue;/);
+});

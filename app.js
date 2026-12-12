@@ -15936,7 +15936,11 @@ async function fetchAndApplyTranslation() {
       let added = 0;
       let synced = 0;
       const emptyLists = [];
+      // YouTube fills mixes, Liked, Watch later and saved albums by itself: syncing them put songs into Eclipse
+      // playlists that the owner never added (feedback). Only the account's own playlists are synced.
+      const isAutoList = (id) => { const b = String(id || '').replace(/^VL/, ''); return /^(?:LM|LL|WL|SE|FL)$/.test(b) || /^RD/.test(b) || /^OLAK5uy/.test(b); };
       for (const pl of (Array.isArray(res.playlists) ? res.playlists : [])) {
+        if (isAutoList(pl.id)) continue;
         let tracks = Array.isArray(pl.tracks) ? pl.tracks : [];
         if (!tracks.length && pl.id) {
           const listId = String(pl.id).replace(/^VL/, '');

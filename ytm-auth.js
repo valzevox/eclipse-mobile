@@ -13,6 +13,13 @@ const WEB_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KH
 
 const electronSafeStorage = (typeof process !== 'undefined' && process.versions && process.versions.electron) ? require('electron').safeStorage : null;
 
+// playlists the account owner does not fill: Liked music (LM), Liked videos (LL), Watch later (WL), Episodes for
+// later (SE), every mix / radio (RD...: My Supermix, Replay mix, Discover mix, curated RDCLAK lists) and albums (OLAK5uy)
+function isAutoPlaylistId(id) {
+  const bare = String(id || '').replace(/^VL/, '');
+  return /^(?:LM|LL|WL|SE|FL)$/.test(bare) || /^RD/.test(bare) || /^OLAK5uy/.test(bare);
+}
+
 class YtmAuthManager {
   constructor(dataDir, vaultProvider = null) {
     this.dataDir = dataDir;
@@ -708,6 +715,9 @@ class YtmAuthManager {
 
       const playlists = [];
       for (const pl of rawPlaylists) {
+        // lists YouTube fills by itself (mixes, Liked, Watch later, saved albums): their new songs were never added
+        // by the account owner, so they are not synced into Eclipse playlists
+        if (isAutoPlaylistId(pl.id)) { this._log('info', `skip auto list "${pl.title}" (${pl.id})`); continue; }
         const tracks = await this._getPlaylistTracks(client, pl, cookie);
         this._log('info', `playlist "${pl.title}" (${pl.id}): ${tracks.length} tracks`);
         playlists.push({ ...pl, itemCount: pl.itemCount || tracks.length, tracks });
