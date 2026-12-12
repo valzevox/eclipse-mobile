@@ -45,10 +45,10 @@ function server({ lrclib, others = {}, files = {} } = {}) {
     fetchSyncLrc: none('synclrc'), fetchMusixmatchLyrics: none('musixmatch'), fetchNeteaseLyrics: none('netease'),
     fetchKugouLyrics: none('kugou'), fetchZingMp3Lyrics: none('zingmp3'), fetchNhaccuatuiLyrics: none('nhaccuatui'),
     fetchGeniusLyrics: none('genius'),
-    console: { log() {} }, setTimeout, clearTimeout,
+    console: { log() {} }, setTimeout, clearTimeout, path: require('path').posix, CUSTOM_LYRICS_DIR: '/c', LYRICS_DIR: '/l',
   };
   vm.createContext(ctx);
-  vm.runInContext(['lyricsQueryPairs', 'lyricsFitTrack', 'tryPairs', 'handleLyrics'].map((n) => extractFn(n, serverSrc)).join('\n'), ctx);
+  vm.runInContext(['safeVideoId', 'customLyricsPathById', 'fetchedLyricsPathById', 'lyricsQueryPairs', 'lyricsFitTrack', 'tryPairs', 'handleLyrics'].map((n) => extractFn(n, serverSrc)).join('\n'), ctx);
   const ask = async (duration, source = 'lrclib') => {
     let body;
     await ctx.handleLyrics({}, { writeHead() {}, end(b) { body = JSON.parse(b); } }, 'Song', 'Artist', true, duration, source);
@@ -86,7 +86,7 @@ test('server: plain text kept for the video length is looked up again for the au
 test('server: the same when the plain text came from another source than the refused synced lyrics', async () => {
   const s = server({
     lrclib: async () => ({ syncedLyrics: SYNCED, duration: 252 }),
-    others: { musixmatch: async () => ({ syncedLyrics: '', plainLyrics: 'just text' }) },
+    others: { netease: async () => ({ syncedLyrics: '', plainLyrics: 'just text' }) },
   });
   const video = await s.ask(350);
   assert.equal(video.lyrics, 'just text');
@@ -223,7 +223,7 @@ test('app: attachStream and the length correction both refresh the lyrics', () =
 });
 
 // ---------- S2: a source the user picked is checked against the length too ----------
-const PICKED = ['synclrc', 'musixmatch', 'netease', 'kugou', 'zingmp3', 'nhaccuatui'];
+const PICKED = ['synclrc', 'netease', 'kugou', 'zingmp3', 'nhaccuatui'];
 
 for (const src of PICKED) {
   test(`S2 ${src}: synced lyrics 98s off are shown as plain text, not running out of time`, async () => {
@@ -244,8 +244,8 @@ for (const src of PICKED) {
 }
 
 test('S2: the plain text the source gives is preferred over stripping the refused timestamps', async () => {
-  const s = server({ others: { musixmatch: async () => ({ syncedLyrics: SYNCED, plainLyrics: 'the plain text', duration: 252 }) } });
-  const b = await s.ask(350, 'musixmatch');
+  const s = server({ others: { netease: async () => ({ syncedLyrics: SYNCED, plainLyrics: 'the plain text', duration: 252 }) } });
+  const b = await s.ask(350, 'netease');
   assert.equal(b.lyrics, 'the plain text');
   assert.equal(b.fit, 'downgraded');
 });

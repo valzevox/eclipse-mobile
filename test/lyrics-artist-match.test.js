@@ -44,3 +44,11 @@ test('two shared words are not enough when the names have more that differ', () 
   assert.equal(m('Goodbye', 'Park Hyo Shin', 'Goodbye', 'Park Shin Hye'), false);
   assert.equal(m('Sóng Gió', 'ICM x JACK', 'Sóng Gió', 'K-ICM, Jack'), true);
 });
+
+test('a title listed in two scripts ("Thời Không Sai Lệch 错位时空") matches either half, not a remix or another song', () => {
+  assert.equal(m('Thời Không Sai Lệch', 'Ngải Thần', 'thời không sai lệch 错位时空', 'ngải thần'), true);
+  assert.equal(m('错位时空', 'Ngải Thần', 'thời không sai lệch 错位时空', 'ngải thần'), true);
+  assert.equal(m('Thời Không Sai Lệch', 'Ngải Thần', 'thời không sai lệch 错位时空 remix', 'ngải thần'), false);
+  assert.equal(m('Thời Không Sai Lệch', 'Ngải Thần', 'thời không sai lệch 错位时空', 'huyền thương xuan shang'), false);
+  assert.equal(m('Ngải Thần', 'Thời Không Sai Lệch', 'thời không sai lệch 错位时空', 'ngải thần'), false);
+});

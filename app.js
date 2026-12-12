@@ -3719,6 +3719,26 @@ function crossfadeOnTrackChange() {
 
   const shuffleBag = { queue: null, played: new Set(), next: [] }; // see pickShuffleIndex
 
+  // Queue entries are told apart by the object itself, not by the video id: the same song can be in the queue
+  // twice (queued again after it played), and finding it by id always picked the first copy.
+  let queueKeySeq = 0;
+  // a song object already in the queue goes in again as its own copy, with its own key and time added
+  function queueEntryFor(track) {
+    if (!track || !state.queue.includes(track)) return track;
+    return { ...track, _qk: ++queueKeySeq, queuedAt: Date.now() };
+  }
+  // where a song is in the queue: that very entry first, else the copy nearest to [near]
+  function queueIndexOf(track, near = state.queueIndex) {
+    if (!track) return -1;
+    const exact = state.queue.indexOf(track);
+    if (exact >= 0) return exact;
+    let best = -1;
+    state.queue.forEach((t, i) => {
+      if (isSameTrack(t, track) && (best < 0 || Math.abs(i - near) < Math.abs(best - near))) best = i;
+    });
+    return best;
+  }
+
   // A song that can't be played used to stop a whole playlist. When playing through a list (or after Next)
   // it is skipped instead; several failures in a row (offline, say) still stop.
   const SKIP_CONTEXTS = new Set(['playlist', 'favorites', 'album', 'queue', 'history', 'local', 'artist']);
@@ -3826,7 +3846,7 @@ function crossfadeOnTrackChange() {
       if (startIndex >= 0 && startIndex < state.queue.length && isSameTrack(state.queue[startIndex], track)) {
         state.queueIndex = startIndex;
       } else {
-        state.queueIndex = state.queue.findIndex(t => isSameTrack(t, track));
+        state.queueIndex = queueIndexOf(track, startIndex);
       }
       if (state.queueIndex === -1) {
         state.queue.unshift(track);
@@ -3834,7 +3854,7 @@ function crossfadeOnTrackChange() {
       }
       state.queueHistory = [state.queueIndex];
     } else {
-      const existingIndex = state.queue.findIndex(t => isSameTrack(t, track));
+      const existingIndex = queueIndexOf(track);
       if (existingIndex === -1) {
         state.queue.push(track);
         state.queueIndex = state.queue.length - 1;
@@ -3916,8 +3936,11 @@ function crossfadeOnTrackChange() {
       if (localStorage.getItem('eclipse_prefer_official_audio') === '0') return null;
       const plat = (track && track.platform) || state.platform;
       if (plat !== 'youtube' || !track || !track.id) return null;
-      if ('_audio' in track) return track._audio;
       const now = Date.now();
+      if (track._audio) return track._audio;
+      // "not found" is kept for half an hour only: a track saved with it (in the queue, a playlist, the history) was
+      // never looked up again, so a song stayed on its music video after the lookup was fixed
+      if (track._audio === null && track._audioMissAt && now - track._audioMissAt < 30 * 60000) return null;
       let cache = {};
       try { cache = JSON.parse(localStorage.getItem('eclipse_audio_match') || '{}'); } catch (_) {}
       const hit = cache[track.id];
@@ -3926,7 +3949,8 @@ function crossfadeOnTrackChange() {
         return track._audio;
       }
       const ac = new AbortController();
-      const timer = setTimeout(() => ac.abort(), 6000);
+      // two YouTube Music searches (both orders of title and artist) can take more than 6 seconds on a phone
+      const timer = setTimeout(() => ac.abort(), 10000);
       if (signal) {
         if (signal.aborted) ac.abort();
         else signal.addEventListener('abort', () => ac.abort(), { once: true });
@@ -3947,6 +3971,7 @@ function crossfadeOnTrackChange() {
         clearTimeout(timer);
       }
       track._audio = null;
+      track._audioMissAt = now;
       return null;
     } catch (_) {
       return null;
@@ -4277,6 +4302,8 @@ function crossfadeOnTrackChange() {
     state.isCustomLyrics = false;
     // the previous song's translations were shown under the new song's lines until its own translation loaded
     state.currentTranslations = null;
+    // and the previous song's romanization too: it was never cleared nor asked again for the new lines
+    state.currentRomanized = null;
     // the iPhone lock screen / Dynamic Island lyrics (mobile/live-activity.js) follow state.syncedLyrics
     window.dispatchEvent(new Event('eclipse:lyrics'));
     renderMiniLyrics();
@@ -4293,7 +4320,11 @@ function crossfadeOnTrackChange() {
       const onlineParam = getAdv('online_lyrics', true) ? '1' : '0';
       const dur = state.currentTrack && (state.currentTrack.title || '') === title ? lyricsTrackDuration() : 0;
       state._lyricsLoadedDur = dur;
-      const res = await fetch(`http://127.0.0.1:${state.serverPort}/api/lyrics?title=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}&online=${onlineParam}${dur ? `&duration=${dur}` : ''}&source=${lyricsSourcePref()}`);
+      // lyrics are kept by video: id is the video picked (its own lyrics), pid the one that really plays
+      const cur = state.currentTrack && (state.currentTrack.title || '') === title ? state.currentTrack : null;
+      const rec = cur ? ('_playingAudio' in cur ? cur._playingAudio : cur._audio) : null;
+      const idParams = cur && cur.id ? `&id=${encodeURIComponent(cur.id)}&pid=${encodeURIComponent((rec && rec.id) || cur.id)}` : '';
+      const res = await fetch(`http://127.0.0.1:${state.serverPort}/api/lyrics?title=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}&online=${onlineParam}${dur ? `&duration=${dur}` : ''}&source=${lyricsSourcePref()}${idParams}`);
       const data = await res.json();
 
       if (outdated() || (state.currentTrack && (state.currentTrack.title || '') !== title)) return;
@@ -4346,6 +4377,7 @@ function crossfadeOnTrackChange() {
         state.trActive = false;
         state.currentTranslations = null;
       }
+      if (state.romActive) fetchAndApplyRomanize();
       updateLyricsTranslationUI();
       renderLyricsView();
       setLyricsEmpty(false);
@@ -4604,10 +4636,18 @@ function crossfadeOnTrackChange() {
   const lyricsTranslationCache = new Map();
 
   const lyricsRomanizeCache = new Map();
+  // translations and romanizations are one entry per line, so they belong to these exact lines: the same song
+  // with lyrics from another source, a fixed length or an edit has other lines, and the old ones fell out of step
+  function lyricsLinesKey(lines) {
+    let h = 5381;
+    const txt = (lines || []).map((l) => l.text).join('\n');
+    for (let i = 0; i < txt.length; i++) h = ((h * 33) ^ txt.charCodeAt(i)) >>> 0;
+    return `${(lines || []).length}:${h.toString(36)}`;
+  }
 async function fetchAndApplyRomanize() {
   if (!state.currentTrack || !state.syncedLyrics || state.syncedLyrics.length === 0) return;
   const track = state.currentTrack;
-  const cacheKey = String((track.title || "") + "|" + (track.artist || "")).toLowerCase();
+  const cacheKey = String((track.title || "") + "|" + (track.artist || "") + "|" + lyricsLinesKey(state.syncedLyrics)).toLowerCase();
   if (lyricsRomanizeCache.has(cacheKey)) {
     state.currentRomanized = lyricsRomanizeCache.get(cacheKey);
     renderLyricsView();
@@ -4622,9 +4662,11 @@ async function fetchAndApplyRomanize() {
       body: JSON.stringify({ texts })
     });
     const data = await res.json();
-    if (data && data.success && Array.isArray(data.romanized)) {
+    // one entry per line asked, or it cannot be lined up
+    if (data && data.success && Array.isArray(data.romanized) && data.romanized.length === texts.length) {
       lyricsRomanizeCache.set(cacheKey, data.romanized);
-      const curKey = String(((state.currentTrack && state.currentTrack.title) || "") + "|" + ((state.currentTrack && state.currentTrack.artist) || "")).toLowerCase();
+      capMap(lyricsRomanizeCache, 30);
+      const curKey = String(((state.currentTrack && state.currentTrack.title) || "") + "|" + ((state.currentTrack && state.currentTrack.artist) || "") + "|" + lyricsLinesKey(state.syncedLyrics)).toLowerCase();
       if (curKey === cacheKey && state.romActive) {
         state.currentRomanized = data.romanized;
         renderLyricsView();
@@ -4640,7 +4682,7 @@ async function fetchAndApplyTranslation() {
     if (!state.currentTrack || !state.syncedLyrics || state.syncedLyrics.length === 0) return;
     const track = state.currentTrack;
     const lang = state.trLang || 'en';
-    const cacheKey = `${track.title || ''}|${track.artist || ''}|${lang}`.toLowerCase();
+    const cacheKey = `${track.title || ''}|${track.artist || ''}|${lang}|${lyricsLinesKey(state.syncedLyrics)}`.toLowerCase();
 
     if (lyricsTranslationCache.has(cacheKey)) {
       state.currentTranslations = lyricsTranslationCache.get(cacheKey);
@@ -4657,10 +4699,10 @@ async function fetchAndApplyTranslation() {
         body: JSON.stringify({ texts, targetLang: lang })
       });
       const data = await res.json();
-      if (data && data.success && Array.isArray(data.translations)) {
+      if (data && data.success && Array.isArray(data.translations) && data.translations.length === texts.length) {
         lyricsTranslationCache.set(cacheKey, data.translations);
         capMap(lyricsTranslationCache, 30);
-        const curKey = `${(state.currentTrack && state.currentTrack.title) || ''}|${(state.currentTrack && state.currentTrack.artist) || ''}|${state.trLang || 'en'}`.toLowerCase();
+        const curKey = `${(state.currentTrack && state.currentTrack.title) || ''}|${(state.currentTrack && state.currentTrack.artist) || ''}|${state.trLang || 'en'}|${lyricsLinesKey(state.syncedLyrics)}`.toLowerCase();
         if (curKey === cacheKey && state.trActive) {
           state.currentTranslations = data.translations;
           renderLyricsView();
@@ -6096,7 +6138,7 @@ async function fetchAndApplyTranslation() {
     if (el.customLyricsTrackArtist) el.customLyricsTrackArtist.textContent = (state.currentTrack.artist || '');
 
     // the editor stays open across song changes: remember which song it is for
-    customLyricsFor = { title: state.currentTrack.title || '', artist: state.currentTrack.artist || '' };
+    customLyricsFor = { title: state.currentTrack.title || '', artist: state.currentTrack.artist || '', id: state.currentTrack.id || '' };
     if (state.syncedLyrics.length > 0) {
       // keep the timestamps, or fixing a typo in synced lyrics saved them unsynced
       if (el.customLyricsTextarea) el.customLyricsTextarea.value = state.syncedLyrics.map(l => (l.time >= 0 ? `${lrcStamp(l.time)}${l.text}` : l.text)).join('\n');
@@ -6121,11 +6163,12 @@ async function fetchAndApplyTranslation() {
     if (!customLyricsFor || !el.customLyricsTextarea) return;
     const text = el.customLyricsTextarea.value.trim();
 
-    const { title, artist } = customLyricsFor;
+    const { title, artist, id } = customLyricsFor;
 
     try {
+      // kept by the video, not by its name: another video of that name keeps its own lyrics
       const res = await fetch(
-        `http://127.0.0.1:${state.serverPort}/api/save-custom-lyrics?title=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}`,
+        `http://127.0.0.1:${state.serverPort}/api/save-custom-lyrics?title=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}&id=${encodeURIComponent(id || '')}`,
                               {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
@@ -6176,7 +6219,7 @@ async function fetchAndApplyTranslation() {
     syncState.lines = state.syncedLyrics.map(l => ({ text: l.text, time: null }));
     syncState.currentIndex = 0;
     // the overlay stays open when the song ends: the timings belong to this song, not whatever plays at Save
-    syncState.song = { title: state.currentTrack.title || '', artist: state.currentTrack.artist || '' };
+    syncState.song = { title: state.currentTrack.title || '', artist: state.currentTrack.artist || '', id: state.currentTrack.id || '' };
 
     renderSyncLines();
     // the banner shipped with placeholder text and was never filled in
@@ -6274,11 +6317,11 @@ async function fetchAndApplyTranslation() {
     });
     const lrcContent = lrcLines.join('\n');
 
-    const { title, artist } = syncState.song;
+    const { title, artist, id } = syncState.song;
 
     try {
       const res = await fetch(
-        `http://127.0.0.1:${state.serverPort}/api/save-custom-lyrics?title=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}`,
+        `http://127.0.0.1:${state.serverPort}/api/save-custom-lyrics?title=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}&id=${encodeURIComponent(id || '')}`,
                               {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
@@ -6619,7 +6662,8 @@ async function fetchAndApplyTranslation() {
         const prev = h.pop();
         navigatingBack = true;
         try { playTrack(prev); } finally { navigatingBack = false; }
-        const prevIdx = state.queue.findIndex(t => t.id === prev.id || isSameTrack(t, prev));
+        // the copy that played, not the first one with that id
+        const prevIdx = queueIndexOf(prev, state.queueIndex - 1);
         if (prevIdx !== -1) state.queueIndex = prevIdx;
         return;
       }
@@ -8003,7 +8047,10 @@ async function fetchAndApplyTranslation() {
       });
 
       const isMatch = currentCanonicalId && canonicalId === currentCanonicalId;
-      if (isMatch) {
+      // in the queue, only the entry that plays: other copies of the song are other entries
+      if (context === 'queue') {
+        if (isMatch && idx === state.queueIndex) row.classList.add('playing');
+      } else if (isMatch) {
         if (state.currentTrackContext === context && state.currentTrackIndexInContext >= 0) {
           if (state.currentTrackIndexInContext === idx) {
             row.classList.add('playing');
@@ -8284,10 +8331,11 @@ async function fetchAndApplyTranslation() {
       { label: 'Play next', run: () => {
         if (!state.queue.length || state.queueIndex < 0) { playTrack(track); return; }
         state.queue = state.queue.filter((t, i) => i <= state.queueIndex || !isSameTrack(t, track));
-        state.queue.splice(state.queueIndex + 1, 0, track);
+        const entry = queueEntryFor(track);
+        state.queue.splice(state.queueIndex + 1, 0, entry);
         // the filter made a new queue array; keep shuffle's "already heard" list instead of starting over
         if (shuffleBag.queue) shuffleBag.queue = state.queue;
-        shuffleBag.next.push(track);
+        shuffleBag.next.push(entry);
         updateQueueBadge();
         showToast(Tm('Playing next'), 'success');
       } },
@@ -8298,7 +8346,7 @@ async function fetchAndApplyTranslation() {
           showToast(Tm('Already in the queue'), 'info');
           return;
         }
-        state.queue.push(track);
+        state.queue.push(queueEntryFor(track));
         updateQueueBadge();
         showToast(Tm('Added to queue'), 'success');
       } },
@@ -8464,7 +8512,7 @@ async function fetchAndApplyTranslation() {
       if (matches.length === 1) {
         matches[0].classList.add('playing');
       } else if (matches.length > 1) {
-        const targetIdx = String(state.currentTrackIndexInContext);
+        const targetIdx = String(container === el.queueTracksList ? state.queueIndex : state.currentTrackIndexInContext);
         const exact = matches.find(r => r.dataset.trackIndex === targetIdx);
         if (exact) {
           exact.classList.add('playing');
@@ -20828,7 +20876,8 @@ async function fetchAndApplyTranslation() {
   // pick: a phone left on it (by saving lyrics, or by cycling the source) goes back to LRCLIB.
   function releaseStuckCustomSource() {
     try {
-      if (localStorage.getItem('eclipse_lyrics_source') === 'custom') localStorage.setItem('eclipse_lyrics_source', 'lrclib');
+      // Custom is no source to pick, and Musixmatch was taken out (it refuses the app: placeholder tokens)
+      if (/^(custom|musixmatch)$/.test(localStorage.getItem('eclipse_lyrics_source') || '')) localStorage.setItem('eclipse_lyrics_source', 'lrclib');
     } catch (e) {}
   }
   function lyricsSourcePref() { releaseStuckCustomSource(); return localStorage.getItem('eclipse_lyrics_source') || 'lrclib'; }
@@ -21014,7 +21063,7 @@ async function fetchAndApplyTranslation() {
   wireSettingDropdown('lyrics-source', 'eclipse_lyrics_source', 'lrclib', reloadLyrics);
   wireSettingDropdown('word-source', 'eclipse_word_source', 'auto', reloadLyrics);
 
-  const LYRICS_SOURCES = ['lrclib', 'synclrc', 'zingmp3', 'nhaccuatui', 'genius', 'musixmatch', 'netease', 'kugou'];
+  const LYRICS_SOURCES = ['lrclib', 'synclrc', 'zingmp3', 'nhaccuatui', 'genius', 'netease', 'kugou'];
   const LYRICS_SOURCE_NAMES = { custom: 'Custom', lrclib: 'LRCLIB', synclrc: 'SyncLRC', zingmp3: 'Zing MP3', nhaccuatui: 'NhacCuaTui', genius: 'Genius', musixmatch: 'Musixmatch', netease: 'NetEase', kugou: 'KuGou' };
 
   const btnCycleSource = el.btnCycleLyricsSource || document.getElementById('btn-cycle-lyrics-source');

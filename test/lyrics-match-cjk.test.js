@@ -115,3 +115,45 @@ test('a real title ending in Video, Audio or Lyrics keeps that word', () => {
   assert.equal(parseForLyrics('Lost in the Video', 'X').titles[0], 'Lost in the Video');
   assert.equal(parseForLyrics('Song Official Music Video', 'X').titles[0], 'Song');
 });
+
+test('"SONG - ARTIST | OFFICIAL MUSIC VIDEO | VALENTINE 2023" from a label channel tries both orders, never the note', () => {
+  const p = parseForLyrics('GIÓ - JANK | OFFICIAL MUSIC VIDEO | VALENTINE 2023', 'WDM Entertainment');
+  assert.ok(!p.titles.some((t) => /valentine/i.test(t)), p.titles.join(' / '));
+  assert.ok(!p.artists.some((a) => /WDM/i.test(a)), p.artists.join(' / '));
+  const pairs = [[p.titles[0], p.artists[0]], p.alt];
+  assert.ok(pairs.some((x) => x && x[0] === 'GIÓ' && x[1] === 'JANK'), JSON.stringify(pairs));
+});
+
+test('a part shaped "Artist - Song" next to a real second name is not chosen over it', () => {
+  const p = parseForLyrics('JACK - J97 | LIỄU THANH YÊN | Live performance', 'X');
+  assert.ok(!(p.titles[0] === 'J97' && p.artists[0] === 'JACK'), JSON.stringify(p));
+});
+
+test('a [Vietsub] title "Song - Artist | 原名 - 歌手" is read song first, both orders still tried', () => {
+  const { parseForLyrics } = require('../lyrics-match');
+  for (const t of ['[Vietsub] Thời Không Sai Lệch - Ngải Thần | 错位时空 - 艾辰', '[Vietsub] Thời Không Sai Lệch - Ngải Thần | 错位时空']) {
+    const r = parseForLyrics(t, 'Moah - Nhạc Trung Channel');
+    assert.equal(r.titles[0], 'Thời Không Sai Lệch', t);
+    assert.equal(r.artists[0], 'Ngải Thần', t);
+    assert.ok(r.titles.includes('错位时空'), t);
+    assert.deepEqual(r.alt, ['Ngải Thần', 'Thời Không Sai Lệch']);
+  }
+});
+
+test('Chinese uploads: 《》 and 【】 title marks, notes like 【动态歌词】, a notes-only channel, pinyin in brackets', () => {
+  const { parseForLyrics } = require('../lyrics-match');
+  const p = (t, a) => parseForLyrics(t, a);
+  let r = p('艾辰《错位时空》【动态歌词】', 'Lyrics Channel');
+  assert.equal(r.titles[0], '错位时空'); assert.equal(r.artists[0], '艾辰');
+  r = p('《错位时空》- 艾辰', 'X');
+  assert.equal(r.titles[0], '错位时空'); assert.equal(r.artists[0], '艾辰');
+  r = p('周杰伦 Jay Chou【说好的幸福呢】-Official Music Video', '周杰倫 Jay Chou');
+  assert.equal(r.titles[0], '说好的幸福呢'); assert.ok(r.artists.includes('周杰伦'));
+  r = p('【抖音】艾辰 - 错位时空 (动态歌词/Pinyin Lyrics)', '动态歌词');
+  assert.ok(r.titles.includes('错位时空')); assert.ok(r.artists.includes('艾辰'));
+  assert.ok(r.alt, 'both orders are tried when nothing tells');
+  r = p('错位时空 (Cuò Wèi Shí Kōng) - 艾辰 Ai Chen [Pinyin/Vietsub]', 'X');
+  assert.equal(r.titles[0], '错位时空');
+  // a real bracket stays
+  assert.equal(p('错位时空 (Remix) - 艾辰', '某频道').titles.includes('错位时空 (Remix)'), true);
+});

@@ -39,6 +39,7 @@ const lyricsQueryPairsSrc = extractFn('lyricsQueryPairs', serverSrc);
 const lyricsFitTrackSrc = extractFn('lyricsFitTrack', serverSrc);
 const tryPairsSrc = extractFn('tryPairs', serverSrc);
 const handleLyricsSrc = extractFn('handleLyrics', serverSrc);
+const idPathsSrc = ['safeVideoId', 'customLyricsPathById', 'fetchedLyricsPathById'].map((n) => extractFn(n, serverSrc)).join('\n');
 
 function loadLyricsFns(mocks = {}) {
   const calls = [];
@@ -49,7 +50,7 @@ function loadLyricsFns(mocks = {}) {
     norm,
     lyricsCache: new Map(),
     LYRICS_CACHE_TTL: 60000,
-    setTimeout, clearTimeout,
+    setTimeout, clearTimeout, path: require('path').posix, CUSTOM_LYRICS_DIR: '/custom', LYRICS_DIR: '/cache',
     LYRICS_CACHE_VERSION: 3,
     getCachedLyrics: () => null,
     getCustomLyricsPath: () => (mocks.customPath || null),
@@ -99,7 +100,7 @@ function loadLyricsFns(mocks = {}) {
     console: { log: () => {}, warn: () => {}, error: () => {} },
   };
   vm.createContext(ctx);
-  vm.runInContext(`${lyricsQueryPairsSrc}\n${lyricsFitTrackSrc}\n${tryPairsSrc}\n${handleLyricsSrc}`, ctx);
+  vm.runInContext(`${idPathsSrc}\n${lyricsQueryPairsSrc}\n${lyricsFitTrackSrc}\n${tryPairsSrc}\n${handleLyricsSrc}`, ctx);
   return { ...ctx, calls };
 }
 
@@ -158,17 +159,18 @@ test('c: handleLyrics with source=lrclib calls fetchLyricsDirect with original t
   const { handleLyrics, calls } = loadLyricsFns({
     lrclib: () => null,
     synclrc: () => null,
-    musixmatch: () => ({ syncedLyrics: '[00:10.00] Found on Musixmatch' }),
+    netease: () => ({ syncedLyrics: '[00:10.00] Found on NetEase' }),
   });
   const res = makeRes();
   await handleLyrics({}, res, 'JACK - J97 | LIỄU THANH YÊN | Live performance show', 'J97', true, 0, 'lrclib');
   assert.strictEqual(calls[0][0], 'lrclib');
   assert.strictEqual(calls[0][1], 'JACK - J97 | LIỄU THANH YÊN | Live performance show');
   assert.strictEqual(calls[0][2], 'J97');
-  assert.ok(calls.some(c => c[0] === 'musixmatch'), 'should reach Musixmatch when source=lrclib; calls=' + JSON.stringify(calls));
+  assert.ok(calls.some(c => c[0] === 'netease'), 'should reach NetEase when source=lrclib; calls=' + JSON.stringify(calls));
+  assert.ok(!calls.some(c => c[0] === 'musixmatch'), 'Musixmatch is no longer asked');
   assert.strictEqual(res.statusCode, 200);
-  assert.strictEqual(res.body.lyrics, '[00:10.00] Found on Musixmatch');
-  assert.strictEqual(res.body.source, 'musixmatch');
+  assert.strictEqual(res.body.lyrics, '[00:10.00] Found on NetEase');
+  assert.strictEqual(res.body.source, 'netease');
 });
 
 test('d: handleLyrics tries parsed pairs on fallback sources when lrclib returns null', async () => {
@@ -434,10 +436,10 @@ test('S4b: saving empty lyrics deletes the custom file instead of writing an emp
     getCustomLyricsPath: () => '/custom/s.lrc',
     legacyCustomLyricsPath: () => '/custom/legacy.lrc',
     lyricsCache: new Map([['Artist:Song:lrclib', { text: 'x' }]]),
-    MAX_BODY_BYTES: 1e6,
+    MAX_BODY_BYTES: 1e6, path: require('path').posix, CUSTOM_LYRICS_DIR: '/custom', LYRICS_DIR: '/cache',
   };
   vm.createContext(ctx);
-  vm.runInContext(src, ctx);
+  vm.runInContext(idPathsSrc + '\n' + src, ctx);
   const save = (lyrics) => new Promise((resolve) => {
     const req = new EventEmitter();
     const res = makeRes();
@@ -509,5 +511,72 @@ test('S9: all sources are asked at once', async () => {
     lrclib: () => ({ syncedLyrics: LRC(11), plainLyrics: '', duration: 240 }),
   });
   await handleLyrics({}, makeRes(), 'Song', 'Artist', true, 240, 'lrclib');
-  for (const src of ['lrclib', 'musixmatch', 'netease', 'kugou', 'zingmp3']) assert.ok(calls.some((c) => c[0] === src), src);
+  for (const src of ['lrclib', 'netease', 'kugou', 'zingmp3']) assert.ok(calls.some((c) => c[0] === src), src);
+  assert.ok(!calls.some((c) => c[0] === 'musixmatch'), 'Musixmatch is no longer asked');
+});
+
+test('N1: own lyrics kept by video id are used for that video only, not another of the same name', async () => {
+  const mfs = makeMockFs({ '/custom/yt_AAAAAAAAAAA.lrc': '[00:10.00] Mine' });
+  const { handleLyrics } = loadLyricsFns({ fs: mfs, customPath: '/custom/byname.lrc', lrclib: () => ({ syncedLyrics: LRC(11), plainLyrics: '', duration: 240 }) });
+  const a = makeRes();
+  await handleLyrics({}, a, 'Song', 'Artist', true, 240, 'lrclib', 'AAAAAAAAAAA', 'AAAAAAAAAAA');
+  assert.strictEqual(a.body.isCustom, true);
+  assert.match(a.body.lyrics, /Mine/);
+  const b = makeRes();
+  await handleLyrics({}, b, 'Song', 'Artist', true, 240, 'lrclib', 'BBBBBBBBBBB', 'BBBBBBBBBBB');
+  assert.strictEqual(b.body.isCustom, false);
+});
+
+test('N1: fetched lyrics are saved by the id of what plays', async () => {
+  const mfs = makeMockFs({});
+  const { handleLyrics } = loadLyricsFns({ fs: mfs, lrclib: () => ({ syncedLyrics: LRC(11), plainLyrics: '', duration: 240 }) });
+  await handleLyrics({}, makeRes(), 'Song', 'Artist', true, 240, 'lrclib', 'MVMVMVMVMVM', 'AUDIOAUDIOA');
+  assert.ok(Object.keys(mfs.files).some((p) => p.includes('yt_AUDIOAUDIOA_lrclib.lrc')), Object.keys(mfs.files).join(', '));
+});
+
+test('N1: an id that is not a plain video id is ignored and the name is used', async () => {
+  const mfs = makeMockFs({});
+  const { handleLyrics } = loadLyricsFns({ fs: mfs, fetchedPath: '/cache/name.lrc', lrclib: () => ({ syncedLyrics: LRC(11), plainLyrics: '', duration: 240 }) });
+  await handleLyrics({}, makeRes(), 'Song', 'Artist', true, 240, 'lrclib', '../../etc/x', '');
+  assert.ok(!Object.keys(mfs.files).some((p) => p.includes('yt_')), Object.keys(mfs.files).join(', '));
+});
+
+test('N1: saving own lyrics with a video id writes them by id and drops the copy kept by name', async () => {
+  const { EventEmitter } = require('node:events');
+  const files = { '/custom/byname.lrc': '[00:10.00] Old by name' };
+  const ctx = {
+    fs: { promises: {
+      writeFile: async (p, t) => { files[p] = t; },
+      unlink: async (p) => { if (!(p in files)) throw new Error('ENOENT'); delete files[p]; },
+    } },
+    getCustomLyricsPath: () => '/custom/byname.lrc',
+    legacyCustomLyricsPath: () => '/custom/legacy.lrc',
+    lyricsCache: new Map([['yt:AAAAAAAAAAA:AAAAAAAAAAA:lrclib', { text: 'x' }]]),
+    MAX_BODY_BYTES: 1e6, path: require('path').posix, CUSTOM_LYRICS_DIR: '/custom', LYRICS_DIR: '/cache',
+  };
+  vm.createContext(ctx);
+  vm.runInContext(idPathsSrc + '\n' + extractFn('handleSaveCustomLyrics', serverSrc), ctx);
+  await new Promise((resolve) => {
+    const req = new EventEmitter();
+    const res = makeRes();
+    res.end = function () { resolve(); };
+    ctx.handleSaveCustomLyrics(req, res, 'Song', 'Artist', 'AAAAAAAAAAA');
+    req.emit('data', JSON.stringify({ lyrics: '[00:05.00] New' }));
+    req.emit('end');
+  });
+  assert.strictEqual(files['/custom/yt_AAAAAAAAAAA.lrc'], '[00:05.00] New');
+  assert.ok(!('/custom/byname.lrc' in files));
+  assert.strictEqual(ctx.lyricsCache.size, 0);
+});
+
+test('pairs: a title with its Chinese names also asks the Chinese title with the Chinese artist, second', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'server.js'), 'utf8').replace(/\r\n/g, '\n');
+  const i = src.indexOf('\nfunction lyricsQueryPairs(');
+  const fn = src.slice(i, src.indexOf('\n}\n', i) + 3);
+  const ctx = { require: (id) => require(id === './lyrics-match' ? '../lyrics-match' : id), sanitizeForLyrics: (t, a) => ({ cleanTitle: t, cleanArtist: a }) };
+  require('vm').createContext(ctx);
+  require('vm').runInContext(fn, ctx);
+  const pairs = ctx.lyricsQueryPairs('[Vietsub] Thời Không Sai Lệch - Ngải Thần | 错位时空 - 艾辰', 'Moah - Nhạc Trung Channel');
+  assert.deepEqual(JSON.parse(JSON.stringify(pairs.slice(0, 2))), [['Thời Không Sai Lệch', 'Ngải Thần'], ['错位时空', '艾辰']]);
+  assert.ok(pairs.length <= 5);
 });
