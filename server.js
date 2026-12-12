@@ -3738,8 +3738,9 @@ const geniusPlain = (x) => {
   const out = String(t || '').replace(/\[\d+:\d+(?:[.:]\d+)?\]/g, '').replace(/<\d+:\d+(?:[.:]\d+)?>/g, '').split('\n').map((l) => l.trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
   return out.length > 20 ? out : '';
 };
-async function fetchGeniusLyrics(title, artist) {
+async function fetchGeniusLyrics(title, artist, opts = {}) {
   if (!title || !String(artist || '').trim()) return null;
+  const chain = opts.chain !== false;
   const deadline = Date.now() + 15000;
   const timeLeft = () => Date.now() < deadline;
   const want = parseForLyrics(title, artist);
@@ -3817,6 +3818,7 @@ async function fetchGeniusLyrics(title, artist) {
     }
   }
 
+  if (!chain) return null;
   // 3. the same song from the other sources, under the names Genius gave it (plain text: Genius has no timings)
   const titleVariants = [...new Set([canonTitle, cTitle, effTitle].filter(Boolean))];
   const artistVariants = [...new Set([canonArtist, cArtist, effArtist].filter(Boolean))];
@@ -5033,7 +5035,9 @@ async function handleLyrics(req, res, title, artist, allowOnline = true, duratio
       }
       return sendLyrics(null);
     } else if (normSource === 'genius') {
-      rawLyrics = await tryPairs((t, a) => fetchGeniusLyrics(t, a), pairs);
+      // Genius reads the title itself (both orders, the original names): one lookup, then the first pair if it differs
+      rawLyrics = await fetchGeniusLyrics(title, artist);
+      if (!rawLyrics && pairs[0] && (pairs[0][0] !== title || pairs[0][1] !== artist)) rawLyrics = await fetchGeniusLyrics(pairs[0][0], pairs[0][1]);
       successfulBackend = 'genius';
     } else if (PICKED_LYRICS_SOURCES[normSource]) {
       // a source picked by hand is held to the same length check as the automatic chain:
@@ -5137,7 +5141,8 @@ async function handleLyrics(req, res, title, artist, allowOnline = true, duratio
           fitStatus = 'downgraded';
         } else {
           try {
-            const gn = (await fetchGeniusLyrics(cleanT, cleanA)) || (cleanT !== title ? await fetchGeniusLyrics(title, artist) : null);
+            // every other source was asked already: Genius alone, without asking them again under its names
+            const gn = await fetchGeniusLyrics(title, artist, { chain: false });
             if (gn) {
               rawLyrics = gn;
               successfulBackend = 'genius';

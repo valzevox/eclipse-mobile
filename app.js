@@ -4271,6 +4271,11 @@ function crossfadeOnTrackChange() {
     }
     // lines given out of order (several times per line): put them in time order, unless plain lines are mixed in
     if (out.length && out.every((l) => l.time >= 0)) out.sort((a, b) => a.time - b.time);
+    // NetEase and KuGou open with the credits as timed lines ("作词 : 周仁", "作曲 : ..."): they are not sung
+    const CREDIT = /^(?:作词|作詞|作曲|编曲|編曲|制作人|製作人|监制|監製|混音|母带|母帶|和声|和聲|录音|錄音|吉他|贝斯|貝斯|鼓|弦乐|弦樂|出品|发行|發行|统筹|統籌|策划|企划|词|詞|曲|演唱|原唱|OP|SP|Lyricist|Lyrics\s+by|Composer|Composed\s+by|Arranger|Arranged\s+by|Producer|Produced\s+by)\s*[:：]/i;
+    let lead = 0;
+    while (lead < out.length && lead < 15 && CREDIT.test(out[lead].text)) lead++;
+    if (lead && lead < out.length) out.splice(0, lead);
     return out;
   }
 

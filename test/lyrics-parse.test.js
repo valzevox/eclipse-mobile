@@ -65,3 +65,10 @@ test('timed lines with no text are skipped, a single time keeps its word timing'
 test('loadSyncedLyrics uses parseLrcText', () => {
   assert.match(extractFn('loadSyncedLyrics', appSrc), /const parsed = parseLrcText\(data\.lyrics\);/);
 });
+
+test('credits at the top ("作词 : 周仁") are not shown as sung lines; a colon later in the lyrics stays', () => {
+  const r = parse('[00:00.00]作词 : 周仁\n[00:01.00]作曲 : 张博文\n[00:02.00]编曲：某人\n[00:15.00]填不满半排观众的电影\n[00:30.00]曲: 这句其实是歌词');
+  assert.deepEqual(texts(r), ['填不满半排观众的电影', '曲: 这句其实是歌词']);
+  // only credits: nothing is dropped
+  assert.equal(parse('[00:00.00]作词 : 周仁').length, 1);
+});
