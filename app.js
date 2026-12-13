@@ -7305,6 +7305,7 @@ async function fetchAndApplyTranslation() {
 
     if (picked) {
       albumResolved.set(cacheKey, picked);
+      capMap(albumResolved, 200);
     }
     return picked;
   }

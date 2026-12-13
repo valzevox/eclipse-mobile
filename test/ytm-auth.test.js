@@ -124,3 +124,41 @@ test('the app sync skips those lists too', () => {
   const body = src.slice(i, src.indexOf('window.eclipseSyncYoutubePlaylists', i));
   assert.match(body, /if \(isAutoList\(pl\.id\)\) continue;/);
 });
+
+const row = (id) => ({ playlistVideoRenderer: { videoId: id, title: { runs: [{ text: id }] }, shortBylineText: { runs: [{ text: 'A' }] }, lengthSeconds: '200' } });
+const suggestion = (id) => ({ lockupViewModel: { contentId: id, contentType: 'LOCKUP_CONTENT_TYPE_VIDEO', metadata: { lockupMetadataViewModel: { title: { content: id } } } } });
+
+test('a playlist page: its own songs are read, the "Recommended" videos below them are not', () => {
+  const { mgr } = setup([]);
+  const pageData = { contents: { sectionListRenderer: { contents: [
+    { itemSectionRenderer: { contents: [{ playlistVideoListRenderer: { contents: [row('own1'), row('own2'), { continuationItemRenderer: { continuationEndpoint: { continuationCommand: { token: 'MORE_OWN' } } } }] } }] } },
+    { itemSectionRenderer: { contents: [{ shelfRenderer: { title: { simpleText: 'Recommended' }, content: { items: [suggestion('sug1'), suggestion('sug2')] } } },
+      { continuationItemRenderer: { continuationEndpoint: { continuationCommand: { token: 'MORE_SUGGESTIONS' } } } }] } },
+  ] } } };
+  const out = [];
+  mgr._collectTracksFrom(pageData, new Set(), out, '');
+  assert.deepEqual(out.map((t) => t.id), ['own1', 'own2']);
+  assert.equal(mgr._findContinuation(pageData), 'MORE_OWN');
+});
+
+test('a continuation that brings suggestions adds nothing and its token is not followed', () => {
+  const { mgr } = setup([]);
+  const own = { onResponseReceivedActions: [{ appendContinuationItemsAction: { targetId: 'pl-video-list', continuationItems: [row('own3'), suggestion('own4')] } }] };
+  const sug = { onResponseReceivedActions: [{ appendContinuationItemsAction: { targetId: 'browse-feedrecommended', continuationItems: [suggestion('sug3'),
+    { continuationItemRenderer: { continuationEndpoint: { continuationCommand: { token: 'MORE_SUGGESTIONS' } } } }] } }] };
+  const out = [];
+  mgr._collectTracksFrom(own, new Set(), out, '');
+  mgr._collectTracksFrom(sug, new Set(), out, '');
+  assert.deepEqual(out.map((t) => t.id), ['own3', 'own4']);
+  assert.equal(mgr._findContinuation(sug), null);
+});
+
+test('youtubei.js playlists: suggested items (other types) are skipped and an empty page ends the reading', async () => {
+  const { mgr } = setup([]);
+  let pages = 0;
+  const page2 = { items: [{ type: 'CompactVideo', id: 'sugX', title: 'x' }], has_continuation: true, getContinuation: async () => { pages++; return page2; } };
+  const page1 = { items: [{ type: 'PlaylistVideo', id: 'own1', title: { text: 'a' }, author: { name: 'A' }, duration: { seconds: 10 } }, { type: 'LockupView', id: 'sugY' }], has_continuation: true, getContinuation: async () => { pages++; return page2; } };
+  const tracks = await mgr._getPlaylistTracks({ getPlaylist: async () => page1 }, { id: 'PLx' }, '');
+  assert.deepEqual(tracks.map((t) => t.id), ['own1']);
+  assert.equal(pages, 1);
+});

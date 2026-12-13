@@ -583,11 +583,41 @@ class YtmAuthManager {
     walk(obj);
   }
 
-  _collectTracksFrom(obj, seenVids, out, fallbackThumb) {
+  // The parts of a playlist page (or of a continuation answer) that hold the playlist's own songs. Below them
+  // YouTube shows "Recommended" / suggested videos (and loads more of them by continuation): those were synced into
+  // Eclipse playlists as if the owner had added them (feedback), so nothing outside these parts is read.
+  _playlistScopes(obj) {
+    const scopes = [];
+    const hasPlaylistItem = (o) => {
+      let hit = false;
+      const w = (x) => { if (hit || !x || typeof x !== 'object') return; if (Array.isArray(x)) { x.forEach(w); return; } if (x.playlistVideoRenderer) { hit = true; return; } for (const k of Object.keys(x)) w(x[k]); };
+      w(o);
+      return hit;
+    };
     const walk = (o) => {
       if (!o || typeof o !== 'object') return;
       if (Array.isArray(o)) { o.forEach(walk); return; }
-      const lvv = o.lockupViewModel;
+      if (o.playlistVideoListRenderer) { scopes.push(o.playlistVideoListRenderer); return; }
+      if (o.playlistVideoListContinuation) { scopes.push(o.playlistVideoListContinuation); return; }
+      const act = o.appendContinuationItemsAction || o.reloadContinuationItemsCommand;
+      if (act && Array.isArray(act.continuationItems)) {
+        if (/pl-video-list|playlist/i.test(String(act.targetId || '')) || hasPlaylistItem(act.continuationItems)) scopes.push(act.continuationItems);
+        return;
+      }
+      for (const k of Object.keys(o)) walk(o[k]);
+    };
+    walk(obj);
+    return scopes;
+  }
+
+  _collectTracksFrom(obj, seenVids, out, fallbackThumb) {
+    const scopes = this._playlistScopes(obj);
+    // no known playlist part (another page layout): only real playlist rows, never loose video cards
+    const looseOnly = !scopes.length;
+    const walk = (o) => {
+      if (!o || typeof o !== 'object') return;
+      if (Array.isArray(o)) { o.forEach(walk); return; }
+      const lvv = looseOnly ? null : o.lockupViewModel;
       if (lvv && lvv.contentType === 'LOCKUP_CONTENT_TYPE_VIDEO' && lvv.contentId && !seenVids.has(lvv.contentId)) {
         seenVids.add(lvv.contentId);
         const rows = lvv.metadata?.lockupMetadataViewModel?.metadata?.contentMetadataViewModel?.metadataRows || [];
@@ -614,10 +644,14 @@ class YtmAuthManager {
       }
       for (const k of Object.keys(o)) walk(o[k]);
     };
-    walk(obj);
+    if (looseOnly) walk(obj); else scopes.forEach(walk);
   }
 
+  // the "more songs" token of the playlist itself, never the one that loads more suggestions
   _findContinuation(obj) {
+    const scopes = this._playlistScopes(obj);
+    if (!scopes.length) return null;
+    obj = scopes;
     let token = null;
     const walk = (o) => {
       if (!o || typeof o !== 'object' || token) return;
@@ -747,7 +781,10 @@ class YtmAuthManager {
         let plData = await client.getPlaylist(listId);
         let guard = 0;
         while (plData) {
+          const before = tracks.length;
           for (const item of (plData.items || plData.videos || [])) {
+            // only the playlist's own rows: suggested videos come as other item types
+            if (item && item.type && !/^(?:PlaylistVideo|PlaylistPanelVideo)$/.test(item.type)) continue;
             const vid = item?.id || item?.video_id;
             if (!vid || seenVids.has(vid)) continue;
             seenVids.add(vid);
@@ -760,7 +797,7 @@ class YtmAuthManager {
               platform: 'youtube'
             });
           }
-          if (!plData.has_continuation || tracks.length >= MAX || ++guard > 60) break;
+          if (!plData.has_continuation || tracks.length === before || tracks.length >= MAX || ++guard > 60) break;
           plData = await plData.getContinuation();
         }
       } catch (e) { this._log('warn', `getPlaylist(${listId}): ${e.message}`); }
