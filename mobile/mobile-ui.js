@@ -58,15 +58,19 @@
     if (dragY > 0 && !panel.classList.contains('is-dragging')) panel.classList.add('is-dragging');
     if (!dragRaf) dragRaf = requestAnimationFrame(() => { dragRaf = 0; if (startY !== null) panel.style.transform = dragY > 0 ? `translateY(${dragY}px)` : ''; });
   }, { passive: true });
-  panel.addEventListener('touchend', (e) => {
+  const endPanelDrag = (e) => {
     if (startY === null) return;
-    const dy = e.changedTouches[0].clientY - startY;
+    // a touch the system took over (a notification, a call, a gesture) ends with touchcancel: the sheet must not
+    // stay half moved with the drag class on
+    const dy = e.type === 'touchcancel' ? 0 : e.changedTouches[0].clientY - startY;
     if (dragRaf) { cancelAnimationFrame(dragRaf); dragRaf = 0; }
     panel.classList.remove('is-dragging');
     panel.style.transform = '';
     startY = null;
     if (dy > 110) closeSheet();
-  });
+  };
+  panel.addEventListener('touchend', endPanelDrag);
+  panel.addEventListener('touchcancel', endPanelDrag);
 
   // Picked images and videos (background, banner, song covers) are saved as file URLs, and those change when
   // iOS moves the app container (every update or reinstall). Rebuild each saved one from its file name, then

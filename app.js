@@ -8438,7 +8438,9 @@ async function fetchAndApplyTranslation() {
       return;
     }
 
-    const itemHeight = 64;
+    // the real row height, measured once rows exist: the list used a fixed 64px while phone rows are taller
+    // (about 69px), so every time the visible slice moved the padding above it was off and the rows jumped
+    let itemHeight = container._rowH || 64;
     const overscan = 15;
     
     function renderChunk() {
@@ -8475,6 +8477,17 @@ async function fetchAndApplyTranslation() {
       container.style.paddingBottom = `${(tracks.length - endIndex) * itemHeight}px`;
       container.appendChild(fragment);
       container._hasInitialRendered = true;
+      const rows = container.children;
+      if (rows.length >= 2) {
+        const step = rows[1].offsetTop - rows[0].offsetTop;
+        if (step > 20 && Math.abs(step - itemHeight) >= 1) {
+          itemHeight = step;
+          container._rowH = step;
+          // keep the same rows on screen, now with padding of the right size
+          container.style.paddingTop = `${startIndex * itemHeight}px`;
+          container.style.paddingBottom = `${(tracks.length - endIndex) * itemHeight}px`;
+        }
+      }
       highlightPlayingRow();
     }
     
@@ -9719,7 +9732,11 @@ async function fetchAndApplyTranslation() {
         }
       } catch (e) {}
 
-      if (isDragging) {
+      // the gesture is over: from here on the list scrolls again whatever the finger touches first (isDragging
+      // stayed true after a reorder, so a touch that began on a button or between rows could not scroll the list)
+      const wasDragging = isDragging;
+      isDragging = false;
+      if (wasDragging) {
         let targetSlotDy = 0;
         if (targetIndex >= 0 && targetIndex < itemMetrics.length && targetIndex !== startIndex) {
           targetSlotDy = itemMetrics[targetIndex].top - draggedStartTop;
@@ -9782,7 +9799,7 @@ async function fetchAndApplyTranslation() {
 
     container.addEventListener('pointerdown', onPointerDown);
     // once a held row is lifted the finger moves it, so the list must not scroll underneath
-    container.addEventListener('touchmove', (e) => { if (isDragging) e.preventDefault(); }, { passive: false });
+    container.addEventListener('touchmove', (e) => { if (isDragging && draggedItem) e.preventDefault(); }, { passive: false });
   }
 
   initListReordering({
