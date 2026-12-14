@@ -399,7 +399,8 @@ function startVisualizers() {
         }
         if (nextPrefetchDue(cur, dur) && !state.nextTrackPrefetched) {
           state.nextTrackPrefetched = true;
-          prefetchNextQueueTrack();
+          // a function of app.js's closure: not in scope here (calling it by name threw, so the next song was never fetched early)
+          if (prefetchNextQueueTrackFn) prefetchNextQueueTrackFn();
         }
         if (state.isRightPanelOpen || state.isTvKaraokeOpen) {
           updateSyncedLyricsHighlight(cur);

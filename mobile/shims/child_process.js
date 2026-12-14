@@ -123,6 +123,12 @@ async function downloadRanges(url, headers, signal, size) {
 
 // Android plays Opus (WebM) natively; set by bridge.js. iOS keeps the AAC stream.
 const playsOpus = () => !!globalThis.__eclipsePlaysOpus;
+// On some networks YouTube marks the Opus links it hands the phone (pcm2cms) and refuses (403) every range after the
+// first MiB, while the HLS AAC segments still download. Every song then downloaded part of the Opus file, failed and
+// started again on AAC. After such a refusal the Opus file is not tried again for a while.
+const OPUS_REFUSED_MS = 30 * 60 * 1000;
+let opusRefusedAt = 0;
+const opusRefused = () => Date.now() - opusRefusedAt < OPUS_REFUSED_MS;
 
 async function download(args, target, signal) {
   const audio = await ex.resolveAudio(target);
@@ -133,8 +139,9 @@ async function download(args, target, signal) {
   let out = named(audio.ext);
   let size;
   // full-quality Opus when the extractor found it; any failure falls back to the stream below
-  const opus = audio.opus && playsOpus() ? await downloadRanges(audio.opus.url, audio.headers, signal, audio.opus.size).catch((e) => {
+  const opus = audio.opus && playsOpus() && !opusRefused() ? await downloadRanges(audio.opus.url, audio.headers, signal, audio.opus.size).catch((e) => {
     if (signal && signal.aborted) throw e;
+    if (e && e.status === 403) opusRefusedAt = Date.now();
     console.warn('[eclipse] Opus download failed, using AAC', e && e.message);
     return null;
   }) : null;
@@ -167,4 +174,4 @@ function spawn(bin, args) {
   return fakeProcess(async () => { throw new Error(`unsupported yt-dlp call: ${args.join(' ')}`); });
 }
 
-module.exports = { joinSegments, spawn, execFile: () => { throw new Error('execFile is not available on iOS'); } };
+module.exports = { joinSegments, spawn, _opusRefused: opusRefused, _resetOpusRefused: () => { opusRefusedAt = 0; }, execFile: () => { throw new Error('execFile is not available on iOS'); } };

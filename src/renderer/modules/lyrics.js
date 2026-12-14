@@ -241,7 +241,9 @@ async function loadSyncedLyrics(title, artist, token, options) {
     }
 
     state.syncedLyricsBase = cloneSyncedLyrics(parsed);
+    state._lyricsFor = { track: state.currentTrack, custom: !!data.isCustom, srcDur: Number(data.srcDur) || 0 };
     applyLyricsOffset();
+    measureLyricsLeadIn(state.currentTrack);
     if (options && options.engineName) {
       // name the source that really answered: with LRCLIB picked, the others are asked too when it has nothing
       const realSrc = { lrclib: 'LRCLIB', synclrc: 'SyncLRC', zingmp3: 'Zing MP3', nhaccuatui: 'NhacCuaTui', genius: 'Genius', musixmatch: 'Musixmatch', netease: 'NetEase', kugou: 'KuGou', cache: 'bộ nhớ máy' }[data.source];
@@ -1917,9 +1919,82 @@ function updateLyricsOffsetUI() {
   }
 }
 
+// Some uploads (the official audio of "Bạc Phận": 4.8 s) start with seconds of silence the release the lyrics were
+// timed to does not have, so the lyrics ran that far ahead of the music. The first ~256 KB of what plays are decoded
+// (some tens of ms) to find where the sound starts.
+const LEAD_IN_BYTES = 256 * 1024;
+const leadInBySrc = new Map();
+
+function leadInSilence(samples, sampleRate) {
+  const win = Math.max(1, Math.round(sampleRate * 0.05));
+  for (let i = 0; i + win <= samples.length; i += win) {
+    let e = 0;
+    for (let j = i; j < i + win; j++) e += samples[j] * samples[j];
+    // -60 dB RMS: quieter than any intro, louder than the digital silence of padding
+    if (e / win > 1e-6) return i / sampleRate;
+  }
+  return null;
+}
+
+async function readLeadInBytes(src) {
+  const res = await fetch(src, { headers: { Range: `bytes=0-${LEAD_IN_BYTES - 1}` } });
+  if (!res.ok || !res.body) return null;
+  const reader = res.body.getReader();
+  const parts = [];
+  let size = 0;
+  while (size < LEAD_IN_BYTES) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value);
+    size += value.length;
+  }
+  try { reader.cancel(); } catch (_) {}
+  const out = new Uint8Array(Math.min(size, LEAD_IN_BYTES));
+  let at = 0;
+  for (const p of parts) { const n = Math.min(p.length, out.length - at); out.set(p.subarray(0, n), at); at += n; if (at >= out.length) break; }
+  return out.buffer;
+}
+
+async function measureLyricsLeadIn(track) {
+  const a = el.nativeAudio;
+  const src = a && a.currentSrc;
+  if (!track || !src || typeof OfflineAudioContext === 'undefined') return;
+  let lead = leadInBySrc.get(src);
+  if (lead === undefined) {
+    lead = null;
+    try {
+      const buf = await readLeadInBytes(src);
+      if (buf && buf.byteLength) {
+        const decoded = await new OfflineAudioContext(1, 8000, 8000).decodeAudioData(buf);
+        lead = leadInSilence(decoded.getChannelData(0), decoded.sampleRate);
+      }
+    } catch (_) { lead = null; }
+    if (leadInBySrc.size > 50) leadInBySrc.clear();
+    leadInBySrc.set(src, lead);
+  }
+  if (state.currentTrack !== track || !el.nativeAudio || el.nativeAudio.currentSrc !== src) return;
+  if (state._leadInFor !== track || state._leadIn !== lead) {
+    state._leadInFor = track;
+    state._leadIn = lead;
+    applyLyricsOffset();
+  }
+}
+
+// the seconds the lyrics are moved for the silence at the start of what plays (0 when they already count it)
+function lyricsLeadInShift(track) {
+  if (!track || state._leadInFor !== track) return 0;
+  const lead = Number(state._leadIn) || 0;
+  const info = state._lyricsFor && state._lyricsFor.track === track ? state._lyricsFor : null;
+  if (!info || info.custom || lead < 0.8 || lead > 10) return 0;
+  // lyrics timed to a release as long as this upload were timed with its padding
+  const dur = lyricsTrackDuration();
+  if (info.srcDur > 0 && dur > 0 && Math.abs(dur - info.srcDur) < lead / 2) return 0;
+  return Math.round(lead * 10) / 10;
+}
+
 function applyLyricsOffset() {
   if (!Array.isArray(state.syncedLyricsBase)) return;
-  const offset = getLyricsOffset(state.currentTrack);
+  const offset = getLyricsOffset(state.currentTrack) + (typeof lyricsLeadInShift === 'function' ? lyricsLeadInShift(state.currentTrack) : 0);
   state.syncedLyrics = state.syncedLyricsBase.map((l) => ({
     ...l,
     time: l.time < 0 ? -1 : l.time + offset,

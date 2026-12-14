@@ -2,6 +2,9 @@
 // Shared state of the app shell (app.js): bindings that app.js and modules/*.js both use. app.js assigns them at startup.
 // Loaded as a classic script before app.js; shares the page's global scope with it.
 
+// app.js's prefetchNextQueueTrack (a function of its closure), for the progress loop in modules/visualizer.js
+let prefetchNextQueueTrackFn = null;
+
 const THUMB_FALLBACK = "if(window.eclipseArtNext){window.eclipseArtNext(this)}else if(this.dataset.full&&this.src!==this.dataset.full){this.src=this.dataset.full}else{this.style.visibility='hidden'}";
 const LiquidMotion = {
   setAnchor(element, triggerEl, axis = 'x') {

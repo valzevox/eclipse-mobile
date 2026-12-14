@@ -1128,6 +1128,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Each look-up starts yt-dlp, which can run a JavaScript runtime at full CPU (#16), so the computer
     // only looks up the one song that plays next, and only near the end of this one. Phones download
     // whole songs to play them, so they start on that halfway through.
+    prefetchNextQueueTrackFn = prefetchNextQueueTrack;
     function prefetchNextQueueTrack() {
       const nextTrack = state.isShuffle ? planShuffleNext() : (state.queue && state.queue.slice(state.queueIndex + 1).find((t) => !isBlocked(t)));
       if (!nextTrack || nextTrack.platform === 'local' || !(nextTrack.url || nextTrack.id)) return;
@@ -1278,6 +1279,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         state._mediaDurFor = state.currentTrack;
         // after this handler: the length it corrects below is the one the lyrics have to fit
         setTimeout(refreshLyricsForAudio, 0, state.currentTrack);
+        // the silence at the start of what now plays moves the lyrics (measured once per source)
+        if (typeof measureLyricsLeadIn === 'function') measureLyricsLeadIn(state.currentTrack);
         if (Math.abs(audio.duration - (state.currentTrack.duration || 0)) > 1.5) {
           state.currentTrack.duration = newDur;
           const tid = state.currentTrack.id;

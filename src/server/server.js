@@ -4846,7 +4846,9 @@ async function handleAudioMatch(req, res, parsedUrl) {
           // only the own uploads of the artist: its channel, its Topic channel, or the channel of the music video itself.
           // Fan channels put up lofi and remix versions as "Audio Lyrics" without saying so in the title
           // ("Gió - JanK x KProx | Audio Lyric Video" is the lofi version, 217s).
-          const nm = typeof normMeta === 'function' ? normMeta : norm;
+          // neither normMeta nor norm exists here: the ReferenceError was swallowed by the catch below, so this
+          // whole fallback never found an upload. Accents and punctuation dropped, so "Sơn Tùng M-TP" = "son tung mtp".
+          const nm = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
           const ch = nm(String(v.artist || '').replace(/\s*-\s*Topic$/i, ''));
           const ownChannel = ch && (ch === nm(artist) || ch === nm(item.artistCand) || (parsed.artists || []).some((a) => ch === nm(a)));
           if (!ownChannel) return false;
@@ -4919,7 +4921,7 @@ async function handleLyrics(req, res, title, artist, allowOnline = true, duratio
     } else {
       const cFit = duration > 0 ? (cached.fit === 'downgraded' ? 'downgraded' : 'ok') : 'no-duration';
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({ success: true, lyrics: cached.text, isCustom: cached.isCustom || false, source: cached.source || (cached.isCustom ? 'custom' : 'cache'), fit: cFit }));
+      return res.end(JSON.stringify({ success: true, lyrics: cached.text, isCustom: cached.isCustom || false, source: cached.source || (cached.isCustom ? 'custom' : 'cache'), fit: cFit, srcDur: Number(cached.srcDur) || 0 }));
     }
   }
 
@@ -4928,8 +4930,10 @@ async function handleLyrics(req, res, title, artist, allowOnline = true, duratio
   const inFlightEntry = { promise: lyricsPromise, trackDur: duration };
   lyricsCache.set(cacheKey, inFlightEntry);
   let outcome = null;
-  const sendLyrics = (lyrics, isCustom = false, lyricsSource = null, fit = null) => {
-    outcome = { success: true, lyrics, isCustom, source: lyricsSource || (isCustom ? 'custom' : null), fit: fit || (duration > 0 ? 'ok' : 'no-duration') };
+  const sendLyrics = (lyrics, isCustom = false, lyricsSource = null, fit = null, srcDur = 0) => {
+    // srcDur: the length of the release the lyrics were timed to (0 = unknown); the page uses it to tell padding
+    // at the start of the playing upload apart from an intro the lyrics already count
+    outcome = { success: true, lyrics, isCustom, source: lyricsSource || (isCustom ? 'custom' : null), fit: fit || (duration > 0 ? 'ok' : 'no-duration'), srcDur: Number(srcDur) || 0 };
     resolveLyrics(outcome);
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify(outcome));
@@ -4994,7 +4998,7 @@ async function handleLyrics(req, res, title, artist, allowOnline = true, duratio
           if (lyricsCache.get(cacheKey) === inFlightEntry) {
             lyricsCache.set(cacheKey, { text: diskLyrics, isCustom: false, source: 'cache', trackDur: duration, srcDur, fit: cFit });
           }
-          return sendLyrics(diskLyrics, false, 'cache', cFit);
+          return sendLyrics(diskLyrics, false, 'cache', cFit, srcDur);
         }
       } catch (e) {
         if (e && e.stale) {
@@ -5165,7 +5169,7 @@ async function handleLyrics(req, res, title, artist, allowOnline = true, duratio
       if (lyricsCache.get(cacheKey) === inFlightEntry) {
         lyricsCache.set(cacheKey, { text: rawLyrics, isCustom: false, source: successfulBackend || normSource || null, trackDur: duration, srcDur: Number(successfulSrcDur) || 0, fit: outFit });
       }
-      return sendLyrics(rawLyrics, false, successfulBackend || normSource || null, outFit);
+      return sendLyrics(rawLyrics, false, successfulBackend || normSource || null, outFit, successfulSrcDur);
     }
 
     if (lyricsCache.get(cacheKey) === inFlightEntry) {

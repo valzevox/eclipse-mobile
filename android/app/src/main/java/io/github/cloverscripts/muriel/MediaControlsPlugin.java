@@ -148,6 +148,13 @@ public class MediaControlsPlugin extends Plugin {
     public void load() {
         instance = this;
         Context ctx = getContext();
+        // A Google session left in the WebView cookie jar by an earlier sign-in (before it was cleared after login)
+        // would ride along on every anonymous YouTube request the in-app server makes: see clearLoginCookieJar.
+        clearLoginCookieJar();
+        // Keep Capacitor's default cookie handler (CapacitorCookies installs the WebView CookieManager for every native
+        // request). Turning it off (a null default cookie handler) made YouTube refuse the official-audio stream on
+        // phones even signed out: the music video with its intro played and the lyrics ran ahead. Only the sign-in
+        // session must stay out of the jar, which clearLoginCookieJar() takes care of.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(CHANNEL, "Playback", NotificationManager.IMPORTANCE_LOW);
             channel.setDescription("The song that's playing, with play, pause and skip");
@@ -812,6 +819,9 @@ public class MediaControlsPlugin extends Plugin {
                         if (loginDialog.isShowing()) {
                             loginDialog.dismiss();
                         }
+                        // the cookie is handed to the server, which keeps its own copy per account and signs its
+                        // requests itself; the jar must not keep it (see clearLoginCookieJar)
+                        clearLoginCookieJar();
                         call.resolve(ret);
                     }
 
@@ -825,6 +835,7 @@ public class MediaControlsPlugin extends Plugin {
                 loginDialog.setOnCancelListener(dialog -> {
                     if (!resolved[0]) {
                         resolved[0] = true;
+                        clearLoginCookieJar();
                         JSObject ret = new JSObject();
                         ret.put("success", false);
                         ret.put("cancelled", true);
@@ -852,6 +863,19 @@ public class MediaControlsPlugin extends Plugin {
                 call.reject("Failed to open login dialog: " + ex.getMessage());
             }
         });
+    }
+
+    // Capacitor's CapacitorCookies plugin installs the WebView CookieManager as the default java.net cookie handler,
+    // so every native request (CapacitorHttp, which the in-app server's https shim uses) carries the WebView's cookies.
+    // A Google sign-in left in the jar made all of the server's anonymous YouTube / YouTube Music calls half signed in
+    // (cookies without the SAPISIDHASH header): the official-audio lookup failed, the music video with its intro
+    // played and the lyrics ran ahead, and other fixed bugs came back only after signing in. Signed-in calls send
+    // the saved account cookie themselves (ytm-auth.js), so the jar is never needed after the login dialog.
+    private static void clearLoginCookieJar() {
+        try {
+            CookieManager cm = CookieManager.getInstance();
+            cm.removeAllCookies(done -> cm.flush());
+        } catch (Exception ignored) {}
     }
 
     private boolean unrestricted() {

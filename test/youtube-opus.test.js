@@ -26,7 +26,7 @@ Module._load = function (request, parent, ...rest) {
   return realLoad.call(this, request, parent, ...rest);
 };
 
-const { spawn } = require('../mobile/shims/child_process');
+const { spawn, _resetOpusRefused, _opusRefused } = require('../mobile/shims/child_process');
 
 // ---- a fake YouTube ----
 const OPUS = 'https://rr1.googlevideo.com/videoplayback?itag=251&c=VISIONOS';
@@ -83,7 +83,7 @@ function runDownload() {
 }
 
 const warn = console.warn;
-beforeEach(() => { written.clear(); requested = []; opusSize = (1 << 20) + 5; opusStatus = 200; opusShort = false; globalThis.__eclipsePlaysOpus = true; console.warn = () => {}; });
+beforeEach(() => { written.clear(); requested = []; opusSize = (1 << 20) + 5; opusStatus = 200; opusShort = false; globalThis.__eclipsePlaysOpus = true; _resetOpusRefused(); console.warn = () => {}; });
 afterEach(() => { console.warn = warn; });
 
 test('Android gets the whole Opus file, fetched in 1 MiB ranges', async () => {
@@ -115,4 +115,22 @@ test('iPhone keeps the AAC stream and never asks for Opus', async () => {
   await runDownload();
   assert.ok(written.has('/data/cache/abc.temp.aac'));
   assert.equal(requested.some((u) => u.startsWith(OPUS)), false);
+});
+
+test('after YouTube refuses the Opus file, the next songs go straight to AAC', async () => {
+  opusStatus = 403;
+  await runDownload();
+  assert.equal(_opusRefused(), true);
+  requested = [];
+  written.clear();
+  opusStatus = 200;
+  await runDownload();
+  assert.equal(requested.some((u) => u.startsWith(OPUS)), false);
+  assert.ok(written.has('/data/cache/abc.temp.aac'));
+});
+
+test('a cut-off file (not a refusal) does not stop the next song trying Opus', async () => {
+  opusShort = true;
+  await runDownload();
+  assert.equal(_opusRefused(), false);
 });

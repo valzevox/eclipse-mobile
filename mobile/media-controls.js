@@ -65,11 +65,11 @@ module.exports = function mediaControls() {
           landscape,
           hasPermission: !!(info && info.hasPermission),
           setting,
-          playing,
+          playing: !!c.state.isPlaying,
           appForeground,
           pausedForMs: 0,
         });
-        plugin.setOverlay({ show: res.show, title: t.title || '', artist: t.artist || '', playing }).catch(() => {});
+        plugin.setOverlay({ show: res.show, title: t.title || '', artist: t.artist || '', playing: !!c.state.isPlaying }).catch(() => {});
       }).catch(() => {});
     }
   }
