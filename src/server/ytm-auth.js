@@ -5,7 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { Innertube } = require('youtubei.js');
 const isMobile = typeof process !== 'undefined' && process.versions && process.versions.mobile;
-const logger = isMobile ? console : ((typeof __dirname !== 'undefined' && typeof fs !== 'undefined' && typeof fs.existsSync === 'function' && fs.existsSync(path.join(__dirname, 'logger.js'))) ? require('./logger') : console);
+const logger = isMobile ? console : ((typeof __dirname !== 'undefined' && typeof fs !== 'undefined' && typeof fs.existsSync === 'function' && fs.existsSync(path.join(__dirname, '..', 'shared', 'logger.js'))) ? require('../shared/logger') : console);
 
 const DEFAULT_NAME = 'YouTube User';
 const WEB_CLIENT_VERSION = '2.20261206.00.00';

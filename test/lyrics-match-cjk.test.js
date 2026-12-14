@@ -2,7 +2,7 @@
 // S5: Korean, Japanese and Chinese titles find the right song and artist
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseForLyrics, pickBest, norm } = require('../lyrics-match');
+const { parseForLyrics, pickBest, norm } = require('../src/shared/lyrics-match');
 
 test('K-pop and J-pop video titles become song + artist', () => {
   const cases = [
@@ -130,7 +130,7 @@ test('a part shaped "Artist - Song" next to a real second name is not chosen ove
 });
 
 test('a [Vietsub] title "Song - Artist | 原名 - 歌手" is read song first, both orders still tried', () => {
-  const { parseForLyrics } = require('../lyrics-match');
+  const { parseForLyrics } = require('../src/shared/lyrics-match');
   for (const t of ['[Vietsub] Thời Không Sai Lệch - Ngải Thần | 错位时空 - 艾辰', '[Vietsub] Thời Không Sai Lệch - Ngải Thần | 错位时空']) {
     const r = parseForLyrics(t, 'Moah - Nhạc Trung Channel');
     assert.equal(r.titles[0], 'Thời Không Sai Lệch', t);
@@ -141,7 +141,7 @@ test('a [Vietsub] title "Song - Artist | 原名 - 歌手" is read song first, bo
 });
 
 test('Chinese uploads: 《》 and 【】 title marks, notes like 【动态歌词】, a notes-only channel, pinyin in brackets', () => {
-  const { parseForLyrics } = require('../lyrics-match');
+  const { parseForLyrics } = require('../src/shared/lyrics-match');
   const p = (t, a) => parseForLyrics(t, a);
   let r = p('艾辰《错位时空》【动态歌词】', 'Lyrics Channel');
   assert.equal(r.titles[0], '错位时空'); assert.equal(r.artists[0], '艾辰');

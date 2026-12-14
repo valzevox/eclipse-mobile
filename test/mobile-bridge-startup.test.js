@@ -10,7 +10,7 @@ const crypto = require('node:crypto');
 const ROOT = path.resolve(__dirname, '..');
 
 test('Case A: ytm-auth.js evaluates in browser/mobile context without __dirname', () => {
-  const ytmAuthCode = fs.readFileSync(path.join(ROOT, 'ytm-auth.js'), 'utf8');
+  const ytmAuthCode = fs.readFileSync(path.join(ROOT, 'src', 'server', 'ytm-auth.js'), 'utf8');
 
   // Strict sandbox without __dirname, __filename, or native require
   const customLogs = [];
@@ -311,7 +311,7 @@ test('Case E: First-party mobile shim isolation & zero desktop leaks in bundle',
 
 test('Case D: Desktop Electron environment preserves native logger', () => {
   // Verify standard node/desktop evaluation still loads and uses logger properly
-  const ytmAuthPath = path.join(ROOT, 'ytm-auth.js');
+  const ytmAuthPath = path.join(ROOT, 'src', 'server', 'ytm-auth.js');
   const YtmAuth = require(ytmAuthPath);
   assert.equal(typeof YtmAuth, 'function');
   const instance = new YtmAuth(path.join(ROOT, '.test-data'));

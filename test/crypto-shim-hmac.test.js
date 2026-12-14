@@ -33,7 +33,7 @@ test('the Zing MP3 signature is computed the same way as on desktop', () => {
 test('Zing cookies are read whether set-cookie is a list (Node) or one joined string (mobile)', () => {
   const fs = require('node:fs');
   const path = require('node:path');
-  const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8').replace(/\r\n/g, '\n');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'server', 'server.js'), 'utf8').replace(/\r\n/g, '\n');
   const line = src.split('\n').find((l) => l.includes("const setCookies = Array.isArray(rawCookies)"));
   assert.ok(line);
   const read = (rawCookies) => new Function('rawCookies', `${line}; return setCookies.map((c) => c.split(';')[0]).join('; ');`)(rawCookies);
@@ -44,6 +44,6 @@ test('Zing cookies are read whether set-cookie is a list (Node) or one joined st
 test('Zing lyrics: text chunks from the mobile https shim are turned into Buffers before Buffer.concat', () => {
   const fs = require('node:fs');
   const path = require('node:path');
-  const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'server', 'server.js'), 'utf8');
   assert.match(src, /lRes\.on\('data', c => chunks\.push\(typeof c === 'string' \? Buffer\.from\(c, 'utf8'\) : c\)\);/);
 });

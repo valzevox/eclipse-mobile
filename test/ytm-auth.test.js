@@ -20,7 +20,7 @@ Module._load = function (request, ...rest) {
   }
   return origLoad.call(this, request, ...rest);
 };
-const YtmAuthManager = require('../ytm-auth');
+const YtmAuthManager = require('../src/server/ytm-auth');
 Module._load = origLoad;
 
 const COOKIE = 'SID=s1; HSID=h; SSID=ss; APISID=a; SAPISID=sap123; __Secure-3PAPISID=sap123';
@@ -119,7 +119,7 @@ test('lists YouTube fills by itself (mixes, Liked, Watch later, albums) are not 
 });
 
 test('the app sync skips those lists too', () => {
-  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'app.js'), 'utf8');
+  const src = require('./helpers/app-source').readAppSource();
   const i = src.indexOf('function syncYoutubePlaylists(');
   const body = src.slice(i, src.indexOf('window.eclipseSyncYoutubePlaylists', i));
   assert.match(body, /if \(isAutoList\(pl\.id\)\) continue;/);

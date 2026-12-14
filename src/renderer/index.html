@@ -961,7 +961,7 @@
                     </div>
                     <div class="theme-mode-toggle" id="home-layout-toggle">
                       <button type="button" class="theme-mode-btn" id="home-layout-riff" data-layout="eclipse" style="display: inline-flex; align-items: center; justify-content: center; gap: 6px;">
-                        <img src="assets/icon.png" width="16" height="16" style="border-radius: 4px; object-fit: contain;" alt="">
+                        <img src="../../assets/icon.png" width="16" height="16" style="border-radius: 4px; object-fit: contain;" alt="">
                         <span>Eclipse</span>
                       </button>
                       <button type="button" class="theme-mode-btn active" id="home-layout-spotify" data-layout="spotify" style="display: inline-flex; align-items: center; justify-content: center; gap: 6px;">
@@ -3607,13 +3607,13 @@
   </div>
 
   <!-- first, so every script after it sees only the open profile's storage -->
-  <script src="profiles-core.js"></script>
-  <script src="i18n.js"></script>
-  <script src="assets/hls.min.js"></script>
-  <script src="audio-engine.js"></script>
-  <script src="preload-manager.js"></script>
-  <script src="next-track-coordinator.js"></script>
-  <script src="auto-eq.js"></script>
+  <script src="features/profiles-core.js"></script>
+  <script src="ui/i18n.js"></script>
+  <script src="../../assets/hls.min.js"></script>
+  <script src="audio/audio.js"></script>
+  <script src="audio/preload-manager.js"></script>
+  <script src="audio/next-track-coordinator.js"></script>
+  <script src="audio/auto-eq.js"></script>
   <script src="automix/telemetry.js"></script>
   <script src="automix/suppression-controller.js"></script>
   <script src="automix/track-analyzer.js"></script>
@@ -3624,36 +3624,47 @@
   <script src="automix/transition-planner.js"></script>
   <script src="automix/settings-controller.js"></script>
   <script src="automix/audio-graph.js"></script>
-  <script src="automix-dj.js"></script>
-  <script src="mv-player.js"></script>
-  <script src="m3shapes.js"></script>
-  <script src="lyrics-rtl.js"></script>
-  <script src="lyrics-sources.js"></script>
-  <script src="track-trim.js"></script>
-  <script src="download-batch.js"></script>
-  <script src="now-playing.js"></script>
-  <script src="track-audio.js"></script>
-  <script src="track-sort.js"></script>
-  <script src="search-text.js"></script>
-  <script src="track-match.js"></script>
-  <script src="library-tools.js"></script>
-  <script src="library-pages.js"></script>
+  <script src="automix/automix-dj.js"></script>
+  <script src="mv/mv-player.js"></script>
+  <script src="ui/shapes.js"></script>
+  <script src="lyrics/lyrics-rtl.js"></script>
+  <script src="../shared/lyrics-sources.js"></script>
+  <script src="audio/track-trim.js"></script>
+  <script src="library/download-batch.js"></script>
+  <script src="audio/now-playing.js"></script>
+  <script src="audio/track-audio.js"></script>
+  <script src="library/track-sort.js"></script>
+  <script src="library/search-text.js"></script>
+  <script src="library/track-match.js"></script>
+  <script src="library/library-tools.js"></script>
+  <script src="../shared/library-pages.js"></script>
   <script src="build-info.js"></script>
-  <script src="share-link.js"></script>
+  <script src="features/share-link.js"></script>
+  <script src="modules/app-state.js"></script>
+  <script src="modules/lyrics.js"></script>
+  <script src="modules/visualizer.js"></script>
+  <script src="modules/theme.js"></script>
+  <script src="modules/artist.js"></script>
+  <script src="modules/import.js"></script>
+  <script src="modules/eq-editor.js"></script>
+  <script src="modules/settings-ui.js"></script>
+  <script src="modules/home.js"></script>
+  <script src="modules/library.js"></script>
+  <script src="modules/player.js"></script>
   <script src="app.js"></script>
-  <script src="update-notifier.js"></script>
-  <script src="lyrics-match.js"></script>
-  <script src="encore.js"></script>
-  <script src="assets/peerjs.min.js"></script>
-  <script src="assets/qrcode.js"></script>
-  <script src="sync-core.js"></script>
-  <script src="sync.js"></script>
-  <script src="theme-presets.js"></script>
-  <script src="profiles.js"></script>
-  <script src="lastfm-core.js"></script>
-  <script src="lastfm.js"></script>
-  <script src="backup-core.js"></script>
-  <script src="backup.js"></script>
+  <script src="ui/update-notifier.js"></script>
+  <script src="../shared/lyrics-match.js"></script>
+  <script src="features/encore.js"></script>
+  <script src="../../assets/peerjs.min.js"></script>
+  <script src="../../assets/qrcode.js"></script>
+  <script src="features/sync-core.js"></script>
+  <script src="features/sync.js"></script>
+  <script src="ui/theme-presets.js"></script>
+  <script src="features/profiles.js"></script>
+  <script src="features/lastfm-core.js"></script>
+  <script src="features/lastfm.js"></script>
+  <script src="features/backup-core.js"></script>
+  <script src="features/backup.js"></script>
 
     
 </body>

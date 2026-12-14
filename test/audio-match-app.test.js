@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const appSrc = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+const appSrc = require('./helpers/app-source').readAppSource();
 
 function extractFn(name, src) {
   const re = new RegExp(`(?:async\\s+)?function\\s+${name}\\s*\\(`);

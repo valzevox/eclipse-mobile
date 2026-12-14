@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8').replace(/\r\n/g, '\n');
+const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'server', 'server.js'), 'utf8').replace(/\r\n/g, '\n');
 function extractFn(name) {
   const i = src.indexOf(`\nfunction ${name}(`);
   if (i < 0) throw new Error(`Function ${name} not found`);
@@ -33,8 +33,8 @@ test('SyncLRC: a named answer must be the song asked for, and the title alone is
   const i = src.indexOf('\nfunction fetchSyncLrc(');
   const body = src.slice(i, src.indexOf('\nfunction parseKaraokeToWords', i));
   assert.match(body, /if \(gotT && !isStrictLyricMatch\(t, a \|\| gotA, gotT, gotA\)\) return resPair\(null\);/);
-  assert.match(body, /if \(!result && a && require\('\.\/lyrics-match'\)\.specific\(t\)\)/);
-  const { specific } = require('../lyrics-match');
+  assert.match(body, /if \(!result && a && require\('\.\.\/shared\/lyrics-match'\)\.specific\(t\)\)/);
+  const { specific } = require('../src/shared/lyrics-match');
   assert.equal(specific('Goodbye'), false);
   assert.equal(specific('Goodbye (안녕)'), false);
   assert.equal(specific('Someone Like You Tonight'), true);

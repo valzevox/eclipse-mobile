@@ -3,7 +3,7 @@
 // profiles-core.js: each profile is its own set of localStorage keys, the first one keeps the plain keys.
 const test = require('node:test');
 const assert = require('node:assert');
-const P = require('../profiles-core.js');
+const P = require('../src/renderer/features/profiles-core.js');
 
 // the real localStorage, as profiles-core.js reaches it
 const over = (m) => ({ get: (k) => (m.has(k) ? m.get(k) : null), set: (k, v) => { m.set(k, String(v)); }, remove: (k) => { m.delete(k); }, keys: () => [...m.keys()] });
@@ -201,7 +201,7 @@ test('install(): localStorage shows the open profile, and later Storage patches 
 
 test('a profile keeps the YouTube account it is linked to, and can be unlinked', () => {
   const store = (() => { const m = new Map(); return { get: (k) => (m.has(k) ? m.get(k) : null), set: (k, v) => m.set(k, String(v)), remove: (k) => m.delete(k), keys: () => [...m.keys()] }; })();
-  const Core = require('../profiles-core');
+  const Core = require('../src/renderer/features/profiles-core');
   const p = Core.create(store, { name: 'Dũng', ytAccountId: 'UCabc' });
   assert.equal(Core.list(store).find((q) => q.id === p.id).ytAccountId, 'UCabc');
   Core.update(store, p.id, { ytAccountId: 'UCxyz', name: 'Nam' });

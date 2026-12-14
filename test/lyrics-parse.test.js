@@ -6,14 +6,14 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const appSrc = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8').replace(/\r\n/g, '\n');
+const appSrc = require('./helpers/app-source').readAppSource().replace(/\r\n/g, '\n');
 function extractFn(name, src) {
   const m = new RegExp(`^([ ]*)(?:async )?function ${name}\\(`, 'm').exec(src);
   if (!m) throw new Error(`Function ${name} not found`);
   const end = src.indexOf(`\n${m[1]}}\n`, m.index);
   return src.slice(m.index, end + m[1].length + 2);
 }
-const ctx = { window: { EclipseLyricsSources: require('../lyrics-sources') } };
+const ctx = { window: { EclipseLyricsSources: require('../src/shared/lyrics-sources') } };
 vm.createContext(ctx);
 vm.runInContext(extractFn('parseLrcText', appSrc), ctx);
 const parse = (s) => JSON.parse(JSON.stringify(ctx.parseLrcText(s)));

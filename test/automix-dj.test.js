@@ -15,7 +15,7 @@ const AUTOMIX_FILES = [
   'automix/transition-planner.js',
   'automix/settings-controller.js',
   'automix/audio-graph.js',
-  'automix-dj.js',
+  'automix/automix-dj.js',
 ];
 
 test('automix-dj.js and all 10 automix submodules load cleanly in mobile browser context', () => {
@@ -38,7 +38,7 @@ test('automix-dj.js and all 10 automix submodules load cleanly in mobile browser
   vm.createContext(context);
 
   for (const relPath of AUTOMIX_FILES) {
-    const code = fs.readFileSync(path.join(__dirname, '..', relPath), 'utf8');
+    const code = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', relPath), 'utf8');
     vm.runInContext(code, context, { filename: relPath });
   }
   assert.ok(typeof context === 'object');

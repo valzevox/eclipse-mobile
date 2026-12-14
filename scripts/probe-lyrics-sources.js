@@ -36,7 +36,7 @@ const SONGS = pos.length
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eclipse-lyrics-probe-'));
 process.env.ECLIPSE_DATA_DIR = dataDir;
 // the server updates its yt-dlp copy when it starts: not wanted for a lyrics check
-const toolsPath = require.resolve(path.join(ROOT, 'tools.js'));
+const toolsPath = require.resolve(path.join(ROOT, 'src', 'server', 'tools.js'));
 require.cache[toolsPath] = { id: toolsPath, filename: toolsPath, loaded: true, exports: { updateYtDlpIfManaged: async () => {} } };
 
 const quiet = !opt.verbose;
@@ -82,7 +82,7 @@ function describe(r) {
 (async () => {
   let server;
   try {
-    server = require(path.join(ROOT, 'server.js'));
+    server = require(path.join(ROOT, 'src', 'server', 'server.js'));
   } catch (e) {
     out(`Could not load server.js: ${e.message}`);
     process.exitCode = 1;

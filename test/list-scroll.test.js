@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const src = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+const src = require('./helpers/app-source').readAppSource();
 function extract(name) {
   const i = src.indexOf(`function ${name}(`);
   let d = 0, j = src.indexOf(') {', i) + 2;

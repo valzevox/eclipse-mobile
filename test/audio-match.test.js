@@ -4,8 +4,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const { parseForLyrics, norm } = require('../lyrics-match');
-const serverSrc = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+const { parseForLyrics, norm } = require('../src/shared/lyrics-match');
+const serverSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'server', 'server.js'), 'utf8');
 
 function extractFn(name, src) {
   const re = new RegExp(`(?:async\\s+)?function\\s+${name}\\s*\\(`);

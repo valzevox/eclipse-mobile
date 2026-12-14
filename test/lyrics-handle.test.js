@@ -4,9 +4,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const { parseForLyrics, norm } = require('../lyrics-match');
+const { parseForLyrics, norm } = require('../src/shared/lyrics-match');
 
-const serverSrc = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+const serverSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'server', 'server.js'), 'utf8');
 
 function extractFn(name, src) {
   const re = new RegExp(`(?:async\\s+)?function\\s+${name}\\s*\\(`);
@@ -44,7 +44,7 @@ const idPathsSrc = ['safeVideoId', 'customLyricsPathById', 'fetchedLyricsPathByI
 function loadLyricsFns(mocks = {}) {
   const calls = [];
   const ctx = {
-    require: (id) => (id === './lyrics-match' ? require('../lyrics-match') : require(id)),
+    require: (id) => (id === '../shared/lyrics-match' ? require('../src/shared/lyrics-match') : require(id)),
     parseForLyrics,
     sanitizeForLyrics: (t, a) => ({ cleanTitle: String(t || '').trim(), cleanArtist: String(a || '').trim() }),
     norm,
@@ -570,10 +570,10 @@ test('N1: saving own lyrics with a video id writes them by id and drops the copy
 });
 
 test('pairs: a title with its Chinese names also asks the Chinese title with the Chinese artist, second', () => {
-  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'server.js'), 'utf8').replace(/\r\n/g, '\n');
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'server', 'server.js'), 'utf8').replace(/\r\n/g, '\n');
   const i = src.indexOf('\nfunction lyricsQueryPairs(');
   const fn = src.slice(i, src.indexOf('\n}\n', i) + 3);
-  const ctx = { require: (id) => require(id === './lyrics-match' ? '../lyrics-match' : id), sanitizeForLyrics: (t, a) => ({ cleanTitle: t, cleanArtist: a }) };
+  const ctx = { require: (id) => require(id === '../shared/lyrics-match' ? '../src/shared/lyrics-match' : id), sanitizeForLyrics: (t, a) => ({ cleanTitle: t, cleanArtist: a }) };
   require('vm').createContext(ctx);
   require('vm').runInContext(fn, ctx);
   const pairs = ctx.lyricsQueryPairs('[Vietsub] Thời Không Sai Lệch - Ngải Thần | 错位时空 - 艾辰', 'Moah - Nhạc Trung Channel');

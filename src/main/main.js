@@ -5,10 +5,10 @@ const os = require('os');
 const { pathToFileURL, fileURLToPath } = require('url');
 const { spawn } = require('child_process');
 const crypto = require('crypto');
-const { LIBRARY_DIR, DATA_DIR, resolveBinary, tutorialDone, markTutorialDone, readStartupConfig, writeStartupConfig } = require('./platform');
+const { LIBRARY_DIR, DATA_DIR, resolveBinary, tutorialDone, markTutorialDone, readStartupConfig, writeStartupConfig } = require('../shared/platform');
 const { getLauncherInfo, installLauncher } = require('./launcher');
-const { getSystemAudioOutputInfo } = require('./audio-output');
-const { log, tail, LOG_DIR } = require('./logger');
+const { getSystemAudioOutputInfo } = require('../shared/audio-output');
+const { log, tail, LOG_DIR } = require('../shared/logger');
 const logger = { log, tail, LOG_DIR, error: (msg, err) => log('ERROR', `${msg}: ${err && err.message ? err.message : err}`) };
 
 process.on('uncaughtException', (err) => {
@@ -105,7 +105,7 @@ if (process.argv.includes('lyrics') || process.argv.includes('--lyrics')) {
 }
 
 function runGUI() {
-  const { startServer, PORT, getServerToken } = require('./server');
+  const { startServer, PORT, getServerToken } = require('../server/server');
 
   let mainWindow = null;
   // Must match build.appId so the NSIS shortcut, pinned icons and the running window share one taskbar identity.
@@ -226,7 +226,7 @@ function runGUI() {
                                    minHeight: 500,
                                    backgroundColor: firstRun ? '#8d5ef2' : '#000000',
                                    title: 'Eclipse',
-                                   icon: path.join(__dirname, 'assets', 'icon.png'),
+                                   icon: path.join(__dirname, '..', '..', 'assets', 'icon.png'),
                                    // macOS keeps its frame so the native traffic lights, rounded corners and shadow are
                                    // used; Windows and Linux draw their own controls
                                    ...(process.platform === 'darwin'
@@ -256,7 +256,7 @@ function runGUI() {
       mainWindow.show();
     });
 
-    mainWindow.loadFile(path.join(__dirname, firstRun ? 'welcome.html' : 'index.html'));
+    mainWindow.loadFile(path.join(__dirname, '..', 'renderer', firstRun ? 'welcome.html' : 'index.html'));
     if (firstRun) {
       ipcMain.removeAllListeners('welcome-finish');
       ipcMain.once('welcome-finish', (e, detail) => {
@@ -266,7 +266,7 @@ function runGUI() {
         const result = detail && !detail.skipped ? detail : null;
         mainWindow.setBackgroundColor('#000000');
         mainWindow.webContents.once('did-finish-load', () => { if (result) mainWindow.webContents.send('welcome-result', result); });
-        mainWindow.loadFile(path.join(__dirname, 'index.html'));
+        mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
       });
     }
 
@@ -279,7 +279,7 @@ function runGUI() {
     const isAppPage = (u) => {
       try {
         const x = new URL(u);
-        return x.protocol === 'file:' && path.resolve(fileURLToPath(x)).startsWith(path.resolve(__dirname) + path.sep);
+        return x.protocol === 'file:' && path.resolve(fileURLToPath(x)).startsWith(path.resolve(__dirname, '..', 'renderer') + path.sep);
       } catch (e) { return false; }
     };
     mainWindow.webContents.on('will-navigate', (e, url) => { if (!isAppPage(url)) e.preventDefault(); });
@@ -393,7 +393,7 @@ function runGUI() {
       ipcMain.handle('get-app-version', () => app.getVersion());
       ipcMain.handle('get-audio-output-info', async () => getSystemAudioOutputInfo());
       require('./plugins').register(() => mainWindow);
-      require('./discord-presence').register(() => mainWindow);
+      require('./discord').register(() => mainWindow);
       // YouTube / YouTube Music library import through a Google login (its own browser storage per profile)
       require('./google-library').register(() => mainWindow);
 
@@ -430,8 +430,8 @@ function runGUI() {
         try { webSize = await session.defaultSession.getCacheSize(); } catch(e) {}
 
         let audioSize = 0;
-        const tracksDir = require('./platform').CACHE_DIR;
-        const thumbnailsDir = require('./platform').THUMBNAILS_DIR;
+        const tracksDir = require('../shared/platform').CACHE_DIR;
+        const thumbnailsDir = require('../shared/platform').THUMBNAILS_DIR;
         const audioExtRegex = /\.(opus|webm|m4a|mp3)$/i;
         try {
           if (fs.existsSync(tracksDir)) {
@@ -462,8 +462,8 @@ function runGUI() {
         try { await session.defaultSession.clearCache(); } catch(e) {}
         try { await session.defaultSession.clearStorageData({ storages: ['serviceworkers', 'cachestorage'] }); } catch(e) {}
 
-        const tracksDir = require('./platform').CACHE_DIR;
-        const thumbnailsDir = require('./platform').THUMBNAILS_DIR;
+        const tracksDir = require('../shared/platform').CACHE_DIR;
+        const thumbnailsDir = require('../shared/platform').THUMBNAILS_DIR;
         const audioExtRegex = /\.(opus|webm|m4a|mp3)$/i;
         try {
           if (fs.existsSync(tracksDir)) {
@@ -528,7 +528,7 @@ function runGUI() {
       });
 
       ipcMain.handle('get-data-dir', () => {
-        const platform = require('./platform');
+        const platform = require('../shared/platform');
         return {
           dir: platform.DATA_DIR,
           defaultDir: platform.DEFAULT_DATA_DIR,
@@ -544,7 +544,7 @@ function runGUI() {
       const isNetworkPath = (dir) => /^(\\\\|\/\/)/.test(String(dir));
 
       ipcMain.handle('pick-data-dir', async () => {
-        const platform = require('./platform');
+        const platform = require('../shared/platform');
         const r = await dialog.showOpenDialog(mainWindow, {
           title: 'Choose music folder',
           defaultPath: platform.DATA_DIR,
@@ -555,7 +555,7 @@ function runGUI() {
       });
 
       ipcMain.handle('set-data-dir', async (event, payload) => {
-        const platform = require('./platform');
+        const platform = require('../shared/platform');
         const target = payload && payload.dir ? path.resolve(String(payload.dir)) : null;
         const move = !!(payload && payload.move);
         if (!target) return { ok: false, error: 'No folder selected' };
@@ -605,7 +605,7 @@ function runGUI() {
       };
 
       ipcMain.handle('get-download-dir', () => {
-        const platform = require('./platform');
+        const platform = require('../shared/platform');
         const def = defaultDownloadsDir();
         const custom = platform.resolveDownloadDir();
         return {
@@ -616,7 +616,7 @@ function runGUI() {
       });
 
       ipcMain.handle('pick-download-dir', async () => {
-        const platform = require('./platform');
+        const platform = require('../shared/platform');
         const r = await dialog.showOpenDialog(mainWindow, {
           title: 'Choose download folder',
           defaultPath: platform.resolveDownloadDir() || defaultDownloadsDir() || undefined,
@@ -627,7 +627,7 @@ function runGUI() {
       });
 
       ipcMain.handle('set-download-dir', async (event, payload) => {
-        const platform = require('./platform');
+        const platform = require('../shared/platform');
         const reset = !!(payload && payload.reset);
         if (reset) {
           platform.setDownloadDir(null);
@@ -738,7 +738,7 @@ function runGUI() {
 
       function setupTray() {
         try {
-          const iconPath = path.join(__dirname, 'assets', 'icon.png');
+          const iconPath = path.join(__dirname, '..', '..', 'assets', 'icon.png');
           let trayIcon = nativeImage.createFromPath(iconPath);
           trayIcon = trayIcon.resize({ width: 22, height: 22 });
           tray = new Tray(trayIcon);

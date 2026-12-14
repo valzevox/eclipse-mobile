@@ -20,7 +20,7 @@ const http = require('node:http');
 const ROOT = path.join(__dirname, '..');
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eclipse-lyrics-id-'));
 process.env.ECLIPSE_DATA_DIR = dataDir;
-const toolsPath = require.resolve(path.join(ROOT, 'tools.js'));
+const toolsPath = require.resolve(path.join(ROOT, 'src', 'server', 'tools.js'));
 require.cache[toolsPath] = { id: toolsPath, filename: toolsPath, loaded: true, exports: { updateYtDlpIfManaged: async () => {} } };
 
 const realLog = console.log;
@@ -59,10 +59,10 @@ const listFiles = () => {
 };
 
 (async () => {
-  const server = require(path.join(ROOT, 'server.js'));
+  const server = require(path.join(ROOT, 'src', 'server', 'server.js'));
   port = await server.startServer(0);
   token = server.getServerToken();
-  const platform = require(path.join(ROOT, 'platform.js'));
+  const platform = require(path.join(ROOT, 'src', 'shared', 'platform.js'));
   out(`N1 probe  (${new Date().toISOString()})  data in ${dataDir}\n`);
 
   const song = { title: 'Probe Song N1', artist: 'Probe Artist' };

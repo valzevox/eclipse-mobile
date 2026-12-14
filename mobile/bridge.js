@@ -92,7 +92,7 @@ let ready;
 let server = null;
 async function start() {
   await fs.init();
-  server = require('../server.js');
+  server = require('../src/server/server.js');
   server.startServer(PORT);
 }
 

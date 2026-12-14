@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const appSrc = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8').replace(/\r\n/g, '\n');
+const appSrc = require('./helpers/app-source').readAppSource().replace(/\r\n/g, '\n');
 function extractFn(name) {
   const m = new RegExp(`^[ ]*(?:async )?function ${name}\\(`, 'm').exec(appSrc);
   if (!m) throw new Error(`Function ${name} not found`);
@@ -90,8 +90,8 @@ test('an answer with a different number of lines is not used', async () => {
 });
 
 test('romanization is cleared with each new lyrics load and asked again for the new lines', () => {
-  const i = appSrc.indexOf("state.currentTranslations = null;\n    // and the previous song's romanization too");
-  assert.ok(i > 0);
-  assert.match(appSrc, /state\.currentRomanized = null;\n    \/\/ the iPhone lock screen/);
-  assert.match(appSrc, /if \(state\.romActive\) fetchAndApplyRomanize\(\);\n      updateLyricsTranslationUI\(\);/);
+  // indentation-agnostic: the code lives in modules/lyrics.js one level shallower than it did inside app.js
+  assert.match(appSrc, /state\.currentTranslations = null;\n[ ]*\/\/ and the previous song's romanization too/);
+  assert.match(appSrc, /state\.currentRomanized = null;\n[ ]*\/\/ the iPhone lock screen/);
+  assert.match(appSrc, /if \(state\.romActive\) fetchAndApplyRomanize\(\);\n[ ]*updateLyricsTranslationUI\(\);/);
 });

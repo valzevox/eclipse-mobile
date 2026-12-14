@@ -10,13 +10,13 @@ const dns = require('dns');
 const net = require('net');
 
 const PORT = 38472;
-const { DATA_DIR, CACHE_DIR, CUSTOM_LYRICS_DIR, LYRICS_DIR, THUMBNAILS_DIR, METADATA_PATH, LIBRARY_DIR, LIBRARY_PATH, ytDlpCommand, resolveDownloadDir, resolveBinary } = require('./platform');
+const { DATA_DIR, CACHE_DIR, CUSTOM_LYRICS_DIR, LYRICS_DIR, THUMBNAILS_DIR, METADATA_PATH, LIBRARY_DIR, LIBRARY_PATH, ytDlpCommand, resolveDownloadDir, resolveBinary } = require('../shared/platform');
 // iOS can't hand a cross-origin stream to Web Audio, so it plays everything from the disk cache.
-const STREAM_VIA_CACHE = !!require('./platform').STREAM_VIA_CACHE;
-const logger = require('./logger');
-const { getSystemAudioOutputInfo } = require('./audio-output');
+const STREAM_VIA_CACHE = !!require('../shared/platform').STREAM_VIA_CACHE;
+const logger = require('../shared/logger');
+const { getSystemAudioOutputInfo } = require('../shared/audio-output');
 const ytmArtist = require('./ytm-artist');
-const libraryPages = require('./library-pages');
+const libraryPages = require('../shared/library-pages');
 const recommendCore = require('./recommend-core');
 const { createTaskQueue, lowerPriority } = require('./ytdlp-queue');
 const { searchSoundcloudApi } = require('./soundcloud-search');
@@ -3600,7 +3600,7 @@ async function handleEncode(req, res, parsedUrl) {
   }
 }
 
-const { parseForLyrics, pickBest, norm: normMeta } = require('./lyrics-match');
+const { parseForLyrics, pickBest, norm: normMeta } = require('../shared/lyrics-match');
 const LRCLIB_UA = 'Eclipse (https://github.com/valzevox/eclipse-mobile)';
 
 function lrclibJson(pathAndQuery) {
@@ -3658,7 +3658,7 @@ async function fetchLyricsDirect(title, artist, duration = 0) {
 }
 
 // ---------- Eclipse 43: Genius (plain lyrics) and NetEase (word timings) ----------
-const lyricsSources = require('./lyrics-sources');
+const lyricsSources = require('../shared/lyrics-sources');
 const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
 
 function lyricsPageText(url, headers = {}, timeoutMs = 2500) {
@@ -4021,7 +4021,7 @@ function fetchSyncLrc(title, artist, duration = 0) {
     // the other order of title and artist is already one of the pairs the caller asks: not asked twice here
     let result = await queryPair(t, a);
     // the title alone, only when it is rare enough: "Goodbye" alone also brought the lyrics of other songs
-    if (!result && a && require('./lyrics-match').specific(t)) {
+    if (!result && a && require('../shared/lyrics-match').specific(t)) {
       result = await queryPair(t, '');
     }
     resolve(result);
@@ -4681,7 +4681,7 @@ function getFetchedLyricsPath(title, artist, source = '') {
 const LYRICS_CACHE_VERSION = 3;
 
 function lyricsQueryPairs(title, artist) {
-  const { parseForLyrics, norm } = require('./lyrics-match');
+  const { parseForLyrics, norm } = require('../shared/lyrics-match');
   const parsed = parseForLyrics(title, artist);
   const meta = sanitizeForLyrics(title, artist);
   const CJK_RE = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]/;

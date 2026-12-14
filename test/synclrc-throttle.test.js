@@ -8,7 +8,7 @@ const vm = require('node:vm');
 const { EventEmitter } = require('node:events');
 const { StringDecoder } = require('node:string_decoder');
 
-const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8').replace(/\r\n/g, '\n');
+const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'server', 'server.js'), 'utf8').replace(/\r\n/g, '\n');
 const pick = (start, end) => { const i = src.indexOf(start); return src.slice(i, src.indexOf(end, i)); };
 const block = pick('let syncLrcCooldownUntil = 0;', '\nfunction parseKaraokeToWords');
 
@@ -34,7 +34,7 @@ function load(answers) {
     },
   };
   const ctx = {
-    https, StringDecoder, setTimeout, Date, Promise, require: (id) => (id === './lyrics-match' ? require('../lyrics-match') : require(id)),
+    https, StringDecoder, setTimeout, Date, Promise, require: (id) => (id === '../shared/lyrics-match' ? require('../src/shared/lyrics-match') : require(id)),
     sanitizeForLyrics: (t, a) => ({ cleanTitle: t, cleanArtist: a }),
     isStrictLyricMatch: () => true,
   };

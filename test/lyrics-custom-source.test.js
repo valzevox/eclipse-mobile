@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const appSrc = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8').replace(/\r\n/g, '\n');
+const appSrc = require('./helpers/app-source').readAppSource().replace(/\r\n/g, '\n');
 function extractFn(name, src) {
   const m = new RegExp(`^([ ]*)(?:async )?function ${name}\\(`, 'm').exec(src);
   if (!m) throw new Error(`Function ${name} not found`);
@@ -39,7 +39,7 @@ test('"Custom" is neither in the source cycle nor in the Settings list', () => {
   const m = /const LYRICS_SOURCES = \[([^\]]*)\]/.exec(appSrc);
   assert.ok(m);
   assert.doesNotMatch(m[1], /custom/);
-  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'index.html'), 'utf8');
   const menu = html.slice(html.indexOf('id="lyrics-source-menu"'), html.indexOf('</div>', html.indexOf('id="lyrics-source-menu"')));
   assert.doesNotMatch(menu, /data-value="custom"/);
 });

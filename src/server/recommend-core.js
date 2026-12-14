@@ -2,7 +2,7 @@
 // watch playlist) and Last.fm's similar songs and artists, and keeping blocked and just-played songs out.
 // No network: server.js fetches and uses these in My Wave / the Daily Mixes, test/recommend-core.test.js runs them.
 (function (root) {
-  const lib = typeof module === 'object' && module.exports ? require('./library-pages') : root.EclipseLibrary;
+  const lib = typeof module === 'object' && module.exports ? require('../shared/library-pages') : root.EclipseLibrary;
   const list = (v) => (Array.isArray(v) ? v : []);
   const VIDEO_ID = /^[\w-]{11}$/;
   const runsText = (r) => list(r && r.runs).map((x) => (x && x.text) || '').join('');

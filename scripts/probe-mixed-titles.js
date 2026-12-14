@@ -1,6 +1,6 @@
 // scripts/probe-mixed-titles.js — Quick check for mixed-script / Vietsub / Pinyin / Romaji title parsing
 const path = require('path');
-const LyricsMatch = require(path.join(__dirname, '..', 'lyrics-match.js'));
+const LyricsMatch = require(path.join(__dirname, '..', 'src', 'shared', 'lyrics-match.js'));
 
 const cases = [
   {

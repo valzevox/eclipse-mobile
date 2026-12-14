@@ -8,8 +8,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const lm = require('../lyrics-match');
-const serverSrc = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+const lm = require('../src/shared/lyrics-match');
+const serverSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'server', 'server.js'), 'utf8');
 function extractFn(name, src = serverSrc) {
   const m = new RegExp(`(?:async\\s+)?function\\s+${name}\\s*\\(`).exec(src);
   if (!m) throw new Error(`Function ${name} not found`);
@@ -169,7 +169,7 @@ test('Genius: after a 403 from its API the refused requests are skipped and the 
   const block = s.slice(s.indexOf('let geniusRefusedUntil = 0;'), s.indexOf('\n}\n', s.indexOf('async function fetchGeniusLyrics(')) + 3);
   const asked = [];
   const ctx = {
-    parseForLyrics: lm.parseForLyrics, require: (id) => (id === './lyrics-match' ? lm : require(id)), Date, GENIUS_CLIENT_TOKEN: 't', isStrictLyricMatch: () => true,
+    parseForLyrics: lm.parseForLyrics, require: (id) => (id === '../shared/lyrics-match' ? lm : require(id)), Date, GENIUS_CLIENT_TOKEN: 't', isStrictLyricMatch: () => true,
     lyricsSources: { pickGeniusHit: () => null, extractGeniusLyrics: () => '' },
     lyricsPageJson: async (u) => { asked.push(u); return null; },
     lyricsPageText: async (u) => { asked.push(u); return null; },

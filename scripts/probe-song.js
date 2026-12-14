@@ -25,7 +25,7 @@ const SOURCES = (opt.sources || 'lrclib,synclrc,netease,kugou,zingmp3,nhaccuatui
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eclipse-song-probe-'));
 process.env.ECLIPSE_DATA_DIR = dataDir;
-const toolsPath = require.resolve(path.join(ROOT, 'tools.js'));
+const toolsPath = require.resolve(path.join(ROOT, 'src', 'server', 'tools.js'));
 require.cache[toolsPath] = { id: toolsPath, filename: toolsPath, loaded: true, exports: { updateYtDlpIfManaged: async () => {} } };
 
 const out = console.log.bind(console);
@@ -61,7 +61,7 @@ global.fetch = async (u, o) => {
 };
 
 // ---- trace the name checks of lyrics-match (pickBest) ----
-const lmPath = require.resolve(path.join(ROOT, 'lyrics-match.js'));
+const lmPath = require.resolve(path.join(ROOT, 'src', 'shared', 'lyrics-match.js'));
 const lm = require(lmPath);
 const origPick = lm.pickBest;
 lm.pickBest = (list, want, dur) => {
@@ -72,7 +72,7 @@ lm.pickBest = (list, want, dur) => {
 };
 
 // ---- load server.js with its internals reachable, and trace isStrictLyricMatch ----
-const serverPath = path.join(ROOT, 'server.js');
+const serverPath = path.join(ROOT, 'src', 'server', 'server.js');
 let src = fs.readFileSync(serverPath, 'utf8');
 src += `
 ;module.exports.__probe = {

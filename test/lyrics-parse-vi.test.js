@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseForLyrics } = require('../lyrics-match.js');
+const { parseForLyrics } = require('../src/shared/lyrics-match.js');
 
 const CASES = [
   ['LAVIEM - Quang Hùng MasterD, Pháp Kiều, HURRYKNG, WEAN | Anh Trai "Say Hi" Performance', 'Vie Channel - MUSIC', ['LAVIEM'], ['Quang Hùng MasterD']],

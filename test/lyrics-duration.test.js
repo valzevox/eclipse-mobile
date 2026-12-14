@@ -5,11 +5,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { parseForLyrics, norm } = require('../lyrics-match');
+const { parseForLyrics, norm } = require('../src/shared/lyrics-match');
 
 const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n');
-const serverSrc = read('server.js');
-const appSrc = read('app.js');
+const serverSrc = read('src/server/server.js');
+const appSrc = require('./helpers/app-source').readAppSource().replace(/\r\n/g, '\n');
 
 // a function's source: from its header to the closing brace at the same indentation
 function extractFn(name, src) {

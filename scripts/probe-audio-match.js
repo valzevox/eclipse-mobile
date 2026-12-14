@@ -21,14 +21,14 @@ const VIDEO_ID = pos[3] || 'probeMV0001';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eclipse-audio-probe-'));
 process.env.ECLIPSE_DATA_DIR = dataDir;
-const toolsPath = require.resolve(path.join(ROOT, 'tools.js'));
+const toolsPath = require.resolve(path.join(ROOT, 'src', 'server', 'tools.js'));
 require.cache[toolsPath] = { id: toolsPath, filename: toolsPath, loaded: true, exports: { updateYtDlpIfManaged: async () => {} } };
 
 const out = console.log.bind(console);
 for (const k of ['log', 'warn', 'info', 'error']) console[k] = () => {};
 const short = (s, n = 60) => { s = String(s == null ? '' : s); return s.length > n ? s.slice(0, n) + '…' : s; };
 
-const serverPath = path.join(ROOT, 'server.js');
+const serverPath = path.join(ROOT, 'src', 'server', 'server.js');
 let src = fs.readFileSync(serverPath, 'utf8');
 src += `
 ;module.exports.__probe = {
@@ -43,7 +43,7 @@ m.filename = serverPath;
 m.paths = Module._nodeModulePaths(ROOT);
 m._compile(src, serverPath);
 const P = m.exports.__probe;
-const lm = require(path.join(ROOT, 'lyrics-match.js'));
+const lm = require(path.join(ROOT, 'src', 'shared', 'lyrics-match.js'));
 
 (async () => {
   out(`Official-audio probe  ${new Date().toISOString()}`);
