@@ -1146,29 +1146,13 @@ function pickShuffleIndex() {
     const i = q.indexOf(shuffleBag.next.shift());
     if (i >= 0 && i !== state.queueIndex) return i;
   }
-  // the song chosen (and downloaded) in advance by planShuffleNext
-  const planned = shuffleBag.planned;
-  shuffleBag.planned = null;
-  const pi = planned ? q.indexOf(planned) : -1;
-  if (pi >= 0 && pi !== state.queueIndex && !shuffleBag.played.has(planned)) return pi;
   if (q.length < 2) return 0;
-  let pool = [];
-  q.forEach((t, i) => { if (i !== state.queueIndex && !shuffleBag.played.has(t) && !isBlocked(t)) pool.push(i); });
-  if (!pool.length) {
-    shuffleBag.played = new Set([q[state.queueIndex]]);
-    q.forEach((t, i) => { if (i !== state.queueIndex && !isBlocked(t)) pool.push(i); });
-  }
-  // everything else is blocked: the queue still moves on
-  if (!pool.length) q.forEach((t, i) => { if (i !== state.queueIndex) pool.push(i); });
-  const lastArtist = (state.currentTrack && state.currentTrack.artist) ? String(state.currentTrack.artist).toLowerCase().trim() : "";
-  if (pool.length > 1 && lastArtist) {
-    const diffArtistPool = pool.filter(idx => {
-      const a = (q[idx] && q[idx].artist) ? String(q[idx].artist).toLowerCase().trim() : "";
-      return a && a !== lastArtist;
-    });
-    if (diffArtistPool.length > 0) return diffArtistPool[Math.floor(Math.random() * diffArtistPool.length)];
-  }
-  return pool[Math.floor(Math.random() * pool.length)];
+  // the song chosen (and downloaded) in advance by planShuffleNext
+  const planned = shufflePlan();
+  shuffleBag.planned = null;
+  // everything has played: a new round
+  if (q.every((t, i) => i === state.queueIndex || shuffleBag.played.has(t) || isBlocked(t))) shuffleBag.played = new Set([q[state.queueIndex]]);
+  return q.indexOf(planned || chooseShuffleTrack());
 }
 
 // Shuffle picks the next song while this one plays, so it can be downloaded in time: songs are fetched
@@ -1178,13 +1162,72 @@ function planShuffleNext() {
   if (q.length < 2) return null;
   const pending = shuffleBag.next.find(t => q.indexOf(t) >= 0 && t !== q[state.queueIndex]);
   if (pending) return pending;
-  if (shuffleBag.planned && q.indexOf(shuffleBag.planned) >= 0 && shuffleBag.planned !== q[state.queueIndex]) return shuffleBag.planned;
+  if (!shufflePlan()) {
+    shuffleBag.planned = chooseShuffleTrack();
+    shuffleBag.plannedAfter = q[state.queueIndex];
+  }
+  return shuffleBag.planned;
+}
+
+// the planned song, as long as it still fits: another song may have been picked by hand since
+function shufflePlan() {
+  const q = state.queue;
+  const t = shuffleBag.planned;
+  const cur = q[state.queueIndex];
+  if (!t || t === cur || q.indexOf(t) < 0 || isBlocked(t)) return null;
+  const played = shuffleBag.queue === q ? shuffleBag.played : new Set();
+  if (shuffleBag.plannedAfter === cur) return t;
+  if (played.has(t)) return null;
+  return cur && window.EclipseShuffle.shares(splitArtists(t.artist), splitArtists(cur.artist)) ? null : t;
+}
+
+function shuffleStyle() {
+  return window.EclipseShuffle.style(localStorage.getItem('eclipse_shuffle_style'));
+}
+
+function shuffleSkips() {
+  try { const s = JSON.parse(localStorage.getItem('eclipse_shuffle_skips') || '{}'); return s && typeof s === 'object' && !Array.isArray(s) ? s : {}; } catch (e) { return {}; }
+}
+
+// what shuffle knows about a song (audio/smart-shuffle.js)
+function shuffleFacts(tracks) {
+  const listens = window.EclipseEncore && window.EclipseEncore.recentPlays ? window.EclipseEncore.recentPlays() : new Map();
+  const skips = shuffleSkips();
+  const liked = new Set((state.favorites || []).map(getTrackCanonicalId));
+  const heard = new Map((state.history || []).filter((t) => t && t.playedAt).reverse().map((t) => [getTrackCanonicalId(t), new Date(t.playedAt).getTime() || 0]));
+  return tracks.map((t) => {
+    const key = getTrackCanonicalId(t);
+    const l = listens.get(key);
+    return { artists: splitArtists(t.artist), plays: l ? l.plays : 0, lastAt: Math.max(heard.get(key) || 0, l ? l.lastAt : 0), skips: window.EclipseShuffle.skipsOf(skips, key), liked: liked.has(key) };
+  });
+}
+
+// a song of the queue that hasn't played in this round, never the one playing
+function chooseShuffleTrack() {
+  const q = state.queue;
+  const cur = q[state.queueIndex];
   const played = shuffleBag.queue === q ? shuffleBag.played : new Set();
   let pool = q.filter((t, i) => i !== state.queueIndex && !played.has(t) && !isBlocked(t));
   if (!pool.length) pool = q.filter((t, i) => i !== state.queueIndex && !isBlocked(t));
+  // everything else is blocked: the queue still moves on
   if (!pool.length) pool = q.filter((t, i) => i !== state.queueIndex);
-  shuffleBag.planned = pool[Math.floor(Math.random() * pool.length)] || null;
-  return shuffleBag.planned;
+  const before = [cur, ...(state.playHistory || []).slice(-3).reverse().filter((t) => t !== cur)].filter(Boolean);
+  const i = window.EclipseShuffle.pick(shuffleFacts(pool), { mode: shuffleStyle(), recent: before.map((t) => splitArtists(t.artist)) });
+  return pool[i] || null;
+}
+
+// Next pressed soon after a song began: shuffle brings it later from now on; heard to the end, a skip is forgiven
+function noteShuffleSkip() {
+  const t = state.currentTrack;
+  const a = el.nativeAudio;
+  if (!t || !a) return;
+  const S = window.EclipseShuffle;
+  const key = getTrackCanonicalId(t);
+  const store = shuffleSkips();
+  let next = store;
+  if (state._isNaturalEnding) next = S.forgive(store, key);
+  else if (S.isSkip(a.currentTime || 0, a.duration || t.duration || 0)) next = S.addSkip(store, key);
+  if (next !== store) { try { localStorage.setItem('eclipse_shuffle_skips', JSON.stringify(next)); } catch (e) {} }
 }
 
 // With repeat off, the queue plays once: true while the last song of it plays (with shuffle on, the last
@@ -1198,10 +1241,11 @@ function queueFinished() {
 // the same whatever repeat says: the sleep timer's "End of queue" stops here
 function queueAtEnd() {
   const q = state.queue;
-  if (!state.isShuffle) return state.queueIndex >= q.length - 1;
+  // blocked songs are never played, so they can't be what is left
+  if (!state.isShuffle) return q.slice(state.queueIndex + 1).every(isBlocked);
   if (shuffleBag.next.some(t => q.indexOf(t) >= 0 && t !== q[state.queueIndex])) return false;
   const played = shuffleBag.queue === q ? shuffleBag.played : new Set();
-  return q.every((t, i) => i === state.queueIndex || played.has(t));
+  return q.every((t, i) => i === state.queueIndex || played.has(t) || isBlocked(t));
 }
 
 function recordPlayedIndex(idx) {
@@ -1218,6 +1262,7 @@ function playNext() {
 
 function playNextSong() {
   if (state.queue.length === 0) return;
+  noteShuffleSkip();
 
   if (!state._isNaturalEnding && state.myWaveActive && state.currentTrack) {
     const cur = (el.nativeAudio && typeof el.nativeAudio.currentTime === 'number') ? el.nativeAudio.currentTime : 0;
@@ -1614,6 +1659,7 @@ function switchView(viewName) {
           if (el.viewFavorites) el.viewFavorites.classList.add('active');
           if (el.navFavorites) el.navFavorites.classList.add('active');
           eclipseRenderFavoritesView();
+          refreshLibraryHub();
         } else if (viewName === 'albums') {
           if (el.viewAlbums) el.viewAlbums.classList.add('active');
           if (el.navAlbums) el.navAlbums.classList.add('active');
@@ -1867,6 +1913,7 @@ function setShuffle(on) {
 function setRepeatMode(mode) {
   state.repeatMode = REPEAT_TITLES[mode] ? mode : 'off';
   state.isRepeat = state.repeatMode === 'one';
+  if (state.isRepeat && window.EclipseRepeatN) window.EclipseRepeatN.clear();
   localStorage.setItem('eclipse_repeat', ({ off: '0', all: 'all', one: '1' })[state.repeatMode]);
   if (el.btnRepeat) {
     el.btnRepeat.classList.toggle('active', state.repeatMode !== 'off');
@@ -2613,6 +2660,7 @@ function fadeOutAndPause() {
   stopCrossfadeTail(1);
   cancelEndFade();
   cancelAnimationFrame(xfade.fadeInRaf);
+  clearInterval(xfade.fadeInTimer);
   const from = isPhoneApp ? a.volume : state.volume;
   const setLevel = (v) => { if (isPhoneApp) { try { a.volume = v; } catch (e) {} } else audioEngine.setVolume(v, false); };
   const restore = () => { if (isPhoneApp) setLevel(from); else audioEngine.setVolume(state.volume, state.isMuted); };

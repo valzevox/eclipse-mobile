@@ -68,3 +68,10 @@ test('the switch is in Settings > Theme and the script is loaded', () => {
   assert.match(html, /<script src="features\/holiday\.js">/);
   assert.match(read('src', 'renderer', 'ui', 'update-notifier.js'), /modalEl\.id = 'eclipse-update-modal'/);
 });
+
+test('the popup waits for what covers it and has a button to switch the theme off', () => {
+  const js = read('src', 'renderer', 'features', 'holiday.js');
+  assert.match(js, /if \(covered\(\)\) \{ setTimeout\(announce, 1000\); return; \}/);
+  assert.match(js, /if \(!wait\) left -= /);
+  assert.match(js, /holiday-toast-off" data-i18n>Turn off</);
+});

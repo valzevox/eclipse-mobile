@@ -3,19 +3,16 @@
 
 // Background playback: iOS suspends Web Audio when the app is backgrounded or the screen locks,
 // but keeps a plain <audio> element playing (and on the lock screen). So on iPhone the engine never
-// routes the element through an AudioContext. Speed/pitch still work (they're element properties);
-// EQ, reverb, distortion and the visualizer need the graph and are off. app.js builds the engine on
-// DOMContentLoaded, which hasn't fired yet when this script runs.
+// routes the element through an AudioContext: speed/pitch still work (they're element properties), EQ and
+// effects are off. Android keeps Web Audio running, so there they work (audio/phone-audio.js). app.js builds
+// the engine on DOMContentLoaded, which hasn't fired yet when this script runs.
 (() => {
   // desktop's default text scale (1.25x) is sized for a monitor; phones start at 1.0x unless the user picked one
   if (!localStorage.getItem('eclipse_font_scale')) localStorage.setItem('eclipse_font_scale', '80');
   const Engine = window.EclipseAudioEngine;
   if (!Engine) return;
-  Engine.prototype.init = function (audioElement) { this.__element = audioElement || this.__element; };
-  // iOS ignores element.volume (hardware buttons own it); mute still works
-  Engine.prototype._applyMasterVolume = function () {
-    if (this.__element) this.__element.muted = !!this.isMuted || this.volume === 0;
-  };
+  const platform = window.Capacitor && window.Capacitor.getPlatform && window.Capacitor.getPlatform();
+  window.EclipsePhoneAudio.patch(Engine, { graph: platform !== 'ios', normalizing: () => localStorage.getItem('eclipse_audio_normalize') === '1' });
 })();
 
 (() => {
@@ -325,25 +322,7 @@
     });
     addPlaybackRow(sbRow);
 
-    const rgOn = localStorage.getItem('eclipse_replaygain') === '1';
-    const rgRow = document.createElement('div');
-    rgRow.className = 'setting-item';
-    rgRow.dataset.setting = 'replaygain';
-    rgRow.innerHTML = `
-      <div class="setting-item-top" style="align-items: center;">
-        <div style="display: flex; flex-direction: column; gap: 2px;">
-          <span class="setting-name" data-i18n>Loudness normalization (ReplayGain)</span>
-          <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n>Balance volume levels across tracks automatically.</span>
-        </div>
-        <button class="effect-switch-btn${rgOn ? ' active' : ''}" type="button" aria-label="Loudness normalization" data-i18n-attr="aria-label"><span class="thumb"></span></button>
-      </div>`;
-    const rgSw = rgRow.querySelector('button');
-    rgSw.addEventListener('click', () => {
-      const on = !rgSw.classList.contains('active');
-      rgSw.classList.toggle('active', on);
-      localStorage.setItem('eclipse_replaygain', on ? '1' : '0');
-    });
-    addPlaybackRow(rgRow);
+    try { localStorage.removeItem('eclipse_replaygain'); } catch (e) {} // a switch that did nothing; Normalize volume (Audio) does the job
     if (!window.Capacitor || window.Capacitor.getPlatform?.() !== 'ios') {
       const slOn = localStorage.getItem('eclipse_status_lyrics') === '1';
       const slRow = document.createElement('div');
@@ -631,236 +610,6 @@
 
 
   /* -----------------------------------------------------------
-     AUTO-PLAYLISTS & LIBRARY ONBOARDING HUB
-     ----------------------------------------------------------- */
-  let currentAutoType = 'favorites';
-
-  function updateAutoPlaylistCounts() {
-    try {
-      // 1. Liked count
-      const favList = window.favorites || [];
-      const favEl = document.getElementById('auto-count-liked');
-      if (favEl) favEl.textContent = favList.length + ' tracks';
-
-      // 2. Downloaded count
-      let downCount = 0;
-      if (window.downloadedTracks && Array.isArray(window.downloadedTracks)) {
-        downCount = window.downloadedTracks.length;
-      } else if (window.downloadsMap && typeof window.downloadsMap === 'object') {
-        downCount = Object.keys(window.downloadsMap).length;
-      }
-      const downEl = document.getElementById('auto-count-downloaded');
-      if (downEl) downEl.textContent = downCount + ' tracks';
-
-      // 3. Cached count
-      const cachedList = getCachedTracksList();
-      const cachedEl = document.getElementById('auto-count-cached');
-      if (cachedEl) cachedEl.textContent = cachedList.length + ' tracks';
-
-      // 4. Top 50 count
-      const topList = getTop50TracksList();
-      const topEl = document.getElementById('auto-count-top');
-      if (topEl) topEl.textContent = topList.length + ' tracks';
-
-      // Update empty state onboarding
-      updateLibraryEmptyState();
-    } catch (e) {
-      console.warn('[AutoHub] Update counts error:', e);
-    }
-  }
-
-  function getCachedTracksList() {
-    try {
-      const raw = localStorage.getItem('eclipse_cached_tracks');
-      if (!raw) return [];
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
-  }
-
-  function recordCachedTrack(track) {
-    if (!track || !track.id) return;
-    try {
-      let list = getCachedTracksList();
-      list = list.filter(t => t.id !== track.id);
-      list.unshift({
-        id: track.id,
-        title: track.title || 'Unknown Title',
-        artist: track.artist || 'Unknown Artist',
-        cover: track.cover || '',
-        duration: track.duration || 0,
-        cachedAt: Date.now()
-      });
-      if (list.length > 100) list = list.slice(0, 100);
-      localStorage.setItem('eclipse_cached_tracks', JSON.stringify(list));
-      updateAutoPlaylistCounts();
-    } catch (e) {
-      console.warn('[AutoHub] Record cached error:', e);
-    }
-  }
-
-  function getTop50TracksList() {
-    try {
-      const history = window.playHistory || [];
-      const countMap = {};
-      const trackMap = {};
-      for (const item of history) {
-        const id = item.id || (item.track && item.track.id);
-        if (!id) continue;
-        countMap[id] = (countMap[id] || 0) + 1;
-        if (!trackMap[id]) trackMap[id] = item.track || item;
-      }
-      return Object.keys(countMap)
-        .map(id => ({ track: trackMap[id], count: countMap[id] }))
-        .sort((a, b) => b.count - a.count)
-        .slice(0, 50)
-        .map(item => item.track);
-    } catch {
-      return [];
-    }
-  }
-
-  function switchAutoPlaylistView(type) {
-    currentAutoType = type;
-    document.querySelectorAll('.auto-hub-card').forEach(card => {
-      card.classList.toggle('active', card.dataset.autoType === type);
-    });
-
-    const titleEl = document.querySelector('#view-favorites .view-header h2');
-    const listContainer = document.getElementById('favorites-tracks-list');
-    if (!listContainer) return;
-
-    if (type === 'favorites') {
-      if (titleEl) titleEl.textContent = 'Liked Songs';
-      if (typeof window.renderFavoritesView === 'function') {
-        window.renderFavoritesView();
-      }
-    } else if (type === 'downloaded') {
-      if (titleEl) titleEl.textContent = 'Downloaded';
-      renderCustomTrackCollection(window.downloadedTracks || [], 'No downloaded tracks yet.');
-    } else if (type === 'cached') {
-      if (titleEl) titleEl.textContent = 'Cached Music';
-      renderCustomTrackCollection(getCachedTracksList(), 'No cached music yet. Songs you stream will be cached here.');
-    } else if (type === 'top') {
-      if (titleEl) titleEl.textContent = 'Top 50 Most Played';
-      renderCustomTrackCollection(getTop50TracksList(), 'Play more tracks to see your top listened songs here.');
-    }
-  }
-
-  function renderCustomTrackCollection(tracks, emptyMsg) {
-    const container = document.getElementById('favorites-tracks-list');
-    if (!container) return;
-    if (!tracks || tracks.length === 0) {
-      container.innerHTML = '<div class="empty-hint">' + emptyMsg + '</div>';
-      return;
-    }
-    if (typeof window.renderTrackListHtml === 'function') {
-      container.innerHTML = window.renderTrackListHtml(tracks);
-    } else {
-      container.innerHTML = '<div class="empty-hint">' + tracks.length + ' tracks available.</div>';
-    }
-  }
-
-  function updateLibraryEmptyState() {
-    const favList = window.favorites || [];
-    const downCount = (window.downloadedTracks || []).length;
-    const cachedCount = getCachedTracksList().length;
-    const isTotallyEmpty = (favList.length === 0 && downCount === 0 && cachedCount === 0);
-
-    let onboardingEl = document.getElementById('library-onboarding-hub');
-    const container = document.getElementById('view-favorites');
-    if (!container) return;
-
-    if (isTotallyEmpty) {
-      if (!onboardingEl) {
-        onboardingEl = document.createElement('div');
-        onboardingEl.id = 'library-onboarding-hub';
-        onboardingEl.className = 'library-onboarding-card';
-        onboardingEl.innerHTML = `
-          <div class="onboarding-badge">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
-            </svg>
-            <span>Welcome to Eclipse</span>
-          </div>
-          <h3 class="onboarding-title">Your library is waiting</h3>
-          <p class="onboarding-desc">Discover hot trending songs, import your existing playlists, or listen to songs on your device.</p>
-          <div class="onboarding-actions">
-            <button class="onboarding-btn primary" id="btn-onboarding-explore">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="10"></circle>
-                <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" fill="currentColor"></polygon>
-              </svg>
-              <span>Explore Trending Songs</span>
-            </button>
-            <button class="onboarding-btn secondary" id="btn-onboarding-local">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
-              </svg>
-              <span>Scan Local Files</span>
-            </button>
-          </div>
-        `;
-        const tracksList = document.getElementById('favorites-tracks-list');
-        if (tracksList) {
-          container.insertBefore(onboardingEl, tracksList);
-        } else {
-          container.appendChild(onboardingEl);
-        }
-
-        document.getElementById('btn-onboarding-explore')?.addEventListener('click', () => {
-          if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Haptics) {
-            window.Capacitor.Plugins.Haptics.impact({ style: 'light' }).catch(() => {});
-          }
-          const navDiscover = document.getElementById('nav-discover');
-          if (navDiscover) navDiscover.click();
-        });
-
-        document.getElementById('btn-onboarding-local')?.addEventListener('click', () => {
-          if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Haptics) {
-            window.Capacitor.Plugins.Haptics.impact({ style: 'light' }).catch(() => {});
-          }
-          const navLocal = document.getElementById('nav-local');
-          if (navLocal) navLocal.click();
-        });
-      }
-    } else {
-      if (onboardingEl) onboardingEl.remove();
-    }
-  }
-
-  function initAutoPlaylists() {
-    const hub = document.getElementById('library-auto-hub');
-    if (!hub) return;
-    hub.addEventListener('click', (e) => {
-      const card = e.target.closest('.auto-hub-card');
-      if (!card) return;
-      const type = card.dataset.autoType;
-      if (type) {
-        if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Haptics) {
-          window.Capacitor.Plugins.Haptics.impact({ style: 'light' }).catch(() => {});
-        }
-        switchAutoPlaylistView(type);
-      }
-    });
-
-    updateAutoPlaylistCounts();
-  }
-
-  window.initAutoPlaylists = initAutoPlaylists;
-  window.updateAutoPlaylistCounts = updateAutoPlaylistCounts;
-  window.recordCachedTrack = recordCachedTrack;
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', initAutoPlaylists);
-  } else {
-    setTimeout(initAutoPlaylists, 200);
-  }
-
-
-  /* -----------------------------------------------------------
      HOME HERO CAROUSEL & MOOD CHIPS LOGIC
      ----------------------------------------------------------- */
   function injectHomeHeroCarousel() {
@@ -983,12 +732,12 @@
     row.className = 'settings-row';
     row.innerHTML = `
       <div>
-        <div style="font-weight:600; font-size:14px; color:#fff;">Pure Black (AMOLED)</div>
-        <div style="font-size:12px; color:rgba(255,255,255,0.55); margin-top:2px;">Turn off background blur and use true #000000 black to save battery.</div>
+        <div style="font-weight:600; font-size:14px; color:var(--md-sys-color-on-surface, #fff);">Pure Black (AMOLED)</div>
+        <div style="font-size:12px; color:var(--md-sys-color-on-surface-variant, #aaa); margin-top:2px;">Turn off background blur and use true #000000 black to save battery.</div>
       </div>
-      <label class="switch" style="position:relative; display:inline-block; width:44px; height:24px;">
+      <label class="switch" style="position:relative; display:inline-block; flex-shrink:0; margin-left:12px; width:44px; height:24px;">
         <input type="checkbox" id="toggle-pure-black" style="opacity:0; width:0; height:0;">
-        <span class="slider round" style="position:absolute; cursor:pointer; inset:0; background:#333; border-radius:24px; transition:.3s;"></span>
+        <span class="slider round"></span>
       </label>
     `;
 
@@ -1017,34 +766,6 @@
     document.addEventListener('DOMContentLoaded', injectPureBlackSetting);
   } else {
     setTimeout(injectPureBlackSetting, 400);
-  }
-
-
-  // Auto-record streamed track to Cached Auto-Playlist via MediaSession
-  try {
-    if (typeof MediaSession !== 'undefined' && MediaSession.prototype) {
-      const origMetadataDesc = Object.getOwnPropertyDescriptor(MediaSession.prototype, 'metadata');
-      if (origMetadataDesc && origMetadataDesc.set) {
-        const origSet = origMetadataDesc.set;
-        Object.defineProperty(MediaSession.prototype, 'metadata', {
-          set: function(val) {
-            if (val && val.title && typeof window.recordCachedTrack === 'function') {
-              window.recordCachedTrack({
-                id: (val.title + '-' + (val.artist || '')).toLowerCase().replace(/[^a-z0-9]/g, '-'),
-                title: val.title,
-                artist: val.artist || 'Unknown Artist',
-                cover: (val.artwork && val.artwork.length) ? val.artwork[0].src : ''
-              });
-            }
-            return origSet.call(this, val);
-          },
-          configurable: true,
-          enumerable: true
-        });
-      }
-    }
-  } catch (err) {
-    console.warn('[AutoCache] MediaSession hook error:', err);
   }
 
 

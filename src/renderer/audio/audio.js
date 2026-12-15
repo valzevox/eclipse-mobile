@@ -516,8 +516,9 @@
     // the element's rate for the current speed / pitch settings
     playbackFor() {
       const s = this.audioSettings;
+      const mix = this.mixRate > 0 ? this.mixRate : 1; // AutoMix: the song starts at the old one's tempo
       if (s.speedPitch !== 1.0 || s.pitch !== 0) return { rate: s.speedPitch * Math.pow(2, s.pitch / 12), preservePitch: false };
-      return { rate: s.speed, preservePitch: true };
+      return { rate: s.speed * mix, preservePitch: true };
     }
 
     applySettings(audioElement) {

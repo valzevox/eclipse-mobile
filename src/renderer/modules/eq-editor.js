@@ -292,6 +292,7 @@ function tailLevel() {
 function disposeTailEl(t) {
   if (!t) return;
   try { t.pause(); t.removeAttribute('src'); t.load(); } catch (e) {}
+  if (t._fxSource) { try { t._fxSource.disconnect(); } catch (e) {} t._fxSource = null; }
 }
 
 function dropCrossfadePrep() {
@@ -328,11 +329,11 @@ function crossfadeTailRemaining() {
 }
 
 // the second player opened at the crossfade point, ready before it's needed
-function prepareCrossfade(point, end) {
+function prepareCrossfade(point, end, win = null) {
   const a = el.nativeAudio;
   dropCrossfadePrep();
   const t = new Audio();
-  const p = { el: t, token: state.loadToken, point, end, ready: false, timer: 0 };
+  const p = { el: t, token: state.loadToken, point, end, win, ready: false, timer: 0 };
   xfade.prep = p;
   try {
     t.preload = 'auto';
@@ -356,6 +357,7 @@ function prepareCrossfade(point, end) {
       startCrossfade();
     }, wait);
   };
+  p.arm = arm; // again after a seek ('seeked'): the wait was for where the song was
   arm();
 }
 
@@ -370,20 +372,22 @@ function startCrossfade() {
     if (xfade.prep === p) dropCrossfadePrep();
     if (p.token !== state.loadToken || a.paused || crossfadeTriggered) return;
     // the plain fade-out of #22: the song still plays to its end, the next one starts on 'ended'
-    fadeOutSongEnd(p.end, Math.max(0.3, (p.end - a.currentTime) / (a.playbackRate || 1)));
+    const end = p.win ? p.win.hardEnd : p.end; // AutoMix may have planned to leave the silence at the end out
+    fadeOutSongEnd(end, Math.max(0.3, (end - a.currentTime) / (a.playbackRate || 1)));
   };
-  if (!p.ready || p.token !== state.loadToken || a.paused || state.isRepeat || queueFinished() || sleepStopsHere()) { fallback(); return; }
+  if (!p.ready || p.token !== state.loadToken || a.paused || songRepeats() || loopActive() || queueFinished() || sleepStopsHere()) { fallback(); return; }
   const t = p.el;
   const level = tailLevel();
   try { t.currentTime = Math.min(p.end, a.currentTime + 0.02); } catch (e) {}
   t.volume = 0; // silent until the main player lets go, or the two would play the same seconds twice
+  if (audioEngine && audioEngine.attachTail) audioEngine.attachTail(t);
   const played = t.play();
   Promise.resolve(played).then(() => {
     if (xfade.prep !== p || p.token !== state.loadToken || a.paused) { if (xfade.prep === p) dropCrossfadePrep(); else disposeTailEl(t); return; }
     xfade.prep = null;
     stopCrossfadeTail(0);
     t.volume = level;
-    const tail = { el: t, end: p.end, point: p.point, level, loop: 0 };
+    const tail = { el: t, end: p.end, point: Math.max(p.point, Math.min(p.end - 0.3, a.currentTime || 0)), level, loop: 0 };
     xfade.tail = tail;
     // fade out along the song's own time, so a pause holds the fade where it is
     tail.loop = setInterval(() => {
@@ -396,7 +400,8 @@ function startCrossfade() {
     crossfadeFadeInPending = true;
     xfade.handingOver = true;
     state._isNaturalEnding = true;
-    try { playNext(); } finally { state._isNaturalEnding = false; xfade.handingOver = false; }
+    mixHandOver(p.win);
+    try { playNext(); mixStarted(); } finally { state._isNaturalEnding = false; xfade.handingOver = false; }
   }, () => fallback());
 }
 
@@ -407,15 +412,25 @@ function crossfadeFadeIn() {
   if (!isPhoneApp) { if (X > 0 && audioEngine) audioEngine.fadeIn(secs); return; }
   if (!elementVolumeWorks()) return;
   const a = el.nativeAudio;
-  const started = performance.now();
+  const token = state.loadToken;
+  let done = 0; // seconds faded so far; a pause holds the fade, as it holds the old song's
+  let last = performance.now();
+  clearInterval(xfade.fadeInTimer);
   cancelAnimationFrame(xfade.fadeInRaf);
-  const tick = () => {
-    const p = (performance.now() - started) / (secs * 1000);
+  const step = () => {
+    const now = performance.now();
+    if (token !== state.loadToken) { clearInterval(timer); return false; }
+    if (!a.paused) done += (now - last) / 1000;
+    last = now;
+    const p = done / secs;
     try { a.volume = p >= 1 ? 1 : window.EclipseTrim.fadeInGain(p); } catch (e) {}
-    if (p < 1) xfade.fadeInRaf = requestAnimationFrame(tick);
+    if (p >= 1) clearInterval(timer);
+    return p < 1;
   };
+  const tick = () => { if (step()) xfade.fadeInRaf = requestAnimationFrame(tick); };
   // a timer, not only frames: a phone with the screen off draws none
-  const timer = setInterval(() => { if (performance.now() - started > secs * 1000) { clearInterval(timer); try { a.volume = 1; } catch (e) {} } }, 250);
+  const timer = setInterval(step, 100);
+  xfade.fadeInTimer = timer;
   tick();
 }
 
@@ -448,8 +463,10 @@ function crossfadeOnTrackChange() {
     }
     return;
   }
+  mixStopEasing();
   stopCrossfadeTail(0.25);
   cancelAnimationFrame(xfade.fadeInRaf);
+  clearInterval(xfade.fadeInTimer);
   // a song that ended after the plain fade-out still fades the next one in ('ended' set it)
   if (state._isNaturalEnding) return;
   crossfadeFadeInPending = false;

@@ -798,14 +798,12 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   audioEngine = new window.EclipseAudioEngine();
   window.audioEngine = audioEngine;
-  // Paused on a phone with the app in the background, the context is left running: a resume() there may not
-  // settle until the app is opened again, so play from the lock screen or the notification stayed silent (#24)
-  audioEngine.keepRunning = () => !!(document.hidden && window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
   animationFrameId = null;
-  // the phone app has no Web Audio graph (see mobile-ui.js), so nothing to measure there
   isPhoneApp = document.documentElement.classList.contains('is-mobile');
   window.addEventListener('eclipse:storage-full', () => showToast(Tm('Storage is full: some changes could not be saved'), 'error'));
-  if (!isPhoneApp) setInterval(() => {
+  // phones look less often, and take a bigger step each time (audio/phone-audio.js)
+  const levelStep = isPhoneApp ? 0.18 : 0.05;
+  setInterval(() => {
     if (!normalizeEnabled()) {
       if (levelAvgDb > -120) resetLevelWatcher();
       return;
@@ -814,11 +812,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (!audioEngine || !audioEngine.getLevelDb || !audio || audio.paused || !state.isPlaying) return;
     const db = audioEngine.getLevelDb();
     if (db > -50) {
-      levelAvgDb = levelAvgDb <= -120 ? db : levelAvgDb + (db - levelAvgDb) * 0.05;
+      levelAvgDb = levelAvgDb <= -120 ? db : levelAvgDb + (db - levelAvgDb) * levelStep;
       const gainDb = Math.max(-9, Math.min(9, -17 - levelAvgDb));
       audioEngine.setNormalizeGainDb(gainDb);
     }
-  }, 100);
+  }, isPhoneApp ? 400 : 100);
 
   syncSettingsSlidersToState();
   updateHqRouting();
@@ -1229,15 +1227,22 @@ document.addEventListener('DOMContentLoaded', async () => {
         saveQueueState();
         return;
       }
+      if (loopActive()) { // B right at the end, with the timers asleep in the background
+        cancelEndFade();
+        el.nativeAudio.currentTime = window.EclipseABLoop.state().a;
+        playSmooth();
+        return;
+      }
       countSleepSong();
+      const again = takeSongRepeat();
       if (audioEngine) {
         if (audioEngine.suspendAudioContextDebounced) audioEngine.suspendAudioContextDebounced(5000);
         if (audioEngine.setAnalyserEnabled) audioEngine.setAnalyserEnabled(false);
       }
       // a song that faded out (Crossfade) hands over to one that fades in
-      const fadedOut = crossfadeTriggered && !state.isRepeat && !queueFinished();
+      const fadedOut = crossfadeTriggered && !again && !queueFinished();
       if (!fadedOut) cancelEndFade();
-      if (state.isRepeat) {
+      if (again) {
         el.nativeAudio.currentTime = 0;
         playSmooth();
       } else if (queueFinished()) {
@@ -1307,6 +1312,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
 
     el.nativeAudio.addEventListener('seeked', () => {
+      if (xfade.prep && !xfade.prep.started && xfade.prep.arm) xfade.prep.arm();
       cancelEndFade(); // timeupdate fades again from here if the seek stayed inside the last seconds
       updateMediaPositionState();
       updateDiscordPresence();
@@ -1334,16 +1340,21 @@ document.addEventListener('DOMContentLoaded', async () => {
       // the end, which cut every song short by the crossfade length (#22).
       // With overlap (#29) the last X seconds move to a second player that plays them to the end while the next
       // song starts (prepareCrossfade); the song itself is never cut short.
-      const X = crossfadeSeconds();
-      if (X > 0 && !crossfadeTriggered && !state.isRepeat && !el.nativeAudio.paused && audioEngine && !audioEngine.isLiveStream(el.nativeAudio) && window.EclipseTrim) {
-        const trim = state.currentTrack ? getTrackTrim(state.currentTrack) : null;
-        const end = window.EclipseTrim.isActive(trim) ? Math.min(trim.end, dur) : dur;
-        const step = !sleepStopsHere() && canOverlap(el.nativeAudio) && !queueFinished() ? window.EclipseTrim.crossfadeStep(cur, end, X, el.nativeAudio.playbackRate) : null;
+      // With AutoMix on, mixWindow() picks the moment and the length (modules/automix-ui.js).
+      mixPrepare(cur, dur);
+      const trim = state.currentTrack && window.EclipseTrim ? getTrackTrim(state.currentTrack) : null;
+      const trimmed = !!trim && window.EclipseTrim.isActive(trim) && trim.end < dur;
+      const hardEnd = trimmed ? trim.end : mixSongEnd(dur);
+      const win = !xfade.prep && !crossfadeTriggered ? mixWindow(hardEnd, trimmed) : null;
+      // the second player can't be moved past the length it knows, which is short for AAC files: start before it
+      const X = win && win.length > 0 ? Math.max(win.length, win.end - dur + 0.5) : 0;
+      if (X > 0 && !crossfadeTriggered && !songRepeats() && !loopActive() && !el.nativeAudio.paused && audioEngine && !audioEngine.isLiveStream(el.nativeAudio) && window.EclipseTrim) {
+        const step = !sleepStopsHere() && canOverlap(el.nativeAudio) && !queueFinished() ? window.EclipseTrim.crossfadeStep(cur, win.end, X, el.nativeAudio.playbackRate) : null;
         if (step && !xfade.prep) {
-          prepareCrossfade(window.EclipseTrim.crossfadePoint(end, X), end);
+          prepareCrossfade(window.EclipseTrim.crossfadePoint(win.end, X), win.end, { ...win, hardEnd });
         } else if (!step && !xfade.prep) {
-          const fade = window.EclipseTrim.endFadeSeconds(cur, end, X, el.nativeAudio.playbackRate);
-          if (fade > 0 && !sleepFade) fadeOutSongEnd(end, fade);
+          const fade = window.EclipseTrim.endFadeSeconds(cur, hardEnd, X, el.nativeAudio.playbackRate);
+          if (fade > 0 && !sleepFade) fadeOutSongEnd(hardEnd, fade);
         }
       }
 
@@ -1657,10 +1668,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   initListReordering({
     container: el.playlistTracksList,
     itemSelector: '.track-row',
-    isFilterActive: () => Boolean(el.playlistSearchInput && el.playlistSearchInput.value.trim()) || getTrackSortMode('playlist') !== 'manual',
+    isFilterActive: () => isSmartPlaylist(state.playlists.find(p => p.id === state.currentPlaylistId)) || Boolean(el.playlistSearchInput && el.playlistSearchInput.value.trim()) || getTrackSortMode('playlist') !== 'manual',
     setOrder: (fromIdx, toIdx) => {
       const pl = state.playlists.find(p => p.id === state.currentPlaylistId);
-      if (!pl || !pl.tracks) return;
+      if (!pl || !pl.tracks || isSmartPlaylist(pl)) return;
       const [moved] = pl.tracks.splice(fromIdx, 1);
       pl.tracks.splice(toIdx, 0, moved);
       localStorage.setItem('devsize_playlists', JSON.stringify(state.playlists));
@@ -2282,7 +2293,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 
   // "Or import one" (the service buttons under Create) only when making an empty playlist
-  const showCreateImportBar = (on) => { const bar = el.createPlaylistModal && el.createPlaylistModal.querySelector('.cpm-import-bar'); if (bar) bar.classList.toggle('hidden', !on); };
+  const showCreateImportBar = (on) => { const bar = el.createPlaylistModal && el.createPlaylistModal.querySelector('.cpm-import-bar'); if (bar) bar.classList.toggle('hidden', !on); const smart = document.getElementById('btn-new-smart-playlist'); if (smart) smart.classList.toggle('hidden', !on); };
 
   if (el.btnNewPlaylist) {
     el.btnNewPlaylist.addEventListener('click', () => {
@@ -4053,6 +4064,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       toggleNormalize.classList.toggle('active', active);
       localStorage.setItem('eclipse_audio_normalize', active ? '1' : '0');
       if (!active) resetLevelWatcher();
+      audioEngine.applySettings(); // phones: routes the sound through the engine, or past it again
     });
   }
 
@@ -5671,6 +5683,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           try { data = JSON.parse(text); } catch (e) { throw Object.assign(new Error(text || 'server error'), { status: res.status }); }
           if (!data.success) throw Object.assign(new Error(data.error || 'Failed to download'), { status: res.status });
           if (data.directory) lastDir = data.directory;
+          noteDownloaded(t);
         };
         const result = tracks.length ? await window.EclipseDownloadBatch.runDownloadBatch(tracks, downloadOne, {
           concurrency: 2, signal: batchAbort.signal, onProgress: setProgress,
@@ -5750,6 +5763,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           const r = await fetch(`http://127.0.0.1:${state.serverPort}/api/download?url=${encodeURIComponent(t.url || '')}&id=${encodeURIComponent(t.id || '')}&title=${encodeURIComponent(t.title || '')}&artist=${encodeURIComponent(t.artist || '')}&format=${selectedFormat}&quality=${selectedQuality}`, { signal: downloadAbort.signal });
           const d = await r.json();
           if (!d.success) throw new Error(d.error || 'Download failed');
+          noteDownloaded(t);
           showToast(Tm('Download complete: saved as {0}', d.filename), 'info');
           if (el.downloadModal) closeModal(el.downloadModal);
           return;
@@ -6591,6 +6605,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   wireSleepTimer();
+  wireLoopPanel();
+  wireSmartPlaylists();
+  wireLibraryHub();
+  wireAutoMix();
 
   window.addEventListener('beforeunload', saveQueueState);
   document.addEventListener('visibilitychange', () => {
@@ -6976,6 +6994,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   })();
   reloadLyrics = () => { if (state.currentTrack) loadSyncedLyrics(state.currentTrack.title, state.currentTrack.artist, state.loadToken); };
   releaseStuckCustomSource();
+  // a new style counts from the next song on
+  wireSettingDropdown('shuffle-style', 'eclipse_shuffle_style', 'smart', () => { shuffleBag.planned = null; });
   wireSettingDropdown('lyrics-source', 'eclipse_lyrics_source', 'lrclib', reloadLyrics);
   wireSettingDropdown('word-source', 'eclipse_word_source', 'auto', reloadLyrics);
 
@@ -7162,7 +7182,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     deletePlaylist(id) { state.playlists = state.playlists.filter((p) => p.id !== id); savePlaylists(); },
     addToPlaylist(id, track) {
       const pl = state.playlists.find((p) => p.id === id);
-      if (!pl || pl.tracks.some((t) => isSameTrack(t, track))) return false;
+      if (!pl || isSmartPlaylist(pl) || pl.tracks.some((t) => isSameTrack(t, track))) return false;
       pl.tracks.push(track);
       savePlaylists();
       return true;

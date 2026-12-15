@@ -362,8 +362,8 @@
               </svg>
             </div>
             <div class="auto-hub-meta">
-              <span class="auto-hub-title">Liked</span>
-              <span class="auto-hub-count" id="auto-count-liked">0 tracks</span>
+              <span class="auto-hub-title" data-i18n>Liked</span>
+              <span class="auto-hub-count" id="auto-count-liked" data-i18n>…</span>
             </div>
           </div>
 
@@ -376,8 +376,8 @@
               </svg>
             </div>
             <div class="auto-hub-meta">
-              <span class="auto-hub-title">Downloaded</span>
-              <span class="auto-hub-count" id="auto-count-downloaded">0 tracks</span>
+              <span class="auto-hub-title" data-i18n>Downloaded</span>
+              <span class="auto-hub-count" id="auto-count-downloaded" data-i18n>…</span>
             </div>
           </div>
 
@@ -388,8 +388,8 @@
               </svg>
             </div>
             <div class="auto-hub-meta">
-              <span class="auto-hub-title">Cached</span>
-              <span class="auto-hub-count" id="auto-count-cached">0 tracks</span>
+              <span class="auto-hub-title" data-i18n>Cached</span>
+              <span class="auto-hub-count" id="auto-count-cached" data-i18n>…</span>
             </div>
           </div>
 
@@ -400,8 +400,8 @@
               </svg>
             </div>
             <div class="auto-hub-meta">
-              <span class="auto-hub-title">Top 50</span>
-              <span class="auto-hub-count" id="auto-count-top">0 tracks</span>
+              <span class="auto-hub-title" data-i18n>Top 50</span>
+              <span class="auto-hub-count" id="auto-count-top" data-i18n>…</span>
             </div>
           </div>
         </div>
@@ -515,6 +515,10 @@
               <button class="btn-outline-pill" id="btn-shuffle-playlist" title="Shuffle play" aria-label="Shuffle play">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"></polyline><line x1="4" y1="20" x2="21" y2="3"></line><polyline points="21 16 21 21 16 21"></polyline><line x1="15" y1="15" x2="21" y2="21"></line><line x1="4" y1="4" x2="9" y2="9"></line></svg>
                 <span>Shuffle</span>
+              </button>
+              <button class="btn-outline-pill" id="btn-edit-smart-playlist" type="button" hidden>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="6" x2="20" y2="6"></line><line x1="7" y1="12" x2="17" y2="12"></line><line x1="10" y1="18" x2="14" y2="18"></line></svg>
+                <span>Edit rules</span>
               </button>
               <button class="btn-icon-pill" id="btn-share-playlist" title="Share playlist" aria-label="Share playlist">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"></path><polyline points="16 6 12 2 8 6"></polyline><line x1="12" y1="2" x2="12" y2="15"></line></svg>
@@ -1427,6 +1431,31 @@
               <div class="settings-section" data-cat="tracks">
                 <div class="settings-group-title" data-i18n>Playback</div>
                 <div class="m3-group" data-group="playback">
+            <div class="setting-item" id="setting-automix">
+              <div class="setting-item-top">
+                <div style="display: flex; flex-direction: column; gap: 2px; min-width: 0;">
+                  <span class="setting-name">AutoMix<span class="badge-new">NEW</span></span>
+                  <span class="setting-hint">Goes from one song into the next by itself: finds where the song really ends, skips the silence and keeps two voices apart</span>
+                </div>
+                <button class="effect-switch-btn" id="toggle-automix" type="button" aria-label="AutoMix"><span class="thumb"></span></button>
+              </div>
+              <div class="automix-more" id="automix-more" hidden>
+                <div class="sleep-timer-options" role="group" aria-label="AutoMix style">
+                  <button class="btn-outline-pill" type="button" data-automix-mode="tempo_synced">Match the tempo</button>
+                  <button class="btn-outline-pill" type="button" data-automix-mode="equal_power">Smooth</button>
+                </div>
+                <span class="sleep-timer-hint">Match the tempo: the next song starts at the speed of this one (6% at most) and goes back to its own.</span>
+                <div class="automix-row">
+                  <span class="setting-name">Pick the length by itself</span>
+                  <button class="effect-switch-btn" id="toggle-automix-auto" type="button" aria-label="Pick the length by itself"><span class="thumb"></span></button>
+                </div>
+                <div class="automix-row">
+                  <span class="setting-name">Leave albums as they are</span>
+                  <button class="effect-switch-btn" id="toggle-automix-skip-album" type="button" aria-label="Leave albums as they are"><span class="thumb"></span></button>
+                </div>
+                <span class="automix-status" id="automix-status" aria-live="polite"></span>
+              </div>
+            </div>
             <div class="setting-item">
               <div class="setting-item-top">
                 <span class="setting-name">Crossfade</span>
@@ -1472,6 +1501,26 @@
                   <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);">An [E] next to songs with explicit lyrics</span>
                 </div>
                 <button type="button" class="effect-switch-btn active" id="toggle-explicit-tag"><span class="thumb"></span></button>
+              </div>
+            </div>
+            <div class="setting-item" id="setting-shuffle-style">
+              <div class="setting-item-top" style="align-items: center;">
+                <div style="display: flex; flex-direction: column; gap: 2px;">
+                  <span class="setting-name"><span data-i18n>Shuffle style</span><span class="badge-new">NEW</span></span>
+                  <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);">Every song plays once before any repeats. Smart keeps the same artist apart and leaves songs you just heard or often skip for later</span>
+                </div>
+              </div>
+              <div class="m3-dropdown" id="shuffle-style-dropdown">
+                <button class="m3-dropdown-trigger" id="shuffle-style-trigger" type="button">
+                  <span id="shuffle-style-label" data-i18n>Smart</span>
+                  <svg class="m3-dropdown-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </button>
+                <div class="m3-dropdown-menu" id="shuffle-style-menu">
+                    <button class="m3-dropdown-option selected" data-value="smart" type="button" data-i18n>Smart</button>
+                    <button class="m3-dropdown-option" data-value="fresh" type="button" data-i18n>Least played first</button>
+                    <button class="m3-dropdown-option" data-value="favorites" type="button" data-i18n>Favorites sooner</button>
+                    <button class="m3-dropdown-option" data-value="random" type="button" data-i18n>Fully random</button>
+                </div>
               </div>
             </div>
             <div class="setting-item">
@@ -2263,6 +2312,10 @@
         </button>
       </div>
 
+      <button class="loop-pill" id="loop-pill" type="button" aria-label="Loop" hidden>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></svg>
+        <span></span>
+      </button>
       <div class="scrubber-bar-wrapper">
         <span class="time-label" id="time-current">0:00</span>
         <div class="scrubber-track-container" id="scrubber-track">
@@ -2385,6 +2438,7 @@
           <button type="button" class="audio-tab" data-audio-tab="enhance">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
             <span>Enhancer</span>
+            <i class="badge-new">NEW</i>
           </button>
           <button type="button" class="audio-tab active" data-audio-tab="tempo">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15h.01"/><path d="M20.2 16.8A10 10 0 1 0 3.8 16.8"/><path d="M12 15l3.5-3.5"/></svg>
@@ -2393,14 +2447,21 @@
           <button type="button" class="audio-tab" data-audio-tab="effects">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10v4"/><path d="M6 7v10"/><path d="M10 4v16"/><path d="M14 7v10"/><path d="M18 9v6"/><path d="M22 11v2"/></svg>
             <span>Audio FX</span>
+            <i class="badge-new">NEW</i>
           </button>
           <button type="button" class="audio-tab" data-audio-tab="eq">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
             <span>Equalizer</span>
+            <i class="badge-new">NEW</i>
           </button>
           <button type="button" class="audio-tab" data-audio-tab="sleep">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
             <span>Sleep</span>
+          </button>
+          <button type="button" class="audio-tab" data-audio-tab="loop">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/><path d="M9 12h6"/></svg>
+            <span>Loop</span>
+            <i class="badge-new">NEW</i>
           </button>
         </nav>
 
@@ -2462,6 +2523,59 @@
                 <button class="btn-outline-pill" type="button" data-sleep-fade="30">30s</button>
               </div>
               <span class="sleep-timer-hint">How slowly the music gets quiet when the time runs out.</span>
+            </div>
+          </div>
+          <div class="audio-panel" data-audio-panel="loop">
+            <div class="setting-item">
+              <div class="setting-item-top">
+                <span class="setting-name">A–B loop<span class="badge-new">NEW</span></span>
+                <button class="effect-switch-btn" id="toggle-ab-loop" type="button" aria-label="A–B loop" aria-pressed="false" disabled><span class="thumb"></span></button>
+              </div>
+              <div class="loop-points">
+                <div class="loop-point">
+                  <button class="btn-outline-pill" type="button" data-loop-set="a">Set A here</button>
+                  <button class="btn-icon-pill" type="button" data-loop-nudge="a-0.5" aria-label="Move A back half a second">−</button>
+                  <b id="loop-a-time">–</b>
+                  <button class="btn-icon-pill" type="button" data-loop-nudge="a+0.5" aria-label="Move A forward half a second">+</button>
+                </div>
+                <div class="loop-point">
+                  <button class="btn-outline-pill" type="button" data-loop-set="b">Set B here</button>
+                  <button class="btn-icon-pill" type="button" data-loop-nudge="b-0.5" aria-label="Move B back half a second">−</button>
+                  <b id="loop-b-time">–</b>
+                  <button class="btn-icon-pill" type="button" data-loop-nudge="b+0.5" aria-label="Move B forward half a second">+</button>
+                </div>
+              </div>
+              <div class="sleep-timer-options">
+                <button class="btn-outline-pill" type="button" id="btn-loop-clear" hidden>Clear loop</button>
+              </div>
+              <span class="sleep-timer-hint">Press A where the part starts and B where it ends. It plays over and over until you turn it off or change songs.</span>
+            </div>
+            <div class="setting-item">
+              <div class="setting-item-top">
+                <span class="setting-name">Play this song again<span class="badge-new">NEW</span></span>
+                <span class="setting-value" id="repeat-n-status">Off</span>
+              </div>
+              <div class="sleep-timer-options">
+                <button class="btn-outline-pill" type="button" data-repeat-n="0">Off</button>
+                <button class="btn-outline-pill" type="button" data-repeat-n="2">2 times</button>
+                <button class="btn-outline-pill" type="button" data-repeat-n="3">3 times</button>
+                <button class="btn-outline-pill" type="button" data-repeat-n="5">5 times</button>
+                <button class="btn-outline-pill" type="button" data-repeat-n="10">10 times</button>
+              </div>
+              <form class="sleep-timer-custom" id="repeat-n-form">
+                <label for="repeat-n-input">Times</label>
+                <input type="number" id="repeat-n-input" inputmode="numeric" min="2" max="99" step="1" placeholder="4" required>
+                <button class="btn-outline-pill" type="submit">Set</button>
+              </form>
+              <span class="sleep-timer-hint">The play going on now is the first one. After the last one, the queue goes on.</span>
+            </div>
+            <div class="setting-item">
+              <span class="setting-name">Bookmarks<span class="badge-new">NEW</span></span>
+              <form class="sleep-timer-custom" id="bookmark-form">
+                <input type="text" id="bookmark-label-input" maxlength="40" placeholder="Name (optional)" aria-label="Bookmark name" autocomplete="off">
+                <button class="btn-outline-pill" type="submit">Mark this spot</button>
+              </form>
+              <div class="bookmark-list" id="bookmark-list"></div>
             </div>
           </div>
           <div class="audio-panel" data-audio-panel="enhance">
@@ -2785,6 +2899,91 @@
     </div>
   </div>
 
+  <div class="modal-backdrop hidden" id="smart-playlist-modal">
+    <div class="dialog-card smart-card">
+      <h3 id="smart-playlist-heading">New smart playlist</h3>
+      <div class="smart-body">
+        <span class="sleep-timer-hint">It fills itself from your favorites, playlists and what you have listened to, and stays up to date.</span>
+        <div class="sleep-timer-options" id="smart-playlist-presets">
+          <button class="btn-outline-pill" type="button" data-smart-preset="top">Most played</button>
+          <button class="btn-outline-pill" type="button" data-smart-preset="rediscover">Rediscover</button>
+          <button class="btn-outline-pill" type="button" data-smart-preset="fresh">Just added</button>
+          <button class="btn-outline-pill" type="button" data-smart-preset="unheard">Not heard yet</button>
+        </div>
+        <div class="smart-group">
+          <label class="smart-label" for="smart-playlist-name">Name</label>
+          <input type="text" id="smart-playlist-name" class="pill-text-input" maxlength="32" autocomplete="off">
+        </div>
+        <div class="smart-group">
+          <label class="smart-label" for="smart-playlist-artist">Artist</label>
+          <input type="text" id="smart-playlist-artist" class="pill-text-input" maxlength="120" placeholder="Anyone, or names with commas" autocomplete="off">
+        </div>
+        <div class="smart-group">
+          <span class="smart-label">Songs</span>
+          <div class="sleep-timer-options">
+            <button class="btn-outline-pill" type="button" data-smart="liked=false">All</button>
+            <button class="btn-outline-pill" type="button" data-smart="liked=true">Favorites only</button>
+          </div>
+        </div>
+        <div class="smart-group">
+          <span class="smart-label">Played</span>
+          <div class="sleep-timer-options">
+            <button class="btn-outline-pill" type="button" data-smart="plays=">Any</button>
+            <button class="btn-outline-pill" type="button" data-smart="plays=0">Never</button>
+            <button class="btn-outline-pill" type="button" data-smart="plays=1">1+ times</button>
+            <button class="btn-outline-pill" type="button" data-smart="plays=5">5+ times</button>
+            <button class="btn-outline-pill" type="button" data-smart="plays=10">10+ times</button>
+            <button class="btn-outline-pill" type="button" data-smart="plays=25">25+ times</button>
+          </div>
+        </div>
+        <div class="smart-group">
+          <span class="smart-label">Last played</span>
+          <div class="sleep-timer-options">
+            <button class="btn-outline-pill" type="button" data-smart="played=">Any time</button>
+            <button class="btn-outline-pill" type="button" data-smart="played=7">Last 7 days</button>
+            <button class="btn-outline-pill" type="button" data-smart="played=30">Last 30 days</button>
+            <button class="btn-outline-pill" type="button" data-smart="played=not:30">Not for 30 days</button>
+            <button class="btn-outline-pill" type="button" data-smart="played=not:60">Not for 60 days</button>
+            <button class="btn-outline-pill" type="button" data-smart="played=not:180">Not for 6 months</button>
+          </div>
+        </div>
+        <div class="smart-group">
+          <span class="smart-label">Added</span>
+          <div class="sleep-timer-options">
+            <button class="btn-outline-pill" type="button" data-smart="added=">Any time</button>
+            <button class="btn-outline-pill" type="button" data-smart="added=7">Last 7 days</button>
+            <button class="btn-outline-pill" type="button" data-smart="added=30">Last 30 days</button>
+            <button class="btn-outline-pill" type="button" data-smart="added=90">Last 90 days</button>
+          </div>
+        </div>
+        <div class="smart-group">
+          <span class="smart-label">Order</span>
+          <div class="sleep-timer-options">
+            <button class="btn-outline-pill" type="button" data-smart="order=plays">Most played</button>
+            <button class="btn-outline-pill" type="button" data-smart="order=recent">Played last</button>
+            <button class="btn-outline-pill" type="button" data-smart="order=oldest">Longest ago</button>
+            <button class="btn-outline-pill" type="button" data-smart="order=added">Newest added</button>
+            <button class="btn-outline-pill" type="button" data-smart="order=title">Title</button>
+          </div>
+        </div>
+        <div class="smart-group">
+          <span class="smart-label">At most</span>
+          <div class="sleep-timer-options">
+            <button class="btn-outline-pill" type="button" data-smart="limit=25">25 songs</button>
+            <button class="btn-outline-pill" type="button" data-smart="limit=50">50 songs</button>
+            <button class="btn-outline-pill" type="button" data-smart="limit=100">100 songs</button>
+            <button class="btn-outline-pill" type="button" data-smart="limit=200">200 songs</button>
+          </div>
+        </div>
+      </div>
+      <div class="smart-count" id="smart-playlist-count" aria-live="polite"></div>
+      <div class="dialog-actions">
+        <button class="btn-outline-pill" id="btn-cancel-smart-playlist" type="button">Cancel</button>
+        <button class="btn-pill-primary" id="btn-save-smart-playlist" type="button">Create</button>
+      </div>
+    </div>
+  </div>
+
   <div class="modal-backdrop hidden" id="create-playlist-modal">
     <div class="dialog-card">
       <h3>Create playlist</h3>
@@ -2793,6 +2992,11 @@
         <button class="btn-outline-pill" id="btn-cancel-new-playlist">Cancel</button>
         <button class="btn-pill-primary" id="btn-confirm-new-playlist">Create</button>
       </div>
+      <button class="btn-outline-pill smart-new-btn" id="btn-new-smart-playlist" type="button">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 16v5M16.5 18.5h5"/></svg>
+        <span>Smart playlist</span>
+        <span class="badge-new">NEW</span>
+      </button>
       <div class="cpm-import-bar">
         <span class="cpm-import-label" data-i18n>Or import one</span>
         <div class="cpm-import-icons">
@@ -3696,6 +3900,7 @@
   <script src="ui/i18n.js"></script>
   <script src="../../assets/hls.min.js"></script>
   <script src="audio/audio.js"></script>
+  <script src="audio/phone-audio.js"></script>
   <script src="audio/preload-manager.js"></script>
   <script src="audio/next-track-coordinator.js"></script>
   <script src="audio/auto-eq.js"></script>
@@ -3715,7 +3920,9 @@
   <script src="lyrics/lyrics-rtl.js"></script>
   <script src="../shared/lyrics-sources.js"></script>
   <script src="audio/track-trim.js"></script>
+  <script src="audio/mix-plan.js"></script>
   <script src="audio/sleep-timer.js"></script>
+  <script src="audio/smart-shuffle.js"></script>
   <script src="library/download-batch.js"></script>
   <script src="audio/now-playing.js"></script>
   <script src="audio/track-audio.js"></script>
@@ -3737,6 +3944,10 @@
   <script src="modules/home.js"></script>
   <script src="modules/library.js"></script>
   <script src="modules/player.js"></script>
+  <script src="modules/loop-ui.js"></script>
+  <script src="modules/smart-playlists.js"></script>
+  <script src="modules/library-hub.js"></script>
+  <script src="modules/automix-ui.js"></script>
   <script src="app.js"></script>
   <script src="ui/update-notifier.js"></script>
   <script src="../shared/lyrics-match.js"></script>

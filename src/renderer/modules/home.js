@@ -44,7 +44,7 @@ function renderHomePlaylists() {
     renderPlaylistCover(cover, pl, 150);
     const n = (pl.tracks || []).length;
     b.append(cover);
-    b.insertAdjacentHTML('beforeend', `<b>${escapeHtml(pl.name || 'Untitled')}</b><span data-i18n>${n} song${n === 1 ? '' : 's'}</span>`);
+    b.insertAdjacentHTML('beforeend', `<b>${escapeHtml(pl.name || 'Untitled')}</b><span class="${isSmartPlaylist(pl) ? 'smart-mark' : ''}" data-i18n>${n} song${n === 1 ? '' : 's'}</span>`);
   });
 }
 

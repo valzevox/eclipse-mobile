@@ -20,6 +20,11 @@ html.is-mobile.emi-style-island {
 html.is-mobile.emi-style-island body:not(.np-open) #playbar {
   display: none !important;
 }
+/* See-through whites and blacks written by hand turn around with the theme: --ink-rgb is the colour of lines, tints and
+   faint text on a surface, --bar-rgb the glass of the player bar and the tab bar. Never write rgba(255, 255, 255, x)
+   for those: in light mode it is white on white (text over a picture stays white). */
+:root { --ink-rgb: 255, 255, 255; --bar-rgb: 16, 16, 20; }
+body.theme-light { --ink-rgb: 28, 27, 31; --bar-rgb: 250, 250, 253; }
 html.is-mobile body { overscroll-behavior: none; touch-action: manipulation; }
 
 /* ---------- top bar ---------- */
@@ -280,6 +285,7 @@ html.is-mobile .setting-hints { position: static !important; }
 html.is-mobile .setting-item-top { gap: 12px !important; align-items: center !important; }
 html.is-mobile .setting-item-top > div:first-child,
 html.is-mobile .setting-item-top > .setting-name:first-child { flex: 1 1 auto !important; min-width: 0 !important; }
+html.is-mobile .automix-row > .effect-switch-btn,
 html.is-mobile .setting-item-top > .effect-switch-btn,
 html.is-mobile .setting-item-top > button,
 html.is-mobile .setting-item-top > .theme-mode-toggle { flex: 0 0 auto !important; margin-left: auto !important; }
@@ -580,21 +586,21 @@ html.is-mobile .track-context-menu { background: var(--md-sys-color-surface-cont
 html.is-mobile .eclipse-toast { min-width: 0; max-width: 100%; border-radius: 22px; }
 html.is-mobile .eclipse-toast .toast-text { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
 
-/* phones play through a plain <audio> element (no Web Audio graph, see mobile-ui.js), so the Enhance,
+/* iPhones play through a plain <audio> element (no Web Audio graph, see mobile-ui.js), so the Enhance,
    Effects and EQ tabs had controls that did nothing; Tempo (speed/pitch) and Sleep still work */
-html.is-mobile .audio-tab[data-audio-tab="enhance"],
-html.is-mobile .audio-tab[data-audio-tab="effects"],
-html.is-mobile .audio-tab[data-audio-tab="eq"],
-html.is-mobile .audio-panel[data-audio-panel="enhance"],
-html.is-mobile .audio-panel[data-audio-panel="effects"],
-html.is-mobile .audio-panel[data-audio-panel="eq"] { display: none !important; }
+html.is-ios .audio-tab[data-audio-tab="enhance"],
+html.is-ios .audio-tab[data-audio-tab="effects"],
+html.is-ios .audio-tab[data-audio-tab="eq"],
+html.is-ios .audio-panel[data-audio-panel="enhance"],
+html.is-ios .audio-panel[data-audio-panel="effects"],
+html.is-ios .audio-panel[data-audio-panel="eq"] { display: none !important; }
 
 /* no color-mix() in old Android WebViews (see the end of styles.css) */
 @supports not (color: color-mix(in srgb, red 50%, transparent)) {
-  html.is-mobile .sidebar { border-top: 1px solid rgba(255, 255, 255, .08); }
-  html.is-mobile .playbar::after { background: linear-gradient(90deg, var(--md-sys-color-primary) calc(var(--mini-progress, 0) * 100%), rgba(255, 255, 255, .12) 0); }
-  html.is-mobile #right-panel::before { background: rgba(255, 255, 255, .3); }
-  html.is-mobile #right-panel .lyric-line.active .lyric-word { color: rgba(255, 255, 255, .38); }
+  html.is-mobile .sidebar { border-top: 1px solid rgba(var(--ink-rgb), .08); }
+  html.is-mobile .playbar::after { background: linear-gradient(90deg, var(--md-sys-color-primary) calc(var(--mini-progress, 0) * 100%), rgba(var(--ink-rgb), .12) 0); }
+  html.is-mobile #right-panel::before { background: rgba(var(--ink-rgb), .3); }
+  html.is-mobile #right-panel .lyric-line.active .lyric-word { color: rgba(var(--ink-rgb), .38); }
 }
 
 /* ---------- Eclipse 43 player & look on phones ----------
@@ -667,8 +673,8 @@ html.is-mobile #right-panel .lyric-line.active {
   gap: 12px;
   padding: 12px 14px;
   border-radius: 18px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(var(--ink-rgb), 0.04);
+  border: 1px solid rgba(var(--ink-rgb), 0.08);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   cursor: pointer;
@@ -679,12 +685,12 @@ html.is-mobile #right-panel .lyric-line.active {
 
 .auto-hub-card:active {
   transform: scale(0.96);
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(var(--ink-rgb), 0.08);
 }
 
 .auto-hub-card.active {
-  background: rgba(255, 255, 255, 0.09);
-  border-color: rgba(255, 255, 255, 0.22);
+  background: rgba(var(--ink-rgb), 0.09);
+  border-color: rgba(var(--ink-rgb), 0.22);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
 }
 
@@ -746,7 +752,7 @@ html.is-mobile #right-panel .lyric-line.active {
 .auto-hub-count {
   font-size: 12px;
   font-weight: 400;
-  color: rgba(255, 255, 255, 0.55);
+  color: rgba(var(--ink-rgb), 0.55);
   margin-top: 1px;
 }
 
@@ -755,8 +761,8 @@ html.is-mobile #right-panel .lyric-line.active {
   margin: 16px 14px;
   padding: 24px 20px;
   border-radius: 24px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0.02) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: linear-gradient(180deg, rgba(var(--ink-rgb), 0.06) 0%, rgba(var(--ink-rgb), 0.02) 100%);
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
   text-align: center;
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
@@ -768,7 +774,7 @@ html.is-mobile #right-panel .lyric-line.active {
   gap: 6px;
   padding: 4px 12px;
   border-radius: 20px;
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(var(--ink-rgb), 0.1);
   font-size: 12px;
   font-weight: 600;
   color: var(--md-sys-color-primary, #6bb9ff);
@@ -778,13 +784,13 @@ html.is-mobile #right-panel .lyric-line.active {
 .onboarding-title {
   font-size: 18px;
   font-weight: 700;
-  color: #fff;
+  color: var(--md-sys-color-on-surface, #fff);
   margin: 0 0 6px;
 }
 
 .onboarding-desc {
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.65);
+  color: rgba(var(--ink-rgb), 0.65);
   line-height: 1.45;
   margin: 0 0 18px;
 }
@@ -820,9 +826,9 @@ html.is-mobile #right-panel .lyric-line.active {
 }
 
 .onboarding-btn.secondary {
-  background: rgba(255, 255, 255, 0.08);
-  color: #fff;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(var(--ink-rgb), 0.08);
+  color: var(--md-sys-color-on-surface, #fff);
+  border: 1px solid rgba(var(--ink-rgb), 0.12);
 }
 
 
@@ -952,9 +958,9 @@ html.is-mobile #right-panel .lyric-line.active {
   gap: 6px;
   padding: 8px 16px;
   border-radius: 20px;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  color: rgba(255, 255, 255, 0.8);
+  background: rgba(var(--ink-rgb), 0.05);
+  border: 1px solid rgba(var(--ink-rgb), 0.08);
+  color: rgba(var(--ink-rgb), 0.8);
   font-size: 13px;
   font-weight: 500;
   white-space: nowrap;
@@ -984,8 +990,8 @@ html.is-mobile #right-panel .lyric-line.active {
 }
 
 #view-settings .settings-section {
-  background: rgba(255, 255, 255, 0.04) !important;
-  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  background: rgba(var(--ink-rgb), 0.04) !important;
+  border: 1px solid rgba(var(--ink-rgb), 0.08) !important;
   border-radius: 20px !important;
   padding: 14px 16px !important;
   margin-bottom: 14px !important;
@@ -1008,7 +1014,7 @@ html.is-mobile #right-panel .lyric-line.active {
   align-items: center !important;
   justify-content: space-between !important;
   padding: 10px 0 !important;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05) !important;
+  border-bottom: 1px solid rgba(var(--ink-rgb), 0.05) !important;
 }
 
 #view-settings .settings-row:last-child {
@@ -1017,36 +1023,35 @@ html.is-mobile #right-panel .lyric-line.active {
 
 /* LIQUID GLASS MINI PLAYER & BOTTOM BAR */
 html.is-mobile .playbar {
-  background: rgba(18, 18, 22, 0.75) !important;
+  background: rgba(var(--bar-rgb), 0.75) !important;
   backdrop-filter: blur(24px) saturate(190%) !important;
   -webkit-backdrop-filter: blur(24px) saturate(190%) !important;
-  border-top: 1px solid rgba(255, 255, 255, 0.12) !important;
+  border-top: 1px solid rgba(var(--ink-rgb), 0.12) !important;
   box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.4) !important;
 }
 
 html.is-mobile .sidebar {
-  background: rgba(14, 14, 18, 0.8) !important;
+  background: rgba(var(--bar-rgb), 0.8) !important;
   backdrop-filter: blur(24px) saturate(190%) !important;
   -webkit-backdrop-filter: blur(24px) saturate(190%) !important;
-  border-top: 1px solid rgba(255, 255, 255, 0.1) !important;
+  border-top: 1px solid rgba(var(--ink-rgb), 0.1) !important;
 }
 
 /* PURE BLACK OLED THEME */
-html.pure-black-mode,
-html.pure-black-mode body,
-html.pure-black-mode .main-content,
-html.pure-black-mode #view-settings,
-html.pure-black-mode .content-view {
+html.pure-black-mode body:not(.theme-light),
+html.pure-black-mode body:not(.theme-light) .main-content,
+html.pure-black-mode body:not(.theme-light) #view-settings,
+html.pure-black-mode body:not(.theme-light) .content-view {
   background: #000000 !important;
 }
 
-html.pure-black-mode .playbar,
-html.pure-black-mode .sidebar {
+html.pure-black-mode body:not(.theme-light) .playbar,
+html.pure-black-mode body:not(.theme-light) .sidebar {
   background: rgba(0, 0, 0, 0.92) !important;
   border-color: rgba(255, 255, 255, 0.15) !important;
 }
 
-html.pure-black-mode #view-settings .settings-section {
+html.pure-black-mode body:not(.theme-light) #view-settings .settings-section {
   background: #0a0a0a !important;
   border: 1px solid rgba(255, 255, 255, 0.1) !important;
 }
@@ -1077,9 +1082,9 @@ html.pure-black-mode #view-settings .settings-section {
   border-radius: 18px;
   font-size: 13px;
   font-weight: 600;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: #fff;
+  background: rgba(var(--ink-rgb), 0.06);
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
+  color: var(--md-sys-color-on-surface, #fff);
   cursor: pointer;
   transition: all 0.2s ease;
   user-select: none;
@@ -1087,7 +1092,7 @@ html.pure-black-mode #view-settings .settings-section {
 
 .local-action-pill:active {
   transform: scale(0.95);
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(var(--ink-rgb), 0.12);
 }
 
 .local-action-pill.primary {
@@ -1104,9 +1109,9 @@ html.pure-black-mode #view-settings .settings-section {
   border-radius: 16px;
   font-size: 12px;
   font-weight: 500;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  color: rgba(255, 255, 255, 0.75);
+  background: rgba(var(--ink-rgb), 0.05);
+  border: 1px solid rgba(var(--ink-rgb), 0.08);
+  color: rgba(var(--ink-rgb), 0.75);
   cursor: pointer;
   user-select: none;
 }
@@ -1373,3 +1378,38 @@ html.is-mobile .emi-style-opt.active {
 html.is-mobile #lyrics-offset-group { display: flex; width: 100%; justify-content: center; gap: 8px; margin: 6px 0; margin-left: 0; }
 html.is-mobile #lyrics-offset-group .lyrics-offset-btn,
 html.is-mobile #lyrics-offset-group .lyrics-offset-val { width: auto; min-width: 48px; min-height: 36px; padding: 4px 10px; font-size: 12px; }
+
+/* light mode */
+body.theme-light .playbar { box-shadow: 0 6px 24px rgba(28, 27, 31, 0.16) !important; }
+body.theme-light .auto-hub-card.active, body.theme-light .mood-chip.active { box-shadow: 0 2px 10px rgba(28, 27, 31, 0.1); }
+body.theme-light .hero-slide-card { box-shadow: 0 6px 18px rgba(28, 27, 31, 0.2); }
+body.theme-light .auto-hub-icon-wrap.icon-download { color: #15803d; }
+body.theme-light .auto-hub-icon-wrap.icon-cached { color: #a16207; }
+body.theme-light .auto-hub-icon-wrap.icon-top { color: #7e3f9b; }
+body.theme-light .auto-hub-icon-wrap.icon-fav { color: #d81b4c; }
+/* the Home tab icon is a white mark on nothing: it gets its dark disc back */
+body.theme-light .nav-home-app-icon { background: #1c1b1f; }
+body.theme-light #btn-close-right-panel, body.theme-light #btn-lyrics-mode.lyrics-mode-btn { opacity: 0.8 !important; }
+/* dark text faded over a light page needs more of itself than white over a dark one */
+html.is-mobile body.theme-light #right-panel .lyric-line:not(.active) { opacity: max(.5, calc(.66 - var(--dist, 0) * .04)) !important; }
+html.is-mobile body.theme-light #right-panel .lyric-line.active .lyric-word:not(.past-word):not(.active-word) { color: rgba(var(--ink-rgb), .55); }
+body.theme-light #right-panel .lyric-line .lyric-fill { --lyric-unsung: rgba(var(--ink-rgb), .5); --lyric-unsung-fb: rgba(var(--ink-rgb), .5); }
+body.theme-light #right-panel .lyric-line:not(.active) .lyric-fill { --lyric-unsung: rgb(var(--ink-rgb)); --lyric-unsung-fb: rgb(var(--ink-rgb)); } /* the line itself is faded already */
+body.theme-light .settings-credits { opacity: 0.9; }
+
+/* Pure Black switch */
+#setting-row-amoled .slider { position: absolute; inset: 0; cursor: pointer; border-radius: 24px; background: var(--md-sys-color-surface-container-highest, #333); box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), .25); transition: background .2s ease; }
+#setting-row-amoled .slider::before { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: rgba(var(--ink-rgb), .6); transition: transform .2s ease, background .2s ease; }
+#setting-row-amoled input:checked + .slider { background: var(--md-sys-color-primary, #B69DF8); }
+#setting-row-amoled input:checked + .slider::before { transform: translateX(20px); background: var(--md-sys-color-on-primary, #21005D); }
+
+/* audio panel: five tabs with their name under the icon, all reachable with a thumb */
+html.is-mobile .audio-tabs { border-radius: 20px; overflow: visible; }
+html.is-mobile .audio-tab { position: relative; flex-direction: column; gap: 3px; min-width: 0; height: 54px; padding: 6px 2px; }
+html.is-mobile .audio-tab span { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(11px * var(--font-scale, 1)); }
+html.is-mobile .audio-tab .badge-new { position: absolute; top: 3px; right: 3px; margin: 0; padding: 1px 4px; font-size: 7px; line-height: 1.3; font-style: normal; letter-spacing: .4px; }
+html.is-mobile .audio-tab.active .badge-new { display: none; }
+html.is-mobile .audio-menu-card .audio-modal-layout { padding-top: 6px; }
+
+/* the loop pill: only in the full player (styles.css has the rest) */
+html.is-mobile body.np-open .loop-pill { display: inline-flex; }

@@ -44,7 +44,7 @@ test('a length told for the previous song is not used for this one', () => {
 });
 
 test('the durationchange handler records what plays for the current song', () => {
-  const i = appSrc.indexOf("el.nativeAudio.addEventListener('durationchange'");
+  const i = appSrc.lastIndexOf("el.nativeAudio.addEventListener('durationchange'");
   const body = appSrc.slice(i, i + 800);
   assert.match(body, /state\._mediaDur = audio\.duration;/);
   assert.match(body, /state\._mediaDurFor = state\.currentTrack;/);

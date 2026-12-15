@@ -1,0 +1,80 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { readAppSource } = require('./helpers/app-source');
+
+const src = readAppSource();
+const root = path.join(__dirname, '..');
+const html = fs.readFileSync(path.join(root, 'src/renderer/index.html'), 'utf8');
+
+// runs the two runtimes with a small fake page
+function page() {
+  const listeners = {};
+  const on = (k, f) => (listeners[k] = listeners[k] || []).push(f);
+  const audio = { currentTime: 0, duration: 200, playbackRate: 1, paused: false, on: {}, addEventListener(k, f) { this.on[k] = f; } };
+  const store = {};
+  global.window = { EclipseCore: { audio }, addEventListener: on, dispatchEvent: (e) => (listeners[e.type] || []).forEach((f) => f(e)) };
+  global.localStorage = { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } };
+  require('../mobile/ab-loop')();
+  require('../mobile/repeat-n')();
+  const track = (id) => window.dispatchEvent(Object.assign(new Event('eclipse:track'), { detail: { platform: 'youtube', id } }));
+  return { audio, track, L: window.EclipseABLoop, N: window.EclipseRepeatN };
+}
+
+test('the loop jumps back, stops for another song and survives a new cover of the same one', () => {
+  const { audio, track, L } = page();
+  track('x');
+  L.setA(10); L.setB(20);
+  assert.equal(L.active(), true);
+  audio.currentTime = 20.1; audio.on.timeupdate();
+  assert.equal(audio.currentTime, 10);
+  track('x');
+  assert.equal(L.active(), true);
+  L.addBookmark('youtube:x', 12, 'solo');
+  track('y');
+  assert.deepEqual(L.state(), { a: null, b: null, enabled: false });
+  assert.equal(L.getBookmarks('youtube:x').length, 1);
+  L.removeBookmark('youtube:x', 12);
+  assert.equal(L.getBookmarks('youtube:x').length, 0);
+  delete global.window; delete global.localStorage;
+});
+
+test('three times means two repeats, then the queue goes on', () => {
+  const { track, N } = page();
+  track('x');
+  N.set(3);
+  assert.deepEqual([N.shouldRepeatOnEnd(), N.shouldRepeatOnEnd(), N.shouldRepeatOnEnd()], [true, true, false]);
+  assert.equal(N.remaining(), 0);
+  N.set(5); track('y');
+  assert.equal(N.remaining(), 0);
+  delete global.window; delete global.localStorage;
+});
+
+test('every place a song can end asks for the count and the loop', () => {
+  const ended = src.slice(src.indexOf("addEventListener('ended'"));
+  assert.match(ended.slice(0, 1800), /sleepStopsHere\(\)[\s\S]*loopActive\(\)[\s\S]*takeSongRepeat\(\)/);
+  const trim = src.slice(src.indexOf('function enforceTrackTrim'), src.indexOf('function showDownloadPane'));
+  assert.match(trim, /loopActive\(\)/);
+  assert.match(trim, /!songRepeats\(\) && queueFinished\(\)/);
+  assert.match(trim, /if \(takeSongRepeat\(\)\)/);
+  assert.match(src, /crossfadeTriggered && !songRepeats\(\) && !loopActive\(\)/);
+  assert.match(src, /songRepeats\(\) \|\| loopActive\(\) \|\| queueFinished\(\)/);
+});
+
+test('songs are never put into a smart playlist by hand', () => {
+  assert.doesNotMatch(src, /state\.playlists\.forEach\(p => \{\s*const opt/);
+  assert.match(src, /manualPlaylists\(\)\.forEach\(\(pl, idx\)/);
+  assert.match(src, /if \(!pl \|\| isSmartPlaylist\(pl\) \|\| pl\.tracks\.some/);
+});
+
+test('every control the code looks for is on the page, and every choice is one the rules know', () => {
+  for (const f of ['loop-ui', 'smart-playlists']) {
+    const code = fs.readFileSync(path.join(root, `src/renderer/modules/${f}.js`), 'utf8');
+    for (const [, id] of code.matchAll(/getElementById\('([^']+)'\)/g)) if (id !== 'loop-band') assert.ok(html.includes(`id="${id}"`), id);
+  }
+  const { cleanSmart } = require('../mobile/smart-playlist-core');
+  for (const [, f, v] of html.matchAll(/data-smart="(\w+)=([^"]*)"/g)) {
+    assert.equal(String(cleanSmart({ [f]: f === 'liked' ? v === 'true' : v })[f]), v, `${f}=${v}`);
+  }
+});

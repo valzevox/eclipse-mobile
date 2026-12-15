@@ -103,7 +103,7 @@ test('picking another song during the fade keeps the music on', () => {
 
 test('the player stops and counts in every place a song can end', () => {
   const ended = src.slice(src.indexOf("addEventListener('ended', () => {\n      updatePlayPauseButton"));
-  assert.ok(ended.indexOf('sleepStopsHere()') < ended.indexOf('countSleepSong()') && ended.indexOf('countSleepSong()') < ended.indexOf('state.isRepeat'));
+  assert.ok(ended.indexOf('sleepStopsHere()') < ended.indexOf('countSleepSong()') && ended.indexOf('countSleepSong()') < ended.indexOf('takeSongRepeat()'));
   const trim = fn('enforceTrackTrim');
   assert.ok(trim.indexOf('sleepStopsHere()') < trim.indexOf('countSleepSong()') && trim.indexOf('countSleepSong()') < trim.indexOf('playNext()'));
   const cross = fn('startCrossfade');

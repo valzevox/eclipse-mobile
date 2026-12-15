@@ -646,6 +646,7 @@ function applyTheme(hexColor, mode, intensity = state.themeIntensity, brightness
   document.body.classList.toggle('theme-light', mode === 'light');
   document.body.classList.toggle('theme-dark', mode === 'dark');
   document.body.classList.toggle('intensity-zero', state.themeIntensity < 8);
+  syncColorMixFallback(); // the unsung lyrics colour of old WebViews is worked out, not inherited
   onEffectiveModeChanged(mode);
   if (el.themeSwatches) {
     el.themeSwatches.forEach(sw => sw.classList.toggle('active', !!(state.themeAccent && sw.dataset.color && sw.dataset.color.toLowerCase() === state.themeAccent.toLowerCase())));

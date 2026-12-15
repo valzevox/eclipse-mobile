@@ -167,6 +167,8 @@
     sync();
   }
 
+  const covered = () => document.hidden || !!document.getElementById('splash') || !!document.querySelector('.modal-backdrop.visible, #eclipse-update-modal');
+
   // "Christmas theme is on" [Turn off]; gone after a few seconds
   function popup() {
     const box = document.getElementById('toast-container');
@@ -178,7 +180,7 @@
       <span class="toast-text" data-i18n>The Christmas theme is on</span>
       <button type="button" class="holiday-toast-off" data-i18n>Turn off</button><span class="holiday-toast-time"></span>`;
     let gone = false;
-    const close = () => { if (gone) return; gone = true; t.classList.add('leaving'); setTimeout(() => t.remove(), 220); };
+    const close = () => { if (gone) return; gone = true; clearInterval(clock); t.classList.add('leaving'); setTimeout(() => t.remove(), 220); };
     t.style.setProperty('--holiday-popup', `${POPUP_MS}ms`);
     t.querySelector('button').addEventListener('click', (e) => {
       e.stopPropagation();
@@ -189,14 +191,23 @@
     });
     t.addEventListener('click', close);
     box.appendChild(t);
-    setTimeout(close, POPUP_MS);
+    // the seconds only count while the popup can be seen
+    let left = POPUP_MS;
+    let at = performance.now();
+    const clock = setInterval(() => {
+      const now = performance.now();
+      const wait = covered();
+      t.classList.toggle('waiting', wait);
+      if (!wait) left -= Math.min(500, now - at);
+      at = now;
+      if (left <= 0) close();
+    }, 200);
   }
 
   // after an update "What's new" opens first, and the splash covers a start: wait until the popup can be seen
   function announce() {
     if (!shouldAnnounce(read(KEY), read(SEEN), new Date())) return;
-    const busy = document.hidden || document.getElementById('splash') || document.querySelector('.modal-backdrop.visible, #eclipse-update-modal');
-    if (busy) { setTimeout(announce, 1000); return; }
+    if (covered()) { setTimeout(announce, 1000); return; }
     write(SEEN, String(season(new Date())));
     popup();
   }

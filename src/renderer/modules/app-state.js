@@ -208,7 +208,7 @@ let crossfadeFadeInPending = false;
 // in. Everything else (queue, now playing, scrobbling, media session) follows the main player as for any
 // next song. Falls back to the plain fade-out when the song can't be opened twice (hls.js / blob sources),
 // and on iPhones, where a player's volume can't be changed (so neither song could fade).
-const xfade = { prep: null, tail: null, handingOver: false, fadeInRaf: 0, endFade: 0, endFadeFrom: 1 };
+const xfade = { prep: null, tail: null, handingOver: false, fadeInRaf: 0, fadeInTimer: 0, endFade: 0, endFadeFrom: 1 };
 // Android used to have a second Crossfade switch (4s, under its own key) beside the slider: its value moves to the slider's
 (() => {
   try {
@@ -223,7 +223,7 @@ let volumeWorks = null;
 let normalizerFadeInterval = null;
 let currentAlbumPlayRunId = 0;
 let navigatingBack = false;
-const shuffleBag = { queue: null, played: new Set(), next: [] };
+const shuffleBag = { queue: null, played: new Set(), next: [], planned: null, plannedAfter: null };
 // Queue entries are told apart by the object itself, not by the video id: the same song can be in the queue
 // twice (queued again after it played), and finding it by id always picked the first copy.
 let queueKeySeq = 0;

@@ -187,7 +187,7 @@
     const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const inline = (s) => esc(s)
       .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-      .replace(/`([^`]+)`/g, '<code style="background:rgba(255,255,255,0.1);padding:2px 6px;border-radius:5px;font-size:0.92em;font-family:monospace;">$1</code>');
+      .replace(/`([^`]+)`/g, '<code style="background:rgba(var(--ink-rgb,255,255,255),0.1);padding:2px 6px;border-radius:5px;font-size:0.92em;font-family:monospace;">$1</code>');
 
     const lines = String(md).split(/\r?\n/);
     let out = '';
@@ -204,7 +204,7 @@
           codeContent = '';
         } else {
           inCodeBlock = false;
-          out += `<pre style="background:rgba(0,0,0,0.45);border:1px solid rgba(255,255,255,0.08);border-radius:10px;padding:10px 12px;font-family:monospace;font-size:11px;overflow-x:auto;color:#a1a1aa;margin:6px 0;"><code>${esc(codeContent.trim())}</code></pre>`;
+          out += `<pre style="background:rgba(var(--ink-rgb,0,0,0),0.08);border:1px solid rgba(var(--ink-rgb,255,255,255),0.08);border-radius:10px;padding:10px 12px;font-family:monospace;font-size:11px;overflow-x:auto;color:var(--md-sys-color-on-surface-variant,#a1a1aa);margin:6px 0;"><code>${esc(codeContent.trim())}</code></pre>`;
         }
         continue;
       }
@@ -216,13 +216,13 @@
 
       if (!t || t.startsWith('<!--')) continue;
       if (t.startsWith('#### ')) {
-        out += '<h5 style="margin:10px 0 4px;color:#e4e4e7;font-size:13px;font-weight:600;">' + inline(t.slice(5)) + '</h5>';
+        out += '<h5 style="margin:10px 0 4px;color:var(--md-sys-color-on-surface,#fff);font-size:13px;font-weight:600;">' + inline(t.slice(5)) + '</h5>';
       } else if (t.startsWith('### ')) {
-        out += '<h4 style="margin:12px 0 6px;color:#fff;font-size:14px;font-weight:700;">' + inline(t.slice(4)) + '</h4>';
+        out += '<h4 style="margin:12px 0 6px;color:var(--md-sys-color-on-surface,#fff);font-size:14px;font-weight:700;">' + inline(t.slice(4)) + '</h4>';
       } else if (t.startsWith('## ')) {
-        out += '<h3 style="margin:14px 0 8px;color:#fff;font-size:15px;font-weight:700;">' + inline(t.slice(3)) + '</h3>';
+        out += '<h3 style="margin:14px 0 8px;color:var(--md-sys-color-on-surface,#fff);font-size:15px;font-weight:700;">' + inline(t.slice(3)) + '</h3>';
       } else if (t.startsWith('# ')) {
-        out += '<h3 style="margin:14px 0 8px;color:#fff;font-size:16px;font-weight:700;">' + inline(t.slice(2)) + '</h3>';
+        out += '<h3 style="margin:14px 0 8px;color:var(--md-sys-color-on-surface,#fff);font-size:16px;font-weight:700;">' + inline(t.slice(2)) + '</h3>';
       } else if (t.startsWith('- ') || t.startsWith('* ')) {
         out += '<div style="display:flex;gap:8px;margin:5px 0;line-height:1.45;"><span style="color:var(--md-sys-color-primary,#B69DF8);flex-shrink:0;">&bull;</span><span>' + inline(t.slice(2)) + '</span></div>';
       } else {
@@ -231,7 +231,7 @@
     }
 
     if (inCodeBlock && codeContent) {
-      out += `<pre style="background:rgba(0,0,0,0.45);border:1px solid rgba(255,255,255,0.08);border-radius:10px;padding:10px 12px;font-family:monospace;font-size:11px;overflow-x:auto;color:#a1a1aa;margin:6px 0;"><code>${esc(codeContent.trim())}</code></pre>`;
+      out += `<pre style="background:rgba(var(--ink-rgb,0,0,0),0.08);border:1px solid rgba(var(--ink-rgb,255,255,255),0.08);border-radius:10px;padding:10px 12px;font-family:monospace;font-size:11px;overflow-x:auto;color:var(--md-sys-color-on-surface-variant,#a1a1aa);margin:6px 0;"><code>${esc(codeContent.trim())}</code></pre>`;
     }
 
     return out;
@@ -381,7 +381,7 @@
       actionBtnText = 'Cập Nhật Ngay';
     }
 
-    let html = '<div style="width:100%;max-width:440px;max-height:85vh;background:var(--md-sys-color-surface-container-high,#1A1922);border:1px solid ' + (isBlocked ? 'rgba(239,68,68,0.5)' : 'rgba(255,255,255,0.14)') + ';border-radius:28px;padding:24px;display:flex;flex-direction:column;gap:16px;box-shadow:0 24px 60px rgba(0,0,0,0.7);color:var(--md-sys-color-on-surface,#fff);animation:popupFadeIn 0.25s cubic-bezier(0.2, 0, 0, 1);">';
+    let html = '<div style="width:100%;max-width:440px;max-height:85vh;background:var(--md-sys-color-surface-container-high,#1A1922);border:1px solid ' + (isBlocked ? 'rgba(239,68,68,0.5)' : 'rgba(var(--ink-rgb,255,255,255),0.14)') + ';border-radius:28px;padding:24px;display:flex;flex-direction:column;gap:16px;box-shadow:0 24px 60px rgba(0,0,0,0.7);color:var(--md-sys-color-on-surface,#fff);animation:popupFadeIn 0.25s cubic-bezier(0.2, 0, 0, 1);">';
     html += '<div style="display:flex;align-items:center;gap:14px;">';
     html += '<div style="width:48px;height:48px;border-radius:24px;background:' + (isBlocked ? 'rgba(239,68,68,0.2)' : 'rgba(182,157,248,0.2)') + ';display:flex;align-items:center;justify-content:center;color:' + (isBlocked ? '#EF4444' : 'var(--md-sys-color-primary,#B69DF8)') + ';flex-shrink:0;">';
     html += '<svg viewBox="0 0 512 512" width="28" height="28" fill="currentColor"><path d="M256 36C134.497 36 36 134.497 36 256C36 377.503 134.497 476 256 476C330.185 476 395.816 439.298 435.691 383.105C411.519 401.181 381.471 411.9 348.9 411.9C268.819 411.9 203.9 346.981 203.9 266.9C203.9 186.819 268.819 121.9 348.9 121.9C381.471 121.9 411.519 132.619 435.691 150.695C395.816 94.502 330.185 36 256 36ZM372 204C364.268 204 358 210.268 358 218V316C358 323.732 364.268 330 372 330C379.732 330 386 323.732 386 316V218C386 210.268 379.732 204 372 204ZM424 176C416.268 176 410 182.268 410 190V344C410 351.732 416.268 358 424 358C431.732 358 438 351.732 438 344V190C438 182.268 431.732 176 424 176ZM320 236C312.268 236 306 242.268 306 250V284C306 291.732 312.268 298 320 298C327.732 298 334 291.732 334 284V250C334 242.268 327.732 236 320 236Z"/></svg>';
@@ -390,16 +390,16 @@
     html += '<div style="font-weight:700;font-size:18px;letter-spacing:-0.3px;">' + title + '</div>';
     html += '<div style="font-size:13px;opacity:0.75;">' + subtitle + '</div>';
     html += '</div></div>';
-    html += '<div style="overflow-y:auto;max-height:48vh;padding:16px;background:rgba(0,0,0,0.28);border:1px solid rgba(255,255,255,0.06);border-radius:20px;font-size:13px;color:#D4D4D8;line-height:1.5;">' + renderMarkdown(update.notes) + '</div>';
+    html += '<div style="overflow-y:auto;max-height:48vh;padding:16px;background:rgba(var(--ink-rgb,0,0,0),0.06);border:1px solid rgba(var(--ink-rgb,255,255,255),0.06);border-radius:20px;font-size:13px;color:var(--md-sys-color-on-surface-variant,#D4D4D8);line-height:1.5;">' + renderMarkdown(update.notes) + '</div>';
     html += '<div id="eclipse-upd-progress-wrap" style="display:none;flex-direction:column;gap:6px;">';
     html += '<div style="display:flex;justify-content:space-between;font-size:12px;opacity:0.8;"><span id="eclipse-upd-status-text">Downloading update&hellip;</span><span id="eclipse-upd-pct-text">0%</span></div>';
-    html += '<div style="height:6px;width:100%;background:rgba(255,255,255,0.12);border-radius:3px;overflow:hidden;"><div id="eclipse-upd-bar" style="height:100%;width:0%;background:' + (isBlocked ? '#EF4444' : 'var(--md-sys-color-primary,#B69DF8)') + ';transition:width 0.2s ease;"></div></div>';
+    html += '<div style="height:6px;width:100%;background:rgba(var(--ink-rgb,255,255,255),0.12);border-radius:3px;overflow:hidden;"><div id="eclipse-upd-bar" style="height:100%;width:0%;background:' + (isBlocked ? '#EF4444' : 'var(--md-sys-color-primary,#B69DF8)') + ';transition:width 0.2s ease;"></div></div>';
     html += '</div>';
     html += '<div style="display:flex;justify-content:flex-end;gap:10px;margin-top:6px;">';
     if (!isChangelogOnly && !isBlocked && !isMandatory) {
-      html += '<button type="button" id="eclipse-upd-later" style="padding:11px 20px;border-radius:999px;background:rgba(255,255,255,0.08);color:#D4D4D8;font-weight:600;font-size:13px;cursor:pointer;border:none;">Later</button>';
+      html += '<button type="button" id="eclipse-upd-later" style="padding:11px 20px;border-radius:999px;background:rgba(var(--ink-rgb,255,255,255),0.08);color:var(--md-sys-color-on-surface-variant,#D4D4D8);font-weight:600;font-size:13px;cursor:pointer;border:none;">Later</button>';
     }
-    html += '<button type="button" id="eclipse-upd-go" style="padding:11px 22px;border-radius:999px;background:' + (isBlocked ? '#EF4444' : 'var(--md-sys-color-primary,#B69DF8)') + ';color:' + (isBlocked ? '#fff' : '#121214') + ';font-weight:700;font-size:13px;cursor:pointer;border:none;">' + actionBtnText + '</button>';
+    html += '<button type="button" id="eclipse-upd-go" style="padding:11px 22px;border-radius:999px;background:' + (isBlocked ? '#EF4444' : 'var(--md-sys-color-primary,#B69DF8)') + ';color:' + (isBlocked ? '#fff' : 'var(--md-sys-color-on-primary,#121214)') + ';font-weight:700;font-size:13px;cursor:pointer;border:none;">' + actionBtnText + '</button>';
     html += '</div></div>';
     modalEl.innerHTML = html;
     document.body.appendChild(modalEl);

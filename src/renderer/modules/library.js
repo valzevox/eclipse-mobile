@@ -920,7 +920,7 @@ function openTrackContextMenu(x, y, track, context, row) {
   if (track.platform !== 'local') {
     items.push({ label: 'Download…', run: () => openDownloadModal(track) });
   }
-  if (context === 'playlist') {
+  if (context === 'playlist' && !isSmartPlaylist(state.playlists.find(p => p.id === state.currentPlaylistId))) {
     items.push({ label: 'Remove from playlist', danger: true, run: () => removeTrackFromCurrentPlaylist(track) });
   }
   if (track.title) {
@@ -1057,6 +1057,8 @@ function stampAddedAt(track) {
 }
 
 function eclipseRenderFavoritesView() {
+  paintLibraryHub();
+  if (hubType !== 'favorites') { renderHubList(); return; }
   const query = el.favoritesSearchInput ? normalizeSearch(el.favoritesSearchInput.value) : '';
   let filtered = state.favorites;
   if (query) {
@@ -1431,7 +1433,7 @@ function renderPlaylistsList() {
     const trackCount = (pl.tracks || []).length;
     infoEl.innerHTML = `
       <span class="playlist-item-name">${escapeHtml(pl.name || 'untitled')}</span>
-      <span class="playlist-item-count" data-i18n>${trackCount} track${trackCount === 1 ? '' : 's'}</span>
+      <span class="playlist-item-count${isSmartPlaylist(pl) ? ' smart-mark' : ''}" data-i18n>${trackCount} track${trackCount === 1 ? '' : 's'}</span>
     `;
 
     const delBtn = document.createElement('button');
@@ -1739,6 +1741,7 @@ function openPlaylistDetail(playlistId) {
   // home screen, it showed up halfway down its song list with the header out of sight
   const opening = state.currentView !== 'playlist-detail' || state.currentPlaylistId !== playlistId;
   state.currentPlaylistId = playlistId;
+  refreshSmartPlaylist(pl);
   if (el.playlistDetailTitle) el.playlistDetailTitle.textContent = pl.name;
   const query = el.playlistSearchInput ? normalizeSearch(el.playlistSearchInput.value) : '';
   let filtered = pl.tracks;
@@ -1747,6 +1750,7 @@ function openPlaylistDetail(playlistId) {
   }
   filtered = sortTracksFor('playlist', filtered);
   if (el.playlistSort) { el.playlistSort.value = getTrackSortMode('playlist'); syncSortDropdown('playlist'); }
+  renderSmartPlaylistHeader(pl);
   renderPlaylistDescription(pl);
   renderPlaylistDuplicateButton(pl);
   const totalSec = (pl.tracks || []).reduce((acc, t) => acc + (t.duration || 0), 0);
@@ -1785,13 +1789,15 @@ function renderPlaylistDescription(pl) {
   desc.textContent = (pl && pl.description) || '';
 }
 
-// Play goes through the playlist in the order shown; Shuffle turns shuffle on and starts on a random song
+// Play goes through the playlist in the order shown; Shuffle turns shuffle on and starts on a song it picks
 function playOpenPlaylist(shuffle) {
   const pl = state.playlists.find(p => p.id === state.currentPlaylistId);
   if (!pl || !pl.tracks || !pl.tracks.length) return;
   const list = sortTracksFor('playlist', pl.tracks);
   setShuffle(shuffle);
-  const i = shuffle ? Math.floor(Math.random() * list.length) : 0;
+  const open = list.filter((t) => !isBlocked(t));
+  const from = open.length ? open : list;
+  const i = shuffle ? list.indexOf(from[window.EclipseShuffle.pick(shuffleFacts(from), { mode: shuffleStyle() })]) : 0;
   playTrack(list[i], list, i, 'playlist');
 }
 
@@ -1848,6 +1854,7 @@ async function importSharedPlaylist(text) {
 function removeTrackFromCurrentPlaylist(track) {
   const pl = state.playlists.find(p => p.id === state.currentPlaylistId);
   if (!pl) return;
+  if (isSmartPlaylist(pl)) { eclipseShowToast(Tm('A smart playlist picks its own songs. Change its rules instead'), 'info'); return; }
   const at = pl.tracks.indexOf(track);
   if (at >= 0) pl.tracks.splice(at, 1);
   else pl.tracks = pl.tracks.filter(t => !isSameTrack(t, track));
@@ -1919,10 +1926,10 @@ function openAddToPlaylistModal(track, many = null) {
   }
 
   el.playlistPickList.innerHTML = '';
-  if (state.playlists.length === 0) {
+  if (manualPlaylists().length === 0) {
     el.playlistPickList.innerHTML = '<div class="empty-hint" data-i18n style="padding: 24px 0; text-align: center; color: var(--md-sys-color-outline);">No playlists yet. Create one first.</div>';
   } else {
-    state.playlists.forEach((pl, idx) => {
+    manualPlaylists().forEach((pl, idx) => {
       const item = document.createElement('button');
       item.type = 'button';
       item.className = 'playlist-pick-item';
@@ -2516,13 +2523,14 @@ function enforceTrackTrim() {
   const action = window.EclipseTrim.trimAction(trim, a.currentTime);
   if (action === 'start') { a.currentTime = trim.start; return true; }
   if (action !== 'end' || a.paused) return false;
-  if (sleepStopsHere() || (!state.isRepeat && queueFinished())) {
+  if (loopActive()) { a.currentTime = window.EclipseABLoop.state().a; return true; }
+  if (sleepStopsHere() || (!songRepeats() && queueFinished())) {
     a.pause();
     a.dispatchEvent(new Event('ended'));
     return true;
   }
   countSleepSong();
-  if (state.isRepeat) { a.currentTime = trim.start; return true; }
+  if (takeSongRepeat()) { a.currentTime = trim.start; return true; }
   if (crossfadeTriggered) crossfadeFadeInPending = true;
   state._isNaturalEnding = true;
   try { playNext(); } finally { state._isNaturalEnding = false; }

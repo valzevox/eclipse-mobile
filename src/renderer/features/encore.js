@@ -377,7 +377,36 @@
 
   // sync.js: this device's own listening (sent to linked devices), and a redraw when theirs arrives
   const own = () => { commit(); return db; };
-  window.EclipseEncore = { open, stats, close, compact, own, refresh: () => renderHome() };
+  // shuffle: how often each song was played in the last `days` days, and the last day it was ('youtube:id' -> ...)
+  function recentPlays(days = 60) {
+    const d0 = new Date(Date.now() - days * 864e5);
+    const from = dayKey(d0);
+    const out = new Map();
+    for (const [d, b] of Object.entries(db.days)) {
+      if (d < from) continue;
+      const at = new Date(`${d}T00:00:00`).getTime() || 0;
+      for (const [k, [n]] of Object.entries(b.k || {})) {
+        if (!n) continue;
+        const e = out.get(k) || { plays: 0, lastAt: 0 };
+        e.plays += n;
+        e.lastAt = Math.max(e.lastAt, at);
+        out.set(k, e);
+      }
+    }
+    return out;
+  }
+  // smart playlists: every song ever played, with how often and when last
+  function playsByTrack() {
+    const out = new Map();
+    for (const [k, v] of recentPlays(3650)) if (db.tracks[k]) out.set(k, { ...v, track: toTrack({ raw: db.tracks[k] }) });
+    for (const [k, [n]] of Object.entries((db.old && db.old.k) || {})) {
+      if (!n || !db.tracks[k]) continue;
+      const e = out.get(k);
+      if (e) e.plays += n; else out.set(k, { plays: n, lastAt: 0, track: toTrack({ raw: db.tracks[k] }) });
+    }
+    return out;
+  }
+  window.EclipseEncore = { open, stats, close, compact, own, recentPlays, playsByTrack, refresh: () => renderHome() };
   // another language, or its words just came in: the story too, on the slide it is on
   window.addEventListener('eclipse:i18n', () => {
     renderHome();

@@ -340,7 +340,7 @@ function addSliderTicks(input) {
   const min = +input.min, max = +input.max, step = +input.step || 1;
   const def = +input.getAttribute('value');
   const labels = {};
-  if (spans.length === 3) { labels[min] = spans[0]; labels[def] = spans[1]; labels[max] = spans[2]; }
+  if (spans.length === 3) { labels[def > min && def < max ? def : (min + max) / 2] = spans[1]; labels[min] = spans[0]; labels[max] = spans[2]; } // Crossfade starts at its minimum: "6s" took the place of "Off"
   else if (spans.length === 2) { labels[min] = spans[0]; labels[max] = spans[1]; }
   const wrap = document.createElement('div'); wrap.className = 'slider-ticks';
   for (let v = min; v <= max; v += step) {

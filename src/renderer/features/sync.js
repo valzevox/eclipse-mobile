@@ -77,8 +77,8 @@
     'eclipse_mesh_brightness', 'eclipse_mesh_cfg', 'eclipse_font', 'eclipse_corner_radius', 'eclipse_glass_blur', 'eclipse_ui_alpha', 'eclipse_text_alpha',
     'eclipse_cover_bg_brightness', 'devsize_vfx', 'eclipse_lyrics_word_style', 'eclipse_lyrics_ease', 'eclipse_lyrics_speed',
     'eclipse_lyrics_gradient_tightness', 'eclipse_gradient_tight', 'eclipse_wavy_progress', 'eclipse_progress_knob', 'eclipse_progress_bg',
-    'eclipse_highlight_buttons', 'eclipse_track_art', 'eclipse_ui_lang', 'eclipse_ui_lang', 'eclipse_tr_enabled', 'eclipse_tr_lang', 'eclipse_tr_auto', 'eclipse_crossfade', 'eclipse_sleep_fade',
-    'eclipse_icon_pack', 'eclipse_adv_intensity_bg', 'eclipse_lyrics_source', 'eclipse_word_source', 'eclipse_track_trims',
+    'eclipse_highlight_buttons', 'eclipse_track_art', 'eclipse_ui_lang', 'eclipse_ui_lang', 'eclipse_tr_enabled', 'eclipse_tr_lang', 'eclipse_tr_auto', 'eclipse_crossfade', 'eclipse_automix', 'eclipse_automix_mode', 'eclipse_automix_auto', 'eclipse_automix_skip_album', 'eclipse_sleep_fade', 'eclipse_shuffle_style',
+    'eclipse_icon_pack', 'eclipse_adv_intensity_bg', 'eclipse_lyrics_source', 'eclipse_word_source', 'eclipse_track_trims', 'eclipse_bookmarks',
     'eclipse_blocked_artists', 'eclipse_blocked_tracks'];
   const LISTENS_KEY = 'eclipse_listens_v1';
   const WATCH = new Map([...Object.entries(LISTS).map(([n, l]) => [l.key, n]), ...SETTINGS.map((k) => [k, 'settings']), [LISTENS_KEY, 'listens']]);
