@@ -240,10 +240,30 @@ function renderTempoPresets() {
 function cancelEndFade() {
   if (!crossfadeTriggered) return;
   crossfadeTriggered = false;
+  if (xfade.endFade) {
+    clearInterval(xfade.endFade);
+    xfade.endFade = 0;
+    try { el.nativeAudio.volume = xfade.endFadeFrom; } catch (e) {}
+  }
   if (audioEngine && audioEngine.masterGain && audioEngine.ctx) {
     try { audioEngine.masterGain.gain.cancelScheduledValues(audioEngine.ctx.currentTime); } catch (e) {}
     audioEngine._applyMasterVolume();
   }
+}
+
+// the plain fade-out of a song that can't overlap the next one: the song still plays to its end
+function fadeOutSongEnd(end, secs) {
+  crossfadeTriggered = true;
+  if (!isPhoneApp) { if (audioEngine) audioEngine.fadeOut(secs); return; }
+  // phones have no Web Audio graph to fade with: the element's own volume, along the song's time
+  const a = el.nativeAudio;
+  if (!a || !elementVolumeWorks()) return;
+  const from = a.currentTime || 0;
+  clearInterval(xfade.endFade);
+  xfade.endFadeFrom = a.volume;
+  xfade.endFade = setInterval(() => {
+    try { a.volume = xfade.endFadeFrom * window.EclipseTrim.fadeOutGain((a.currentTime - from) / Math.max(0.3, end - from)); } catch (e) {}
+  }, 40);
 }
 
 function elementVolumeWorks() {
@@ -350,10 +370,9 @@ function startCrossfade() {
     if (xfade.prep === p) dropCrossfadePrep();
     if (p.token !== state.loadToken || a.paused || crossfadeTriggered) return;
     // the plain fade-out of #22: the song still plays to its end, the next one starts on 'ended'
-    crossfadeTriggered = true;
-    if (audioEngine) audioEngine.fadeOut(Math.max(0.3, (p.end - a.currentTime) / (a.playbackRate || 1)));
+    fadeOutSongEnd(p.end, Math.max(0.3, (p.end - a.currentTime) / (a.playbackRate || 1)));
   };
-  if (!p.ready || p.token !== state.loadToken || a.paused || state.isRepeat || queueFinished()) { fallback(); return; }
+  if (!p.ready || p.token !== state.loadToken || a.paused || state.isRepeat || queueFinished() || sleepStopsHere()) { fallback(); return; }
   const t = p.el;
   const level = tailLevel();
   try { t.currentTime = Math.min(p.end, a.currentTime + 0.02); } catch (e) {}
@@ -373,6 +392,7 @@ function startCrossfade() {
       if (t.ended || cur >= tail.end - 0.02) { stopCrossfadeTail(0); return; }
       try { t.volume = tail.level * window.EclipseTrim.fadeOutGain((cur - tail.point) / (tail.end - tail.point)); } catch (e) {}
     }, 40);
+    countSleepSong();
     crossfadeFadeInPending = true;
     xfade.handingOver = true;
     state._isNaturalEnding = true;
@@ -400,8 +420,9 @@ function crossfadeFadeIn() {
 }
 
 function smoothNormalizeOnTrack() {
-if (!el.nativeAudio) return;
-const target = (typeof state.volume === "number") ? state.volume : (el.nativeAudio.volume || 1);
+if (!el.nativeAudio || xfade.handingOver) return; // the crossfade sets the volume itself
+// phones: the hardware buttons set the volume; state.volume (0.85) made a song quieter than one that faded in to 1
+const target = isPhoneApp ? 1 : (typeof state.volume === "number") ? state.volume : (el.nativeAudio.volume || 1);
 if (normalizerFadeInterval) clearInterval(normalizerFadeInterval);
 try { el.nativeAudio.volume = target * 0.85; } catch (e) {}
 let step = 0;

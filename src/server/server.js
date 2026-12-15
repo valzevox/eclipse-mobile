@@ -24,6 +24,7 @@ const { copyStreamToCache } = require('./cache-copy');
 const streamSource = require('./stream-source');
 const ytFast = require('./yt-fast');
 const facebookVideo = require('./facebook-video');
+const { mergeSearchResults } = require('./search-merge');
 const YtmAuthManager = require('./ytm-auth');
 const ytmMv = require('./ytm-mv');
 const ytmAuth = new YtmAuthManager(DATA_DIR);
@@ -1990,7 +1991,65 @@ async function searchYtmTracks(query, limit = 16) {
   }
 }
 
-async function handleSearch(req, res, query, platform = 'youtube', limit = 20) {
+// "All" in the search bar: every source that can play is asked at once and the answers become one song list.
+// A slow or dead source (SoundCloud is blocked on some networks) holds nobody up: once another one has songs it
+// gets a few more seconds (then the answer says pending, and the page asks for the rest with wait), and after a
+// failure it is left alone for five minutes.
+const SEARCH_SOURCES = ['ytmusic', 'youtube', 'soundcloud'];
+const SEARCH_GRACE_MS = 2500;
+const searchSourceRestUntil = new Map();
+
+async function searchOneSource(query, platform, limit) {
+  let status = 0;
+  let body = '';
+  const sink = { writeHead(s) { status = s; }, end(b) { body = b; } };
+  await handleSearch(null, sink, query, platform, limit, false);
+  const data = safeJsonParse(body, null);
+  if (status !== 200 || !data || !data.success) throw new Error((data && data.error) || `status ${status}`);
+  return Array.isArray(data.tracks) ? data.tracks : [];
+}
+
+async function handleSearchAll(res, query, limit, wait = false) {
+  const cacheKey = `all:${query}:${limit}`;
+  const reply = (status, data) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(data)); };
+  const cached = searchCache.get(cacheKey);
+  if (cached && !(wait && cached.pending)) return reply(200, cached);
+
+  const now = Date.now();
+  const rested = SEARCH_SOURCES.filter((p) => (searchSourceRestUntil.get(p) || 0) <= now);
+  const asked = rested.length ? rested : SEARCH_SOURCES;
+  const results = {};
+  const failed = [];
+  let someSongs;
+  const firstSongs = new Promise((resolve) => { someSongs = resolve; });
+  const all = Promise.all(asked.map(async (platform) => {
+    try {
+      results[platform] = await searchOneSource(query, platform, 20);
+      searchSourceRestUntil.delete(platform);
+      if (results[platform].length) someSongs();
+    } catch (err) {
+      failed.push(platform);
+      searchSourceRestUntil.set(platform, Date.now() + 5 * 60 * 1000);
+      try { logger.log('warn', `Search: ${platform} did not answer: ${String((err && err.message) || err).slice(0, 160)}`); } catch (_) {}
+    }
+  }));
+  let timer;
+  const grace = firstSongs.then(() => new Promise((resolve) => { timer = setTimeout(resolve, SEARCH_GRACE_MS); }));
+  await (wait ? all : Promise.race([all, grace]));
+  clearTimeout(timer);
+
+  const answered = Object.keys(results);
+  if (!answered.length) return reply(502, { success: false, error: 'No source answered. Check your connection' });
+  const tracks = mergeSearchResults(query, results, limit);
+  const pending = answered.length + failed.length < asked.length;
+  const result = { success: true, tracks, sources: answered, ...(pending ? { pending } : {}) };
+  // a source that is still working is not in this list yet: the same search a minute later may know more
+  if (tracks.length) cacheSearchResult(cacheKey, result, pending ? 30000 : 300000);
+  if (!wait && tracks[0] && tracks[0].url) setTimeout(() => { prefetchTrack(tracks[0].url, tracks[0].id, tracks[0].platform).catch(() => {}); }, 60);
+  return reply(200, result);
+}
+
+async function handleSearch(req, res, query, platform = 'youtube', limit = 20, prefetch = true) {
   const cacheKey = `${platform}:${query}:${limit}`;
   while (true) {
     const cached = searchCache.get(cacheKey);
@@ -2026,7 +2085,7 @@ async function handleSearch(req, res, query, platform = 'youtube', limit = 20) {
         cacheSearchResult(cacheKey, result);
 
         setTimeout(() => {
-          if (directTracks[0] && directTracks[0].url) {
+          if (prefetch && directTracks[0] && directTracks[0].url) {
             prefetchTrack(directTracks[0].url, directTracks[0].id, 'youtube').catch(() => {});
           }
         }, 100);
@@ -2051,7 +2110,7 @@ async function handleSearch(req, res, query, platform = 'youtube', limit = 20) {
           const result = { success: true, tracks: entries };
           cacheSearchResult(cacheKey, result);
           setTimeout(() => {
-            if (entries[0] && entries[0].url) prefetchTrack(entries[0].url, entries[0].id, 'youtube').catch(() => {});
+            if (prefetch && entries[0] && entries[0].url) prefetchTrack(entries[0].url, entries[0].id, 'youtube').catch(() => {});
           }, 60);
           return sendResponse(200, result);
         } else {
@@ -2164,7 +2223,7 @@ async function handleSearch(req, res, query, platform = 'youtube', limit = 20) {
       const result = { success: true, tracks: entries };
       cacheSearchResult(cacheKey, result);
       setTimeout(() => {
-        if (entries[0] && entries[0].url) prefetchTrack(entries[0].url, entries[0].id, 'youtube').catch(() => {});
+        if (prefetch && entries[0] && entries[0].url) prefetchTrack(entries[0].url, entries[0].id, 'youtube').catch(() => {});
       }, 60);
       return sendResponse(200, result);
     } catch (err) {
@@ -2232,7 +2291,7 @@ async function handleSearch(req, res, query, platform = 'youtube', limit = 20) {
     cacheSearchResult(cacheKey, result);
 
     setTimeout(() => {
-      if (entries[0] && entries[0].url) prefetchTrack(entries[0].url, entries[0].id, platform).catch(() => {});
+      if (prefetch && entries[0] && entries[0].url) prefetchTrack(entries[0].url, entries[0].id, platform).catch(() => {});
     }, 60);
 
     return sendResponse(200, result);
@@ -8020,6 +8079,7 @@ const server = http.createServer(guardHandler(async (req, res) => {
     const q = parsedUrl.query.q || '';
     const platform = parsedUrl.query.platform || 'youtube';
     const limit = Math.max(1, Math.min(50, parseInt(parsedUrl.query.limit || '20', 10) || 20));
+    if (platform === 'all') return handleSearchAll(res, q, limit, parsedUrl.query.wait === '1');
     return handleSearch(req, res, q, platform, limit);
   }
 

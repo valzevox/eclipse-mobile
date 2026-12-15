@@ -1654,6 +1654,8 @@ async function setHomeAmbient(url) {
 }
 
 function syncHomeAmbientVisibility() {
+  // the home page's banner stayed above the search results and pushed the songs off a phone's screen
+  if (el.viewDiscover && el.searchResultsContainer) el.viewDiscover.classList.toggle('showing-results', !el.searchResultsContainer.classList.contains('hidden'));
   const ambient = document.getElementById('home-ambient');
   if (!ambient) return;
   const isDiscoverActive = state.currentView === 'discover' && el.viewDiscover && el.viewDiscover.classList.contains('active');

@@ -253,7 +253,6 @@ require('./sponsorblock')();
 require('./exit-report')();
 require('./ryd')();
 require('./gapless')();
-require('./crossfade')();
 require('./state-store')();
 require('./smart-playlist')();
 require('./ab-loop')();

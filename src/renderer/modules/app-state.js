@@ -208,7 +208,15 @@ let crossfadeFadeInPending = false;
 // in. Everything else (queue, now playing, scrobbling, media session) follows the main player as for any
 // next song. Falls back to the plain fade-out when the song can't be opened twice (hls.js / blob sources),
 // and on iPhones, where a player's volume can't be changed (so neither song could fade).
-const xfade = { prep: null, tail: null, handingOver: false, fadeInRaf: 0 };
+const xfade = { prep: null, tail: null, handingOver: false, fadeInRaf: 0, endFade: 0, endFadeFrom: 1 };
+// Android used to have a second Crossfade switch (4s, under its own key) beside the slider: its value moves to the slider's
+(() => {
+  try {
+    const old = parseInt(localStorage.getItem('eclipse_crossfade_sec') || '0', 10) || 0;
+    if (old > 0 && !(parseInt(localStorage.getItem('eclipse_crossfade') || '0', 10) > 0)) localStorage.setItem('eclipse_crossfade', String(Math.min(12, old)));
+    localStorage.removeItem('eclipse_crossfade_sec');
+  } catch (e) {}
+})();
 const crossfadeSeconds = () => parseInt(localStorage.getItem('eclipse_crossfade') || '0', 10) || 0;
 let volumeWorks = null;
 // anything but the crossfade itself starting a song (a skip, a pick, Previous) ends the tail quickly
@@ -713,6 +721,8 @@ let coverPickerStatus;
 let btnFindTrackCover;
 let coverPickerRun = 0;
 let sleepTimerInterval = null;
+// the fade at the end of the sleep timer, while it runs: { stop(restoreNow) }
+let sleepFade = null;
 let queueSaveTimer = null;
 let ICON_PACKS;
 var ICON_PACK_LABELS = { material: 'Google Symbols (Default)', sf: 'iOS / SF Symbols', lucide: 'Lucide Crisp', solar: 'Solar Duotone' };

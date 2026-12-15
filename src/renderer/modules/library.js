@@ -664,12 +664,16 @@ function createTrackRow(track, idx, currentCanonicalId, context, tracks, contain
     const explicitTag = window.EclipseLibrary && window.EclipseLibrary.isTrackExplicit(track) ? '<span class="explicit-badge" title="Explicit">E</span>' : '';
     const artistSpan = showArtist ? `<span class="track-row-artist" title="view artist profile" data-i18n-attr="title">${escapeHtml(track.artist || 'unknown artist')}</span>` : '';
 
+    // a search over every source says where each song comes from
+    const srcName = context === 'search' && track.source ? ({ ytmusic: 'YT Music', youtube: 'YouTube', soundcloud: 'SoundCloud' })[track.source] : '';
+    const srcTag = srcName ? `<span class="track-src" data-src="${track.source}">${srcName}</span>` : '';
+
     row.innerHTML = `
     <span class="track-row-index">${(isAlbum && track.no) ? track.no : (idx + 1)}</span>
     ${!isAlbum ? `<img class="track-row-thumb" src="${escapeHtml(listThumb(rowThumb) || '')}" data-full="${escapeHtml(rowThumb || '')}" data-saved="${escapeHtml(track.thumbnail || '')}" data-art="${escapeHtml(JSON.stringify(trackArtCandidates(track)))}" alt="" loading="lazy" decoding="async" onerror="${THUMB_FALLBACK}">` : ''}
     <div class="track-row-info">
     <span class="track-row-title">${escapeHtml(track.title || 'untitled')}</span>
-    ${explicitTag ? `<span class="track-row-artist-wrap">${explicitTag}${artistSpan}</span>` : artistSpan}
+    ${explicitTag || srcTag ? `<span class="track-row-artist-wrap">${explicitTag}${srcTag}${artistSpan}</span>` : artistSpan}
     </div>
     <span class="track-row-duration">${formatDuration(track.duration)}</span>
     <div class="track-row-actions">
@@ -2512,12 +2516,13 @@ function enforceTrackTrim() {
   const action = window.EclipseTrim.trimAction(trim, a.currentTime);
   if (action === 'start') { a.currentTime = trim.start; return true; }
   if (action !== 'end' || a.paused) return false;
-  if (state.isRepeat) { a.currentTime = trim.start; return true; }
-  if ((state.sleepTimer && state.sleepTimer.mode === 'end') || queueFinished()) {
+  if (sleepStopsHere() || (!state.isRepeat && queueFinished())) {
     a.pause();
     a.dispatchEvent(new Event('ended'));
     return true;
   }
+  countSleepSong();
+  if (state.isRepeat) { a.currentTime = trim.start; return true; }
   if (crossfadeTriggered) crossfadeFadeInPending = true;
   state._isNaturalEnding = true;
   try { playNext(); } finally { state._isNaturalEnding = false; }

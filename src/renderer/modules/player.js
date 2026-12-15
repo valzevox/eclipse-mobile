@@ -1192,6 +1192,12 @@ function planShuffleNext() {
 function queueFinished() {
   const q = state.queue;
   if (state.repeatMode !== 'off' || state.myWaveActive || !q.length) return false;
+  return queueAtEnd();
+}
+
+// the same whatever repeat says: the sleep timer's "End of queue" stops here
+function queueAtEnd() {
+  const q = state.queue;
   if (!state.isShuffle) return state.queueIndex >= q.length - 1;
   if (shuffleBag.next.some(t => q.indexOf(t) >= 0 && t !== q[state.queueIndex])) return false;
   const played = shuffleBag.queue === q ? shuffleBag.played : new Set();
@@ -1251,7 +1257,8 @@ function playNextSong() {
   recordPlayedIndex(nextIdx);
   playTrack(state.queue[nextIdx]);
 
-  if (state.myWaveActive && state.queueIndex >= state.queue.length - 3 && typeof extendMyWaveQueue === 'function') {
+  // "End of queue" on the sleep timer: My Wave stops adding songs, or the end would never come
+  if (state.myWaveActive && !(state.sleepTimer && state.sleepTimer.mode === 'queue') && state.queueIndex >= state.queue.length - 3 && typeof extendMyWaveQueue === 'function') {
     extendMyWaveQueue();
   }
 }
@@ -1336,6 +1343,21 @@ function bindHorizontalWheel(row) {
   updateRowFade(row);
 }
 
+// A source that answered late: its songs go below the ones already shown, so no row moves under a finger
+async function addLateSearchResults(searchUrl, searchToken) {
+  try {
+    const data = await (await fetch(`${searchUrl}&wait=1`)).json();
+    if (state.searchToken !== searchToken || !data.success || !Array.isArray(data.tracks)) return;
+    const shown = new Set(state.searchResults.map((t) => getTrackCanonicalId(t)));
+    const late = data.tracks.filter((t) => !shown.has(getTrackCanonicalId(t)));
+    if (!late.length) return;
+    state.searchResults = state.searchResults.concat(late);
+    if (el.searchTracksList) renderTracks(el.searchTracksList, state.searchResults, 'search');
+  } catch (e) {
+    console.warn('Search: the slower sources did not answer', e);
+  }
+}
+
 async function performSearch(query) {
   if (!query || !query.trim()) return;
   // a shared playlist link pasted into the search bar adds the playlist
@@ -1378,7 +1400,7 @@ async function performSearch(query) {
       if (el.searchTracksList) el.searchTracksList.innerHTML = `<div class="empty-hint" data-i18n>Offline: connect to the internet to search new tracks</div>`;
       return;
     }
-    const searchUrl = `http://127.0.0.1:${state.serverPort}/api/search?q=${encodeURIComponent(state.searchQuery)}&platform=${state.platform}&limit=20`;
+    const searchUrl = `http://127.0.0.1:${state.serverPort}/api/search?q=${encodeURIComponent(state.searchQuery)}&platform=${state.searchAll ? 'all&limit=40' : `${state.platform}&limit=20`}`;
     const res = await fetch(searchUrl);
     const data = await res.json();
     if (state.searchToken !== searchToken) return;
@@ -1389,6 +1411,7 @@ async function performSearch(query) {
     }
 
     state.searchResults = data.tracks;
+    if (data.pending) addLateSearchResults(searchUrl, searchToken);
 
     requestAnimationFrame(() => {
       if (el.searchTracksList) renderTracks(el.searchTracksList, data.tracks, 'search');
@@ -1801,10 +1824,14 @@ function togglePanelDrawer(tab) {
 }
 
 function setPlatform(platform, triggerSearch = true) {
-  if (!['youtube', 'ytmusic', 'soundcloud'].includes(platform)) platform = 'youtube';
-  state.platform = platform;
+  if (!['all', 'youtube', 'ytmusic', 'soundcloud'].includes(platform)) platform = 'all';
+  // "all" is only a way to search: everything else that asks for a platform (imports, song matching, tracks saved
+  // without one) goes on with YouTube
+  state.searchAll = platform === 'all';
+  state.platform = state.searchAll ? 'youtube' : platform;
   localStorage.setItem('eclipse_platform', platform);
 
+  if (el.platformAll) el.platformAll.classList.toggle('active', platform === 'all');
   if (el.platformYt) el.platformYt.classList.toggle('active', platform === 'youtube');
   if (el.platformYtm) el.platformYtm.classList.toggle('active', platform === 'ytmusic');
   if (el.platformSc) el.platformSc.classList.toggle('active', platform === 'soundcloud');
@@ -1812,8 +1839,8 @@ function setPlatform(platform, triggerSearch = true) {
   const select = document.getElementById('select-engine-api');
   if (select) select.value = platform;
   const label = document.getElementById('engine-api-label');
-  const nameMap = { youtube: 'YouTube', ytmusic: 'YouTube Music', soundcloud: 'SoundCloud' };
-  if (label) label.textContent = nameMap[platform] || 'YouTube';
+  const nameMap = { all: 'All sources', youtube: 'YouTube', ytmusic: 'YouTube Music', soundcloud: 'SoundCloud' };
+  if (label) label.textContent = T(nameMap[platform]);
   const menu = document.getElementById('engine-api-menu');
   if (menu) {
     menu.querySelectorAll('.m3-dropdown-option').forEach(opt => {
@@ -2572,27 +2599,48 @@ async function coverCandidatesFor(track) {
   return out;
 }
 
+// the sleep timer ran out: the music gets quiet over the chosen seconds, then pauses
 function fadeOutAndPause() {
-  const from = state.isMuted ? 0 : state.volume;
-  // nobody hears a fade in the background, and background timers run late: stop right away
-  if (!from || !audioEngine || !audioEngine.setVolume || document.hidden) {
+  const a = el.nativeAudio;
+  const secs = window.EclipseSleepTimer.fadeSeconds(localStorage.getItem('eclipse_sleep_fade'));
+  // phones have no Web Audio graph, so there the element's own volume fades (an iPhone's can't be changed)
+  const canFade = isPhoneApp ? elementVolumeWorks() : !!(audioEngine && audioEngine.setVolume && state.volume);
+  if (!secs || !canFade || !a || a.paused || state.isMuted) {
+    stopCrossfadeTail(0);
     pauseSmooth();
     return;
   }
-  // timer steps, not animation frames: a minimized window or a locked phone gets no frames, so the fade
-  // never finished and the music played on after the timer said "Off"
+  stopCrossfadeTail(1);
+  cancelEndFade();
+  cancelAnimationFrame(xfade.fadeInRaf);
+  const from = isPhoneApp ? a.volume : state.volume;
+  const setLevel = (v) => { if (isPhoneApp) { try { a.volume = v; } catch (e) {} } else audioEngine.setVolume(v, false); };
+  const restore = () => { if (isPhoneApp) setLevel(from); else audioEngine.setVolume(state.volume, state.isMuted); };
+  const track = state.currentTrack;
   const started = Date.now();
-  const step = () => {
-    const k = Math.min(1, (Date.now() - started) / 4000);
-    audioEngine.setVolume(from * (1 - k), false);
-    if (k < 1) {
-      setTimeout(step, 50);
-      return;
+  const fade = {
+    timer: 0,
+    // the timer was set again or switched off, the song was paused or another one picked: as loud as before
+    stop() {
+      clearInterval(fade.timer);
+      if (sleepFade === fade) sleepFade = null;
+      restore();
     }
-    pauseSmooth();
-    audioEngine.setVolume(state.volume, state.isMuted);
   };
-  step();
+  if (sleepFade) sleepFade.stop();
+  sleepFade = fade;
+  // timer steps, not animation frames: a locked phone draws none. Each step looks at the clock, so late timers
+  // in the background still end on time
+  fade.timer = setInterval(() => {
+    if (!state.isPlaying || !isSameTrack(state.currentTrack, track)) { fade.stop(); return; }
+    const k = Math.min(1, (Date.now() - started) / (secs * 1000));
+    setLevel(from * (1 - k));
+    if (k < 1) return;
+    clearInterval(fade.timer);
+    pauseSmooth();
+    // pauseSmooth pauses a moment later: louder only once it is silent
+    setTimeout(() => fade.stop(), 600);
+  }, 50);
 }
 
 function saveQueueState() {

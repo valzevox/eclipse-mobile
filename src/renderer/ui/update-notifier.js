@@ -348,6 +348,7 @@
   function showUpdateModal(update, options = {}) {
     if (modalEl) modalEl.remove();
     modalEl = document.createElement('div');
+    modalEl.id = 'eclipse-update-modal';
     modalEl.style.cssText = 'position:fixed;inset:0;z-index:999998;background:rgba(0,0,0,0.72);backdrop-filter:blur(12px);display:flex;align-items:center;justify-content:center;padding:20px;';
     
     const isChangelogOnly = !!options.isChangelogOnly;

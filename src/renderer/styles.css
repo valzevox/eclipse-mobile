@@ -3022,6 +3022,16 @@ html:not(.is-mobile) body:not(.mini) #btn-next { margin-right: 8px; }
   gap: 8px;
   margin-top: 12px;
 }
+.sleep-timer-options[hidden], .sleep-timer-options [hidden] { display: none; }
+/* the panel's cards have the pills' own colour: without this they read as loose words */
+:is(.sleep-timer-options, .sleep-timer-custom) .btn-outline-pill:not(.active) { background: var(--md-sys-color-surface-container-highest); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08); }
+:is(.sleep-timer-options, .sleep-timer-custom) .btn-outline-pill { padding: 8px 16px; }
+.sleep-timer-custom { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.sleep-timer-custom label { flex: 1; min-width: 0; font-size: calc(13px * var(--font-scale, 1)); color: var(--md-sys-color-on-surface-variant); }
+.sleep-timer-custom input { flex: none; width: 116px; min-height: 40px; padding: 0 14px; box-sizing: border-box; border-radius: var(--md-shape-corner-full); border: 1px solid rgba(255, 255, 255, 0.12); background: var(--md-sys-color-surface-container); color: var(--md-sys-color-on-surface); color-scheme: dark; font: inherit; font-size: calc(14px * var(--font-scale, 1)); }
+.theme-light .sleep-timer-custom input { color-scheme: light; border-color: var(--md-sys-color-outline-variant); }
+.sleep-timer-custom input:focus { outline: none; border-color: var(--md-sys-color-primary); }
+html.is-mobile :is(.sleep-timer-options, .sleep-timer-custom) .btn-outline-pill, html.is-mobile .sleep-timer-custom input { min-height: 44px; }
 .sleep-timer-hint {
   display: block;
   margin-top: 10px;
@@ -3039,8 +3049,8 @@ html:not(.is-mobile) body:not(.mini) #btn-next { margin-right: 8px; }
 }
 
 .sleep-timer-options .btn-outline-pill.active {
-  background: var(--md-sys-color-secondary-container);
-  color: var(--md-sys-color-on-secondary-container);
+  background: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary);
 }
 #sleep-timer-status.active {
   display: inline-flex;
@@ -8771,6 +8781,7 @@ body.perf #playlist-detail-desc.playlist-inline-desc { transition: none !importa
 .track-row-artist-wrap { display: flex; align-items: center; min-width: 0; max-width: 100%; }
 .track-row-artist-wrap .track-row-artist { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .explicit-badge { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; min-width: 14px; margin-right: 6px; border-radius: 3px; font-size: 9px; font-weight: 800; line-height: 1; flex-shrink: 0; vertical-align: middle; user-select: none; background: var(--md-sys-color-on-surface-variant); color: var(--md-sys-color-surface-container-low, #121212) !important; }
+.track-src { flex-shrink: 0; margin-right: 6px; padding: 1px 6px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.12); background: rgba(255, 255, 255, 0.08); color: var(--md-sys-color-on-surface-variant); font-size: 9px; font-weight: 700; line-height: 1.4; white-space: nowrap; user-select: none; }
 body.hide-explicit-badges .explicit-badge { display: none !important; }
 
 /* Daily Mix: "Do you like these songs?" */
@@ -9004,6 +9015,8 @@ body.perf .dl-mode-tab, body.perf .cc-float-time { transition: none !important; 
 .local-add-actions [hidden] { display: none !important; }
 
 /* Search: All / Songs / Artists / Albums */
+#view-discover.showing-results #home-hero-carousel-wrap { display: none; }
+#search-albums-container:not(:empty) { margin-top: 20px; }
 .search-filter-chips { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 16px; }
 .search-filter-chips .chip-btn { padding: 6px 14px; font-size: calc(13px * var(--font-scale, 1)); transition: background .15s, color .15s; }
 #search-results-container[data-filter="songs"] #search-artist-card-container,
@@ -9119,3 +9132,28 @@ body.mini #btn-playbar-radio { display: none !important; }
     flex-shrink: 0 !important;
   }
 }
+
+/* ---------- Christmas theme (features/holiday.js) ---------- */
+#holiday-bg { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; contain: strict; --holiday-fir: #0d2a2b; --holiday-fir-far: #12363a; --holiday-near: #cfdcf0; --holiday-far: #7f97bd; }
+.holiday-sky { position: absolute; inset: 0; background: radial-gradient(120% 60% at 80% 0%, rgba(92, 70, 170, 0.45), transparent 70%), linear-gradient(180deg, #0a1230 0%, #14264f 55%, #2b4a7c 100%); opacity: 0.8; }
+.holiday-hills { position: absolute; left: 0; bottom: 0; width: 100%; height: 150px; opacity: 0.32; }
+.holiday-hills .near { fill: var(--holiday-near); }
+.holiday-hills .far { fill: var(--holiday-far); }
+.holiday-snow { position: absolute; inset: 0; width: 100%; height: 100%; }
+.holiday-lights { position: absolute; left: 0; top: 0; width: 100%; height: auto; }
+.holiday-bulb { animation: holidayBulb 3.6s steps(6) infinite; }
+.holiday-bulb.b1 { animation-delay: -1.2s; }
+.holiday-bulb.b2 { animation-delay: -2.4s; }
+@keyframes holidayBulb { 0%, 60%, 100% { opacity: 1; } 80% { opacity: 0.35; } }
+#holiday-bg.still .holiday-bulb, body.np-open .holiday-bulb { animation: none; }
+body.theme-light #holiday-bg { --holiday-fir: #3f7a6a; --holiday-fir-far: #86b3a6; --holiday-near: #ffffff; --holiday-far: #dfe9f7; }
+body.theme-light .holiday-sky { background: linear-gradient(180deg, #cfe0f7 0%, #e6eefa 60%, #f7faff 100%); }
+/* someone's own background, and the pure black theme, keep their own sky */
+body:has(#custom-bg > *) .holiday-sky, html.pure-black-mode .holiday-sky { display: none; }
+/* high enough that the bulbs hang above the logo and the profile name */
+html.is-mobile #holiday-bg .holiday-lights { top: calc(var(--safe-top, 0px) - 4px); }
+html.is-mobile #holiday-bg .holiday-hills { bottom: var(--chrome-bottom, 0px); }
+.holiday-toast { position: relative; overflow: hidden; padding: 6px 6px 6px 18px; }
+.holiday-toast-off { flex: none; min-height: 44px; padding: 0 18px; border: none; border-radius: 22px; background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); font: inherit; font-weight: 600; cursor: pointer; }
+.holiday-toast-time { position: absolute; left: 0; bottom: 0; width: 100%; height: 3px; background: linear-gradient(90deg, #a855f7, #ec4899); transform-origin: left; animation: holidayTime var(--holiday-popup, 10s) linear forwards; }
+@keyframes holidayTime { to { transform: scaleX(0); } }

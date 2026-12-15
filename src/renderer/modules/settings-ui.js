@@ -820,69 +820,88 @@ async function copyText(text) {
   } catch (e) { return false; }
 }
 
-function syncSleepTimerButtons(value) {
-  if (!el.sleepTimerStatus) return;
-  const panel = el.sleepTimerStatus.closest('.audio-panel');
-  if (!panel) return;
-  panel.querySelectorAll('[data-sleep-minutes]').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.sleepMinutes === value);
-  });
-}
-
 function updateSleepTimerUI() {
   if (!el.sleepTimerStatus) return;
-  if (!state.sleepTimer) {
-    el.sleepTimerStatus.textContent = 'Off';
-    el.sleepTimerStatus.classList.remove('active');
-    syncSleepTimerButtons(null);
-    return;
-  }
-  el.sleepTimerStatus.classList.add('active');
-  if (state.sleepTimer.mode === 'end') {
-    el.sleepTimerStatus.textContent = 'End of track';
-    syncSleepTimerButtons('end');
-    return;
-  }
-  syncSleepTimerButtons(String(state.sleepTimer.minutes));
-  const left = Math.max(0, state.sleepTimer.endsAt - Date.now());
-  const mins = Math.floor(left / 60000);
-  const secs = Math.floor((left % 60000) / 1000);
-  el.sleepTimerStatus.textContent = `${mins}:${String(secs).padStart(2, '0')}`;
+  const t = state.sleepTimer;
+  const status = el.sleepTimerStatus;
+  const panel = status.closest('.audio-panel');
+  status.classList.toggle('active', !!t);
+  const text = !t ? 'Off'
+    : t.mode === 'end' ? 'End of track'
+      : t.mode === 'queue' ? 'End of queue'
+        : t.mode === 'songs' ? `Songs left: ${t.left}`
+          : window.EclipseSleepTimer.countdown(t);
+  status.textContent = text;
+  if (!panel) return;
+  panel.querySelectorAll('[data-sleep]').forEach((btn) => btn.classList.toggle('active', !!t && btn.dataset.sleep === t.value));
+  const fade = String(window.EclipseSleepTimer.fadeSeconds(localStorage.getItem('eclipse_sleep_fade')));
+  panel.querySelectorAll('[data-sleep-fade]').forEach((btn) => btn.classList.toggle('active', btn.dataset.sleepFade === fade));
+  const running = document.getElementById('sleep-timer-running');
+  const more = document.getElementById('btn-sleep-more');
+  if (running) running.hidden = !t;
+  if (more) more.hidden = !t || t.mode !== 'time';
 }
 
-function setSleepTimer(value) {
-  if (sleepTimerInterval) {
-    clearInterval(sleepTimerInterval);
-    sleepTimerInterval = null;
-  }
-  if (value === 'off') {
-    state.sleepTimer = null;
-    updateSleepTimerUI();
-    return;
-  }
-  if (value === 'end') {
-    state.sleepTimer = { mode: 'end' };
-    updateSleepTimerUI();
-    eclipseShowToast(Tm('Sleep timer: end of track'));
-    return;
-  }
-  const minutes = Number(value);
-  if (!Number.isFinite(minutes) || minutes <= 0) return;
-  state.sleepTimer = { mode: 'minutes', minutes, endsAt: Date.now() + minutes * 60000 };
+// also called on every timeupdate: a phone with the screen off slows timers down, the player's events keep coming
+function sleepTimerTick() {
+  if (!window.EclipseSleepTimer.due(state.sleepTimer)) return false;
+  applySleepTimer(null);
+  fadeOutAndPause();
+  return true;
+}
+
+function applySleepTimer(timer) {
+  if (sleepTimerInterval) { clearInterval(sleepTimerInterval); sleepTimerInterval = null; }
+  if (sleepFade) sleepFade.stop();
+  state.sleepTimer = timer;
   updateSleepTimerUI();
-  eclipseShowToast(Tm('Sleep timer: {0} min', minutes));
-  sleepTimerInterval = setInterval(() => {
-    if (!state.sleepTimer || state.sleepTimer.mode !== 'minutes') return;
-    if (state.sleepTimer.endsAt > Date.now()) {
-      if (!document.hidden) updateSleepTimerUI();
-      return;
-    }
-    clearInterval(sleepTimerInterval);
-    sleepTimerInterval = null;
-    state.sleepTimer = null;
+  if (!timer || timer.mode !== 'time') return;
+  sleepTimerInterval = setInterval(() => { if (!sleepTimerTick() && !document.hidden) updateSleepTimerUI(); }, 1000);
+}
+
+// value: see audio/sleep-timer.js; false when it isn't one
+function setSleepTimer(value) {
+  if (value === 'off') { applySleepTimer(null); return true; }
+  const timer = window.EclipseSleepTimer.create(value);
+  if (!timer) return false;
+  applySleepTimer(timer);
+  eclipseShowToast(timer.mode === 'end' ? Tm('Sleep timer: end of track')
+    : timer.mode === 'queue' ? Tm('Sleep timer: end of queue')
+      : timer.mode === 'songs' ? Tm('Sleep timer: after {0} songs', timer.left)
+        : timer.minutes ? Tm('Sleep timer: {0} min', timer.minutes)
+          : Tm('Sleep timer: at {0}', timer.value.slice(3)));
+  return true;
+}
+
+// the music stops when this song ends (or the timer ran out and it is fading already)
+function sleepStopsHere() {
+  return !!sleepFade || window.EclipseSleepTimer.stopsAfterSong(state.sleepTimer, queueAtEnd());
+}
+
+// a song played to its end and the next one follows
+function countSleepSong() {
+  if (!state.sleepTimer || state.sleepTimer.mode !== 'songs') return;
+  state.sleepTimer = window.EclipseSleepTimer.afterSong(state.sleepTimer);
+  updateSleepTimerUI();
+}
+
+function wireSleepTimer() {
+  const panel = el.sleepTimerStatus && el.sleepTimerStatus.closest('.audio-panel');
+  if (!panel) return;
+  panel.querySelectorAll('[data-sleep]').forEach((btn) => btn.addEventListener('click', () => setSleepTimer(btn.dataset.sleep)));
+  panel.querySelectorAll('[data-sleep-fade]').forEach((btn) => btn.addEventListener('click', () => {
+    localStorage.setItem('eclipse_sleep_fade', btn.dataset.sleepFade);
     updateSleepTimerUI();
-    fadeOutAndPause();
-  }, 1000);
+  }));
+  panel.querySelectorAll('[data-sleep-form]').forEach((form) => form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const input = form.querySelector('input');
+    const kind = form.dataset.sleepForm;
+    if (setSleepTimer(kind === 'minutes' ? input.value : `${kind}:${input.value}`)) input.blur();
+  }));
+  const more = document.getElementById('btn-sleep-more');
+  if (more) more.addEventListener('click', () => applySleepTimer(window.EclipseSleepTimer.extend(state.sleepTimer, 5)));
+  updateSleepTimerUI();
 }
 
 // a Settings dropdown (trigger + menu of .m3-dropdown-option) that saves its value under `key`

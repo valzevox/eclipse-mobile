@@ -24,6 +24,10 @@ async function fetchArtistCardForSearch(query, token, searchTracks) {
     if (!isExactOrPrefix && !isTopTrackArtist) {
       return;
     }
+    // for a name it doesn't know the server answers with the typed words and some video's picture:
+    // "sơn tùng chạy ngay đi" was shown as an artist above the songs
+    // (the song title 月亮代表我的心 too: an entry in the catalogue that nobody follows)
+    if (!(artist.fans > 0) && !(searchTracks || []).some((t) => normalizeImportText(t.artist) === normA)) return;
 
     const avatarUrl = artist.avatar || (searchTracks && searchTracks[0] ? searchTracks[0].thumbnail : '');
     container.innerHTML = `

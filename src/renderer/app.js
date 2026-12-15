@@ -114,7 +114,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     'Added {0} tracks to "{1}"', 'Playlist deleted', 'Link copied{0}', 'Removed from library', 'Could not play this song. Try again or skip.',
     'Offline: connect to the internet to search new tracks', 'No matching tracks. Try a different search', 'Search for "{0}"', 'Actions',
     'Playlists', 'Favorites', 'In playlists', 'Queue', 'History', 'Library', 'Online', 'Discover', 'View', 'Audio', 'Your stats',
-    'Repeat: playlist', 'Repeat: this song', 'Start radio', 'Radio · {0}', 'Radio · {0} and {1} more', 'Sleep timer: {0} min', 'Sleep timer: end of track']);
+    'Repeat: playlist', 'Repeat: this song', 'Start radio', 'Radio · {0}', 'Radio · {0} and {1} more', 'Sleep timer: {0} min', 'Sleep timer: end of track', 'Sleep timer: end of queue', 'Sleep timer: after {0} songs', 'Sleep timer: at {0}',
+    'End of track', 'End of queue', 'Songs left: {0}']);
 
   if (localStorage.getItem('eclipse_scale_rebased_v2') !== '1') {
     localStorage.setItem('eclipse_scale_rebased_v2', '1');
@@ -285,6 +286,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                           searchInput: document.getElementById('search-input'),
                           searchClearBtn: document.getElementById('search-clear-btn'),
                           searchIconBtn: document.getElementById('search-icon-btn'),
+                          platformAll: document.getElementById('platform-all'),
                           platformYt: document.getElementById('platform-yt'),
                           platformYtm: document.getElementById('platform-ytm'),
                           platformSc: document.getElementById('platform-sc'),
@@ -1220,11 +1222,14 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     el.nativeAudio.addEventListener('ended', () => {
       updatePlayPauseButton(false, false);
-      if (state.sleepTimer && state.sleepTimer.mode === 'end') {
-        state.sleepTimer = null;
-        updateSleepTimerUI();
+      if (sleepStopsHere()) {
+        applySleepTimer(null);
+        cancelEndFade();
+        queueEndedToken = state.loadToken; // Play goes on with the next song
+        saveQueueState();
         return;
       }
+      countSleepSong();
       if (audioEngine) {
         if (audioEngine.suspendAudioContextDebounced) audioEngine.suspendAudioContextDebounced(5000);
         if (audioEngine.setAnalyserEnabled) audioEngine.setAnalyserEnabled(false);
@@ -1315,6 +1320,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     let lastTimeupdateSec = -1;
     el.nativeAudio.addEventListener('timeupdate', () => {
+      sleepTimerTick();
       if (enforceTrackTrim()) return;
       const cur = (el.nativeAudio && Number.isFinite(el.nativeAudio.currentTime)) ? el.nativeAudio.currentTime : 0;
       const dur = (el.nativeAudio && Number.isFinite(el.nativeAudio.duration) && el.nativeAudio.duration > 0)
@@ -1332,16 +1338,12 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (X > 0 && !crossfadeTriggered && !state.isRepeat && !el.nativeAudio.paused && audioEngine && !audioEngine.isLiveStream(el.nativeAudio) && window.EclipseTrim) {
         const trim = state.currentTrack ? getTrackTrim(state.currentTrack) : null;
         const end = window.EclipseTrim.isActive(trim) ? Math.min(trim.end, dur) : dur;
-        const sleepAtEnd = state.sleepTimer && state.sleepTimer.mode === 'end';
-        const step = !sleepAtEnd && canOverlap(el.nativeAudio) && !queueFinished() ? window.EclipseTrim.crossfadeStep(cur, end, X, el.nativeAudio.playbackRate) : null;
+        const step = !sleepStopsHere() && canOverlap(el.nativeAudio) && !queueFinished() ? window.EclipseTrim.crossfadeStep(cur, end, X, el.nativeAudio.playbackRate) : null;
         if (step && !xfade.prep) {
           prepareCrossfade(window.EclipseTrim.crossfadePoint(end, X), end);
         } else if (!step && !xfade.prep) {
           const fade = window.EclipseTrim.endFadeSeconds(cur, end, X, el.nativeAudio.playbackRate);
-          if (fade > 0) {
-            crossfadeTriggered = true;
-            audioEngine.fadeOut(fade);
-          }
+          if (fade > 0 && !sleepFade) fadeOutSongEnd(end, fade);
         }
       }
 
@@ -2094,9 +2096,16 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   }
 
-  const savedPlatform = localStorage.getItem('eclipse_platform') || 'youtube';
+  // searching every source at once is the default now; the saved choice was written at every start, chosen or not,
+  // so everybody is moved over once
+  if (!localStorage.getItem('eclipse_search_all_seen')) {
+    localStorage.setItem('eclipse_search_all_seen', '1');
+    localStorage.setItem('eclipse_platform', 'all');
+  }
+  const savedPlatform = localStorage.getItem('eclipse_platform') || 'all';
   setPlatform(savedPlatform, false);
 
+  if (el.platformAll) el.platformAll.addEventListener('click', () => setPlatform('all'));
   if (el.platformYt) el.platformYt.addEventListener('click', () => {
     setPlatform('youtube');
     if (typeof window.eclipseQuickYoutubeLoginAndImport === 'function') {
@@ -5513,9 +5522,12 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (typeof playTrack === 'function') playTrack(ttTrack, pl.tracks);
         return;
       }
-      if (url.includes('soundcloud.com')) setPlatform('soundcloud', false);
-      else if (url.includes('music.youtube.com')) setPlatform('ytmusic', false);
-      else if (url.includes('youtube.com') || url.includes('youtu.be')) setPlatform('youtube', false);
+      // an import doesn't take the search bar off "All"
+      if (!state.searchAll) {
+        if (url.includes('soundcloud.com')) setPlatform('soundcloud', false);
+        else if (url.includes('music.youtube.com')) setPlatform('ytmusic', false);
+        else if (url.includes('youtube.com') || url.includes('youtu.be')) setPlatform('youtube', false);
+      }
 
       const res = await fetch(`http://127.0.0.1:${state.serverPort}/api/playlist-import?url=${encodeURIComponent(url)}`);
       const data = await res.json().catch(() => ({}));
@@ -5547,7 +5559,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     btn.addEventListener('click', () => {
       // the round buttons in "Create playlist" open the importer in its place
       if (el.createPlaylistModal && el.createPlaylistModal.contains(btn)) closeModal(el.createPlaylistModal);
-      if (btn.dataset.platform && btn.dataset.platform !== 'yandex' && btn.dataset.platform !== 'tiktok' && btn.dataset.platform !== 'facebook') setPlatform(btn.dataset.platform, false);
+      if (!state.searchAll && btn.dataset.platform && btn.dataset.platform !== 'yandex' && btn.dataset.platform !== 'tiktok' && btn.dataset.platform !== 'facebook') setPlatform(btn.dataset.platform, false);
       openLinkImportModal(btn.dataset.platform || '');
     });
   });
@@ -6578,14 +6590,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }).catch(() => {});
   }
 
-  if (el.sleepTimerStatus) {
-    const sleepPanel = el.sleepTimerStatus.closest('.audio-panel');
-    if (sleepPanel) {
-      sleepPanel.querySelectorAll('[data-sleep-minutes]').forEach((btn) => {
-        btn.addEventListener('click', () => setSleepTimer(btn.dataset.sleepMinutes));
-      });
-    }
-  }
+  wireSleepTimer();
 
   window.addEventListener('beforeunload', saveQueueState);
   document.addEventListener('visibilitychange', () => {
