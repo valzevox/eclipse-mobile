@@ -159,10 +159,6 @@ async function loadSyncedLyrics(title, artist, token, options) {
   const seq = ++lyricsLoadSeq;
   const outdated = () => seq !== lyricsLoadSeq || token !== state.loadToken;
   state._lyricsLoadedDur = -1;
-  if (state.currentTrack && state.currentTrack.platform === 'tiktok') {
-    if (el.lyricsContainer) el.lyricsContainer.innerHTML = '';
-    return;
-  }
   if (el.lyricsContainer) {
     el.lyricsContainer.scrollTop = 0;
     el.lyricsContainer.style.transition = 'opacity 200ms cubic-bezier(0.2, 0, 0, 1)';
@@ -186,6 +182,17 @@ async function loadSyncedLyrics(title, artist, token, options) {
   // the iPhone lock screen / Dynamic Island lyrics (mobile/live-activity.js) follow state.syncedLyrics
   window.dispatchEvent(new Event('eclipse:lyrics'));
   renderMiniLyrics();
+
+  // a video clip has no lyrics to look up (after the clearing above: the previous song's lines stayed behind)
+  if (state.currentTrack && (state.currentTrack.platform === 'tiktok' || state.currentTrack.platform === 'facebook')) {
+    if (el.lyricsStatus) el.lyricsStatus.textContent = '';
+    if (el.lyricsContainer) {
+      el.lyricsContainer.innerHTML = '';
+      el.lyricsContainer.style.opacity = '1';
+    }
+    setLyricsEmpty(true);
+    return;
+  }
 
   try {
     // skipping through songs fired one lookup (several lrclib requests) per song and got rate limited

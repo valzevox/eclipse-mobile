@@ -787,6 +787,28 @@ async function audioMatchForStream(track, signal) {
   try { return await lookup; } finally { if (audioMatchPending.get(track) === lookup) audioMatchPending.delete(track); }
 }
 
+// Facebook's media links carry their end time (oe, hex seconds) and stop working after a few days
+function facebookLinkExpired(streamUrl) {
+  try {
+    const oe = parseInt(new URL(streamUrl).searchParams.get('oe'), 16);
+    return Number.isFinite(oe) && oe * 1000 < Date.now() + 10 * 60000;
+  } catch (e) { return true; }
+}
+
+// The sound link of an imported Facebook video, asked for again when it has expired (or failed: fresh)
+async function facebookStreamUrl(track, fresh, signal) {
+  if (track.streamUrl && !fresh && !facebookLinkExpired(track.streamUrl)) return track.streamUrl;
+  const res = await fetch(`http://127.0.0.1:${state.serverPort}/api/facebook-import?url=${encodeURIComponent(track.url || '')}`, { signal });
+  const data = await res.json();
+  if (!data || !data.success || !data.track) throw new Error(Tm('Could not load audio stream'));
+  const { streamUrl, thumbnail } = data.track;
+  const apply = (t) => { t.streamUrl = streamUrl; if (thumbnail) t.thumbnail = thumbnail; };
+  apply(track);
+  state.playlists.forEach((p) => (p.tracks || []).forEach((t) => { if (isSameTrack(t, track)) apply(t); }));
+  savePlaylists();
+  return streamUrl;
+}
+
 // another song was started meanwhile; throws when there is nothing to play.
 async function attachStream(track, resolvedUrl, resolvedId, currentToken, signal, fresh) {
   if (track && track.platform === 'tiktok' && track.streamUrl) {
@@ -796,6 +818,15 @@ async function attachStream(track, resolvedUrl, resolvedId, currentToken, signal
       a.play().catch(() => {});
     }
     return { ok: true, direct: true };
+  }
+  if (track && track.platform === 'facebook') {
+    const src = await facebookStreamUrl(track, fresh, signal);
+    if (currentToken !== state.loadToken) return false;
+    if (hlsInstance) { hlsInstance.destroy(); hlsInstance = null; }
+    el.nativeAudio.preload = 'auto';
+    el.nativeAudio.src = src;
+    playSmooth();
+    return true;
   }
   const am = await audioMatchForStream(track, signal);
   const useUrl = am ? am.url : resolvedUrl;

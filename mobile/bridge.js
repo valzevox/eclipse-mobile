@@ -1,6 +1,6 @@
 // Runs Eclipse's own server.js inside the iOS app and makes app.js think it is talking to the
 // desktop backend on 127.0.0.1. Loaded before app.js.
-const { Capacitor } = require('@capacitor/core');
+const { Capacitor, CapacitorHttp } = require('@capacitor/core');
 const store = require('./shims/store');
 const http = require('./shims/http');
 const fs = require('./shims/fs');
@@ -69,6 +69,22 @@ globalThis.__eclipseFetch = async (input, init) => {
   let timer;
   const deadline = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`request timed out: ${url.slice(0, 80)}`)), REQUEST_DEADLINE_MS + 1000); });
   try { return await Promise.race([request, deadline]); } finally { clearTimeout(timer); }
+};
+
+// Opens a web page the way a browser does. fetch() may not set Sec-Fetch-* headers (the WebView drops them, and a
+// request with Upgrade-Insecure-Requests failed outright), so this one skips fetch and asks the native plugin.
+globalThis.__eclipseOpenPage = async (url, headers, timeoutMs = REQUEST_DEADLINE_MS) => {
+  if (!Capacitor.isNativePlatform()) {
+    const r = await globalThis.__eclipseFetch(url, { headers });
+    return { status: r.status, url: r.url, text: await r.text() };
+  }
+  let timer;
+  const deadline = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`request timed out: ${url.slice(0, 80)}`)), timeoutMs + 1000); });
+  const request = CapacitorHttp.request({ url, method: 'GET', headers, responseType: 'text', connectTimeout: timeoutMs, readTimeout: timeoutMs });
+  try {
+    const r = await Promise.race([request, deadline]);
+    return { status: r.status, url: r.url || url, text: typeof r.data === 'string' ? r.data : '' };
+  } finally { clearTimeout(timer); }
 };
 
 // ---- secrets server.js keeps (the Last.fm logins) ----

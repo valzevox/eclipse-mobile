@@ -23,6 +23,7 @@ const { searchSoundcloudApi } = require('./soundcloud-search');
 const { copyStreamToCache } = require('./cache-copy');
 const streamSource = require('./stream-source');
 const ytFast = require('./yt-fast');
+const facebookVideo = require('./facebook-video');
 const YtmAuthManager = require('./ytm-auth');
 const ytmMv = require('./ytm-mv');
 const ytmAuth = new YtmAuthManager(DATA_DIR);
@@ -4606,7 +4607,8 @@ const TOKEN_PROTECTED_ROUTES = new Set([
   '/api/encode',
   '/api/apple-import',
   '/api/playlist-import',
-  '/api/yandex-import'
+  '/api/yandex-import',
+  '/api/facebook-import'
 ]);
 
 // Every route needs the token: any web page the user visits can send requests to 127.0.0.1, so a route without
@@ -7538,6 +7540,33 @@ function yandexApiPaths(apiPath) {
   return paths;
 }
 
+// A public Facebook video or reel: { success, track } with a direct link to its sound. The link expires after a few
+// days, so the page asks again (with the track's url) before playing an old one.
+async function handleFacebookImport(req, res, inputUrl) {
+  const reply = (status, data) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(data)); };
+  const link = facebookVideo.parseFacebookLink(inputUrl);
+  if (!link) return reply(400, { success: false, error: 'unsupported link: not a Facebook video link', status: 404 });
+  try {
+    let page;
+    // in the app fetch() loses headers Facebook insists on (mobile/bridge.js)
+    if (typeof globalThis.__eclipseOpenPage === 'function') page = await globalThis.__eclipseOpenPage(link, facebookVideo.PAGE_HEADERS, 20000);
+    else {
+      const response = await fetchWithTimeout(link, { headers: facebookVideo.PAGE_HEADERS }, 20000);
+      page = { status: response.status, url: response.url, text: await response.text() };
+    }
+    const html = page.status === 200 && page.text.length < 20e6 ? page.text : '';
+    const track = facebookVideo.parseFacebookPage(html, page.url || link);
+    if (!track) {
+      try { logger.log('warn', `Facebook import: no video on the page (answer ${page.status}, ${page.text.length} characters)`); } catch (_) {}
+      if (page.status === 429 || page.status >= 500) return reply(502, { success: false, error: `Facebook answered ${page.status}`, status: page.status });
+      return reply(404, { success: false, code: 'facebook_unavailable', error: 'private or not a video', status: 404 });
+    }
+    return reply(200, { success: true, track });
+  } catch (err) {
+    return reply(502, { success: false, error: `network: ${(err && err.message) || 'request failed'}` });
+  }
+}
+
 async function handleYandexImport(req, res, inputUrl) {
   const reply = (status, data) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(data)); };
   const link = parseYandexLink(inputUrl);
@@ -7867,6 +7896,10 @@ const server = http.createServer(guardHandler(async (req, res) => {
 
   if (parsedUrl.pathname === '/api/yandex-import') {
     return handleYandexImport(req, res, parsedUrl.query.url || '');
+  }
+
+  if (parsedUrl.pathname === '/api/facebook-import') {
+    return handleFacebookImport(req, res, parsedUrl.query.url || '');
   }
 
   if (parsedUrl.pathname.startsWith('/api/lastfm/')) {

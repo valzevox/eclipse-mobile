@@ -102,6 +102,9 @@ function classifyImportError(provider, statusOrError, body) {
     if (body.code === 'spotify_not_found' || (provider === 'spotify' && status === 404)) {
       return { code: 'spotify_not_found', title: 'Playlist not found. Is it public?', hint: '', icon: searchIcon };
     }
+    if (body.code === 'facebook_unavailable') {
+      return { code: 'facebook_unavailable', title: "Couldn't find a video at this Facebook link", hint: 'Only public videos and reels can be imported', icon: lockIcon };
+    }
     if (body.code === 'yandex_region') {
       return { code: 'yandex_region', title: "Yandex Music isn't available where you are", hint: 'Yandex only serves some countries', icon: restrictedIcon };
     }
@@ -627,11 +630,15 @@ function setLinkImportMode(mode) {
   if (currentLinkImportMode === 'login') checkGoogleAuthStatus();
 }
 
+function isFacebookLink(url) {
+  return /^https?:\/\/(?:[\w-]+\.)*(?:facebook\.com|fb\.watch)\//i.test(String(url || ''));
+}
+
 function openLinkImportModal(platform = '') {
   if (!linkImportModal) return;
   currentLinkImportPlatform = platform || '';
   clearImportError(linkImportError);
-  const titles = { youtube: 'Import from YouTube', ytmusic: 'Import from YouTube Music', soundcloud: 'Import from SoundCloud', yandex: 'Import from Yandex Music' };
+  const titles = { youtube: 'Import from YouTube', ytmusic: 'Import from YouTube Music', soundcloud: 'Import from SoundCloud', yandex: 'Import from Yandex Music', tiktok: 'Import from TikTok', facebook: 'Import from Facebook' };
   if (linkImportTitle) linkImportTitle.textContent = T(titles[platform] || 'Import from link');
   // logging in to Google works for YouTube and YouTube Music, and only in the desktop app
   if (linkModesContainer) linkModesContainer.classList.toggle('hidden', !(googleApi() && (platform === 'youtube' || platform === 'ytmusic')));
@@ -644,6 +651,10 @@ function openLinkImportModal(platform = '') {
       linkImportUrl.placeholder = T('Paste a YouTube Music link');
     } else if (platform === 'soundcloud') {
       linkImportUrl.placeholder = T('Paste a SoundCloud playlist or track link');
+    } else if (platform === 'tiktok') {
+      linkImportUrl.placeholder = T('Paste a TikTok video link');
+    } else if (platform === 'facebook') {
+      linkImportUrl.placeholder = T('Paste a Facebook video or reel link');
     } else if (platform === 'yandex') {
       linkImportUrl.placeholder = T('Paste a Yandex Music playlist, album or song link');
     } else {

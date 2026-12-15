@@ -1131,7 +1131,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     prefetchNextQueueTrackFn = prefetchNextQueueTrack;
     function prefetchNextQueueTrack() {
       const nextTrack = state.isShuffle ? planShuffleNext() : (state.queue && state.queue.slice(state.queueIndex + 1).find((t) => !isBlocked(t)));
-      if (!nextTrack || nextTrack.platform === 'local' || !(nextTrack.url || nextTrack.id)) return;
+      // a Facebook video streams straight from its own link: there is nothing to look up early
+      if (!nextTrack || nextTrack.platform === 'local' || nextTrack.platform === 'facebook' || !(nextTrack.url || nextTrack.id)) return;
       const q = `url=${encodeURIComponent(nextTrack.url || '')}&id=${encodeURIComponent(nextTrack.id || '')}&platform=${nextTrack.platform || state.platform}&title=${encodeURIComponent(nextTrack.title || '')}&artist=${encodeURIComponent(nextTrack.artist || '')}&duration=${encodeURIComponent(nextTrack.duration || 0)}&thumbnail=${encodeURIComponent(nextTrack.thumbnail || '')}`;
       fetch(`http://127.0.0.1:${state.serverPort}/api/${isPhoneApp ? 'stream-info' : 'prefetch'}?${q}&next=1`).catch(() => {});
     }
@@ -1147,7 +1148,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       // the computer looks up only the next one, near the end of this one (prefetchNextQueueTrack, #16)
       const upcoming = !isPhoneApp ? [] : state.isShuffle ? [planShuffleNext()] : [1, 2].map(ahead => state.queue && state.queue[state.queueIndex + ahead]);
       upcoming.forEach((nextTrack, k) => {
-        if (nextTrack && nextTrack.url && nextTrack.platform !== 'local') {
+        if (nextTrack && nextTrack.url && nextTrack.platform !== 'local' && nextTrack.platform !== 'facebook') {
           setTimeout(() => {
             fetch(`http://127.0.0.1:${state.serverPort}/api/prefetch?url=${encodeURIComponent(nextTrack.url)}&id=${encodeURIComponent(nextTrack.id || '')}&platform=${nextTrack.platform || state.platform}&title=${encodeURIComponent(nextTrack.title || '')}&artist=${encodeURIComponent(nextTrack.artist || '')}&duration=${encodeURIComponent(nextTrack.duration || 0)}&thumbnail=${encodeURIComponent(nextTrack.thumbnail || '')}`).catch(() => {});
           }, 2000 + k * 6000);
@@ -5456,6 +5457,30 @@ document.addEventListener('DOMContentLoaded', async () => {
         await handleYandexLinkImport(url);
         return;
       }
+      if (isFacebookLink(url) || currentLinkImportPlatform === 'facebook') {
+        const fbRes = await fetch(`http://127.0.0.1:${state.serverPort}/api/facebook-import?url=${encodeURIComponent(url)}`);
+        const fbData = await fbRes.json().catch(() => ({}));
+        if (!fbRes.ok || !fbData.success || !fbData.track) {
+          showImportError(linkImportError, classifyImportError('link', fbRes.status, fbData));
+          setLinkImportBusy(false);
+          return;
+        }
+        const fbTrack = stampAddedAt({ ...fbData.track, id: 'fb_' + fbData.track.id, platform: 'facebook' });
+        const target = document.getElementById('link-import-target');
+        const targetId = target ? target.value : 'new';
+        let pl = targetId !== 'new' ? state.playlists.find((p) => p.id === targetId) : null;
+        if (!pl) {
+          pl = { id: 'pl_' + Date.now(), name: Array.from(fbTrack.title).slice(0, 32).join(''), tracks: [] };
+          state.playlists.unshift(pl);
+        }
+        // imported before: the new entry (with its fresh link) takes the old one's place
+        const had = pl.tracks.findIndex((t) => isSameTrack(t, fbTrack));
+        if (had >= 0) pl.tracks[had] = fbTrack; else pl.tracks.push(fbTrack);
+        savePlaylists();
+        closeLinkImportModal();
+        playTrack(fbTrack, pl.tracks, pl.tracks.indexOf(fbTrack));
+        return;
+      }
       if (/tiktok\.com/i.test(url) || currentLinkImportPlatform === 'tiktok') {
         const ttRes = await fetch(`https://www.tikwm.com/api/?url=${encodeURIComponent(url)}`);
         const ttJson = await ttRes.json().catch(() => ({}));
@@ -5522,7 +5547,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     btn.addEventListener('click', () => {
       // the round buttons in "Create playlist" open the importer in its place
       if (el.createPlaylistModal && el.createPlaylistModal.contains(btn)) closeModal(el.createPlaylistModal);
-      if (btn.dataset.platform && btn.dataset.platform !== 'yandex' && btn.dataset.platform !== 'tiktok') setPlatform(btn.dataset.platform, false);
+      if (btn.dataset.platform && btn.dataset.platform !== 'yandex' && btn.dataset.platform !== 'tiktok' && btn.dataset.platform !== 'facebook') setPlatform(btn.dataset.platform, false);
       openLinkImportModal(btn.dataset.platform || '');
     });
   });
