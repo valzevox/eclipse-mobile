@@ -7,7 +7,7 @@
 (function (root) {
   'use strict';
   const KEY = 'eclipse_holiday'; // 'on' | 'off'; nothing saved = on in the season
-  const SEEN = 'eclipse_holiday_seen'; // the season the popup was shown for
+  let announced = false; // the popup shows once per app start, every start while the theme is on
   const FRAME_MS = 33;
   const POPUP_MS = 10000;
 
@@ -22,7 +22,7 @@
   const isOn = (saved, date) => (saved === 'on' || saved === 'off' ? saved === 'on' : season(date) > 0);
   // what the switch saves: in the season "on" is what happens anyway, so nothing is kept and it ends with the season
   const savedFor = (on, date) => (on ? (season(date) ? null : 'on') : 'off');
-  const shouldAnnounce = (saved, seen, date) => !!season(date) && isOn(saved, date) && String(seen || '') !== String(season(date));
+  const shouldAnnounce = (saved, shown, date) => !!season(date) && isOn(saved, date) && !shown;
 
   function flakeCount(env) {
     const small = (env.cores && env.cores <= 4) || (env.memory && env.memory <= 3);
@@ -206,9 +206,9 @@
 
   // after an update "What's new" opens first, and the splash covers a start: wait until the popup can be seen
   function announce() {
-    if (!shouldAnnounce(read(KEY), read(SEEN), new Date())) return;
+    if (!shouldAnnounce(read(KEY), announced, new Date())) return;
     if (covered()) { setTimeout(announce, 1000); return; }
-    write(SEEN, String(season(new Date())));
+    announced = true;
     popup();
   }
 

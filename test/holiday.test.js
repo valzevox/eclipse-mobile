@@ -23,14 +23,14 @@ test('on by itself in the season, off for good once switched off', () => {
   assert.equal(H.savedFor(false, day(2026, 12, 15)), 'off');
 });
 
-test('the popup shows once a season, never when the theme is off', () => {
+test('the popup shows on every app start in the season, never when the theme is off', () => {
   const d = day(2026, 12, 15);
-  assert.equal(H.shouldAnnounce(null, null, d), true);
-  assert.equal(H.shouldAnnounce(null, '2026', d), false);
-  assert.equal(H.shouldAnnounce(null, '2026', day(2027, 1, 3)), false);
-  assert.equal(H.shouldAnnounce(null, '2026', day(2027, 12, 2)), true);
-  assert.equal(H.shouldAnnounce('off', null, d), false);
-  assert.equal(H.shouldAnnounce('on', null, day(2026, 7, 1)), false);
+  assert.equal(H.shouldAnnounce(null, false, d), true);
+  assert.equal(H.shouldAnnounce(null, true, d), false);
+  assert.equal(H.shouldAnnounce(null, false, day(2027, 1, 3)), true);
+  assert.equal(H.shouldAnnounce(null, false, day(2026, 7, 1)), false);
+  assert.equal(H.shouldAnnounce('off', false, d), false);
+  assert.equal(H.shouldAnnounce('on', false, day(2026, 7, 1)), false);
 });
 
 test('it snows only where someone sees it and the phone can afford it', () => {

@@ -247,6 +247,7 @@ if (Capacitor.getPlatform() === 'android') {
 
 ready = start();
 window.electronAPI = electronAPI({ ready, port: PORT, fs, fileUrlFor });
+require('./ios-audio-effects')();
 require('./live-activity')();
 require('./media-controls')();
 require('./sponsorblock')();
