@@ -299,12 +299,33 @@ function saveLibraryIndex() {
   } catch (e) {}
 }
 
+// Caches that are written on every song, page or lyric line kept growing for as long as the app ran (phones keep it
+// open for days). These forget their oldest entry once full; writing a key again makes it the newest.
+class CappedMap extends Map {
+  constructor(max) { super(); this.max = max; }
+  set(k, v) {
+    if (this.has(k)) this.delete(k);
+    super.set(k, v);
+    while (this.size > this.max) this.delete(this.keys().next().value);
+    return this;
+  }
+}
+class CappedSet extends Set {
+  constructor(max) { super(); this.max = max; }
+  add(v) {
+    if (this.has(v)) this.delete(v);
+    super.add(v);
+    while (this.size > this.max) this.delete(this.values().next().value);
+    return this;
+  }
+}
+
 const searchCache = new Map();
 const streamUrlCache = new Map();
 const lyricsCache = new Map();
-const artistCache = new Map();
+const artistCache = new CappedMap(30);
 const vibeCache = new Map();
-const ytArtistCache = new Map();
+const ytArtistCache = new CappedMap(2000);
 const downloadingSet = new Set();
 const downloadingPromises = new Map(); // cleanId -> promise of the running download, so callers can wait on it
 const prefetchingSet = new Set();
@@ -930,7 +951,7 @@ async function ytMixTracks(seed) {
 
 // YouTube Music's radio for a song (#19): what it would play next, over plain HTTPS (no yt-dlp, so it works on
 // phones too). These are songs, not search results, and play as they are.
-const ytmRadioCache = new Map();
+const ytmRadioCache = new CappedMap(50);
 function seedVideoId(seed) {
   if (!seed || (seed.platform && seed.platform !== 'youtube' && seed.platform !== 'ytmusic')) return '';
   const id = cleanTrackId(String(seed.id || '')).replace(/^(yt_|youtube_)/, '');
@@ -962,7 +983,7 @@ async function ytmRadioTracks(seed) {
 
 // Last.fm's similar songs (track.getSimilar), with the key Eclipse scrobbles with; when Last.fm knows none for the
 // song, the top songs of the artists most like this one (artist.getSimilar). Found on YouTube when picked.
-const lastfmSimilarCache = new Map();
+const lastfmSimilarCache = new CappedMap(100);
 function lastfmGet(params) {
   const q = new URLSearchParams({ ...params, api_key: LASTFM_API_KEY, format: 'json', autocorrect: '1' });
   return httpGetJson(`https://ws.audioscrobbler.com/2.0/?${q}`, 6000);
@@ -3057,7 +3078,7 @@ async function cleanupDownloadArtifacts(dir, beforeSet, baseName, videoId, chose
 }
 
 // ---- cover art for local library tracks: embedded picture first, then iTunes ----
-const localCoverQueued = new Set();
+const localCoverQueued = new CappedSet(1000);
 const localCoverQueue = [];
 let localCoverWorking = false;
 let lastOnlineCoverLookup = 0;
@@ -3119,7 +3140,7 @@ async function fetchOnlineCover(item, dest) {
 // Public hosts only (the same check as every other fetch the server makes for the page), at most 8 MB.
 const IMAGE_PROXY_MAX = 8 * 1024 * 1024;
 const imageHostFails = new Map(); // hostname -> retry after (ms)
-const imageCoverMisses = new Map(); // artist + title -> no iTunes cover, ask again after (ms)
+const imageCoverMisses = new CappedMap(500); // artist + title -> no iTunes cover, ask again after (ms)
 
 function imageContentType(buf) {
   if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8) return 'image/jpeg';
@@ -4605,7 +4626,7 @@ async function fetchNhaccuatuiLyrics(title, artist) {
 
 // NetEase's word-timed lyrics for karaoke: [{ start, end, text, words: [{ text, start, end }] }] or null
 const NETEASE_HEADERS = { Referer: 'https://music.163.com/' };
-const wordsCache = new Map();
+const wordsCache = new CappedMap(100);
 async function fetchNetEaseWords(title, artist, duration = 0) {
   const want = parseForLyrics(title, artist);
   const t0 = want.titles[0];
@@ -6390,7 +6411,7 @@ function callRomanize(line) {
   });
 }
 
-const romanizeCache = new Map();
+const romanizeCache = new CappedMap(3000);
 async function handleRomanize(req, res, lines) {
   if (!Array.isArray(lines) || lines.length === 0) {
     res.writeHead(200, { 'Content-Type': 'application/json' });

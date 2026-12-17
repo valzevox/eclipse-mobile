@@ -1,4 +1,6 @@
-// Gapless playback preloader for Eclipse Mobile using a secondary <audio> element.
+// Gapless playback for Eclipse Mobile: near the end of a song the next one is prepared (its stream looked up and
+// downloaded by the in-app server), so it starts at once. There is no second <audio> any more: nothing ever played
+// from it, and a hidden preload="auto" element kept a whole extra song decoded and buffered in the WebView (RAM).
 const { shouldPreloadNext, canHandover } = require('./gapless-core');
 
 const KEY_ENABLED = 'eclipse_gapless';
@@ -8,18 +10,8 @@ module.exports = function gapless() {
   const isIos = window.Capacitor?.getPlatform?.() === 'ios';
   const isEnabled = () => (isIos ? localStorage.getItem(KEY_ENABLED) === '1' : localStorage.getItem(KEY_ENABLED) !== '0');
 
-  let standby = null;
   let preloadedId = '';
   let preloadingId = '';
-
-  function ensureStandby() {
-    if (!standby) {
-      standby = document.createElement('audio');
-      standby.preload = 'auto';
-      standby.style.display = 'none';
-    }
-    return standby;
-  }
 
   async function preloadNext(nextTrack) {
     const c = window.EclipseCore;
@@ -31,9 +23,6 @@ module.exports = function gapless() {
       const data = await res.json();
       const url = data && (data.url || data.streamUrl);
       if (!url || preloadingId !== nextTrack.id) return;
-      const el = ensureStandby();
-      el.src = url;
-      el.load();
       preloadedId = nextTrack.id;
     } catch {}
   }
@@ -62,9 +51,9 @@ module.exports = function gapless() {
     isReadyFor: (nextTrackId) => canHandover({
       preloadedId,
       nextTrackId,
-      readyState: standby ? standby.readyState : 0,
+      readyState: preloadedId ? 4 : 0,
     }),
-    getStandbyUrl: () => (standby ? standby.src : ''),
+    getStandbyUrl: () => '',
   };
 
   const attachAudio = () => {
