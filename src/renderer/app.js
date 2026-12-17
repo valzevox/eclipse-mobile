@@ -1668,10 +1668,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   initListReordering({
     container: el.playlistTracksList,
     itemSelector: '.track-row',
-    isFilterActive: () => isSmartPlaylist(state.playlists.find(p => p.id === state.currentPlaylistId)) || Boolean(el.playlistSearchInput && el.playlistSearchInput.value.trim()) || getTrackSortMode('playlist') !== 'manual',
+    isFilterActive: () => Boolean(el.playlistSearchInput && el.playlistSearchInput.value.trim()) || getTrackSortMode('playlist') !== 'manual',
     setOrder: (fromIdx, toIdx) => {
       const pl = state.playlists.find(p => p.id === state.currentPlaylistId);
-      if (!pl || !pl.tracks || isSmartPlaylist(pl)) return;
+      if (!pl || !pl.tracks) return;
       const [moved] = pl.tracks.splice(fromIdx, 1);
       pl.tracks.splice(toIdx, 0, moved);
       localStorage.setItem('devsize_playlists', JSON.stringify(state.playlists));
@@ -2293,7 +2293,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 
   // "Or import one" (the service buttons under Create) only when making an empty playlist
-  const showCreateImportBar = (on) => { const bar = el.createPlaylistModal && el.createPlaylistModal.querySelector('.cpm-import-bar'); if (bar) bar.classList.toggle('hidden', !on); const smart = document.getElementById('btn-new-smart-playlist'); if (smart) smart.classList.toggle('hidden', !on); };
+  const showCreateImportBar = (on) => { const bar = el.createPlaylistModal && el.createPlaylistModal.querySelector('.cpm-import-bar'); if (bar) bar.classList.toggle('hidden', !on); };
 
   if (el.btnNewPlaylist) {
     el.btnNewPlaylist.addEventListener('click', () => {
@@ -6606,7 +6606,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   wireSleepTimer();
   wireLoopPanel();
-  wireSmartPlaylists();
+  dropSmartPlaylistRules();
   wireLibraryHub();
   wireAutoMix();
 
@@ -7182,7 +7182,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     deletePlaylist(id) { state.playlists = state.playlists.filter((p) => p.id !== id); savePlaylists(); },
     addToPlaylist(id, track) {
       const pl = state.playlists.find((p) => p.id === id);
-      if (!pl || isSmartPlaylist(pl) || pl.tracks.some((t) => isSameTrack(t, track))) return false;
+      if (!pl || pl.tracks.some((t) => isSameTrack(t, track))) return false;
       pl.tracks.push(track);
       savePlaylists();
       return true;

@@ -207,7 +207,7 @@ function openSpotifyImportModal() {
   if (spotifyImportTarget) {
     spotifyImportTarget.disabled = false;
     spotifyImportTarget.innerHTML = '<option value="new">New playlist (Spotify name)</option>';
-    manualPlaylists().forEach(p => {
+    (state.playlists || []).forEach(p => {
       const opt = document.createElement('option');
       opt.value = p.id;
       opt.textContent = p.name;
@@ -218,7 +218,7 @@ function openSpotifyImportModal() {
   if (spotifyTargetMenu) {
     spotifyTargetMenu.innerHTML = '<button class="m3-dropdown-option selected" data-value="new" type="button">New playlist (Spotify name)</button>';
     if (spotifyTargetLabel) spotifyTargetLabel.textContent = 'New playlist (Spotify name)';
-    manualPlaylists().forEach(p => {
+    (state.playlists || []).forEach(p => {
       const opt = document.createElement('button');
       opt.type = 'button';
       opt.className = 'm3-dropdown-option';
@@ -452,7 +452,7 @@ function openAppleImportModal() {
   if (appleImportTarget) {
     appleImportTarget.disabled = false;
     appleImportTarget.innerHTML = '<option value="new">New playlist (Apple Music name)</option>';
-    manualPlaylists().forEach(p => {
+    (state.playlists || []).forEach(p => {
       const opt = document.createElement('option');
       opt.value = p.id;
       opt.textContent = p.name;
@@ -463,7 +463,7 @@ function openAppleImportModal() {
   if (appleTargetMenu) {
     appleTargetMenu.innerHTML = '<button class="m3-dropdown-option selected" data-value="new" type="button">New playlist (Apple Music name)</button>';
     if (appleTargetLabel) appleTargetLabel.textContent = 'New playlist (Apple Music name)';
-    manualPlaylists().forEach(p => {
+    (state.playlists || []).forEach(p => {
       const opt = document.createElement('button');
       opt.type = 'button';
       opt.className = 'm3-dropdown-option';
@@ -574,7 +574,7 @@ function fillImportTarget(prefix, newLabel) {
     menu.appendChild(b);
   };
   add('new', newLabel, true);
-  manualPlaylists().forEach((p) => add(p.id, p.name || 'untitled', false));
+  (state.playlists || []).forEach((p) => add(p.id, p.name || 'untitled', false));
   sel.value = 'new';
   if (label) label.textContent = newLabel;
   if (trigger && drop && !trigger._targetBound) {

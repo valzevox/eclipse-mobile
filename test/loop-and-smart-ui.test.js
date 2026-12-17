@@ -62,19 +62,26 @@ test('every place a song can end asks for the count and the loop', () => {
   assert.match(src, /songRepeats\(\) \|\| loopActive\(\) \|\| queueFinished\(\)/);
 });
 
-test('songs are never put into a smart playlist by hand', () => {
-  assert.doesNotMatch(src, /state\.playlists\.forEach\(p => \{\s*const opt/);
-  assert.match(src, /manualPlaylists\(\)\.forEach\(\(pl, idx\)/);
-  assert.match(src, /if \(!pl \|\| isSmartPlaylist\(pl\) \|\| pl\.tracks\.some/);
+test('smart playlists are gone from the phone app, and saved ones become ordinary playlists', () => {
+  assert.doesNotMatch(src, /isSmartPlaylist|manualPlaylists|wireSmartPlaylists|EclipseSmartPlaylists/);
+  assert.doesNotMatch(html, /smart-playlist/);
+  for (const f of ['src/renderer/modules/smart-playlists.js', 'mobile/smart-playlist.js', 'mobile/smart-playlist-core.js']) {
+    assert.equal(fs.existsSync(path.join(root, f)), false, f);
+  }
+  assert.doesNotMatch(fs.readFileSync(path.join(root, 'mobile/bridge.js'), 'utf8'), /smart-playlist/);
+  const body = src.match(/function dropSmartPlaylistRules\(\) \{[\s\S]*?\n\}\n/)[0];
+  const saved = {};
+  const state = { playlists: [{ id: 'a', name: 'Top', smart: { order: 'plays' }, tracks: [{ id: 1 }] }, { id: 'b', name: 'Mine', tracks: [] }] };
+  const run = new Function('state', 'localStorage', `${body}; return dropSmartPlaylistRules();`);
+  assert.equal(run(state, { setItem: (k, v) => { saved[k] = v; } }), true);
+  assert.deepEqual(state.playlists[0], { id: 'a', name: 'Top', tracks: [{ id: 1 }] });
+  assert.equal(JSON.parse(saved.devsize_playlists).length, 2);
+  assert.equal(run(state, { setItem: () => { throw new Error('nothing to save'); } }), false);
 });
 
-test('every control the code looks for is on the page, and every choice is one the rules know', () => {
-  for (const f of ['loop-ui', 'smart-playlists']) {
+test('every control the loop code looks for is on the page', () => {
+  for (const f of ['loop-ui']) {
     const code = fs.readFileSync(path.join(root, `src/renderer/modules/${f}.js`), 'utf8');
     for (const [, id] of code.matchAll(/getElementById\('([^']+)'\)/g)) if (id !== 'loop-band') assert.ok(html.includes(`id="${id}"`), id);
-  }
-  const { cleanSmart } = require('../mobile/smart-playlist-core');
-  for (const [, f, v] of html.matchAll(/data-smart="(\w+)=([^"]*)"/g)) {
-    assert.equal(String(cleanSmart({ [f]: f === 'liked' ? v === 'true' : v })[f]), v, `${f}=${v}`);
   }
 });

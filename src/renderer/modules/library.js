@@ -920,7 +920,7 @@ function openTrackContextMenu(x, y, track, context, row) {
   if (track.platform !== 'local') {
     items.push({ label: 'Download…', run: () => openDownloadModal(track) });
   }
-  if (context === 'playlist' && !isSmartPlaylist(state.playlists.find(p => p.id === state.currentPlaylistId))) {
+  if (context === 'playlist') {
     items.push({ label: 'Remove from playlist', danger: true, run: () => removeTrackFromCurrentPlaylist(track) });
   }
   if (track.title) {
@@ -1433,7 +1433,7 @@ function renderPlaylistsList() {
     const trackCount = (pl.tracks || []).length;
     infoEl.innerHTML = `
       <span class="playlist-item-name">${escapeHtml(pl.name || 'untitled')}</span>
-      <span class="playlist-item-count${isSmartPlaylist(pl) ? ' smart-mark' : ''}" data-i18n>${trackCount} track${trackCount === 1 ? '' : 's'}</span>
+      <span class="playlist-item-count" data-i18n>${trackCount} track${trackCount === 1 ? '' : 's'}</span>
     `;
 
     const delBtn = document.createElement('button');
@@ -1715,6 +1715,16 @@ function initListReordering({ container, itemSelector, setOrder, canDragItem, is
   container.addEventListener('touchmove', (e) => { if (isDragging && draggedItem) e.preventDefault(); }, { passive: false });
 }
 
+// Smart playlists were removed from the phone app (2026-12-17). One saved before keeps the songs it last held
+// and becomes an ordinary playlist, so nobody loses a list.
+function dropSmartPlaylistRules() {
+  let changed = false;
+  for (const p of state.playlists || []) if (p && 'smart' in p) { delete p.smart; changed = true; }
+  // runs at startup before savePlaylists is set: write the list straight away
+  if (changed) localStorage.setItem('devsize_playlists', JSON.stringify(state.playlists));
+  return changed;
+}
+
 function createPlaylist(name, initialTracks = [], cover = '', { open = true } = {}) {
   if (!name || !name.trim()) return null;
   const newPl = {
@@ -1741,7 +1751,6 @@ function openPlaylistDetail(playlistId) {
   // home screen, it showed up halfway down its song list with the header out of sight
   const opening = state.currentView !== 'playlist-detail' || state.currentPlaylistId !== playlistId;
   state.currentPlaylistId = playlistId;
-  refreshSmartPlaylist(pl);
   if (el.playlistDetailTitle) el.playlistDetailTitle.textContent = pl.name;
   const query = el.playlistSearchInput ? normalizeSearch(el.playlistSearchInput.value) : '';
   let filtered = pl.tracks;
@@ -1750,7 +1759,6 @@ function openPlaylistDetail(playlistId) {
   }
   filtered = sortTracksFor('playlist', filtered);
   if (el.playlistSort) { el.playlistSort.value = getTrackSortMode('playlist'); syncSortDropdown('playlist'); }
-  renderSmartPlaylistHeader(pl);
   renderPlaylistDescription(pl);
   renderPlaylistDuplicateButton(pl);
   const totalSec = (pl.tracks || []).reduce((acc, t) => acc + (t.duration || 0), 0);
@@ -1854,7 +1862,6 @@ async function importSharedPlaylist(text) {
 function removeTrackFromCurrentPlaylist(track) {
   const pl = state.playlists.find(p => p.id === state.currentPlaylistId);
   if (!pl) return;
-  if (isSmartPlaylist(pl)) { eclipseShowToast(Tm('A smart playlist picks its own songs. Change its rules instead'), 'info'); return; }
   const at = pl.tracks.indexOf(track);
   if (at >= 0) pl.tracks.splice(at, 1);
   else pl.tracks = pl.tracks.filter(t => !isSameTrack(t, track));
@@ -1926,10 +1933,10 @@ function openAddToPlaylistModal(track, many = null) {
   }
 
   el.playlistPickList.innerHTML = '';
-  if (manualPlaylists().length === 0) {
+  if (state.playlists.length === 0) {
     el.playlistPickList.innerHTML = '<div class="empty-hint" data-i18n style="padding: 24px 0; text-align: center; color: var(--md-sys-color-outline);">No playlists yet. Create one first.</div>';
   } else {
-    manualPlaylists().forEach((pl, idx) => {
+    state.playlists.forEach((pl, idx) => {
       const item = document.createElement('button');
       item.type = 'button';
       item.className = 'playlist-pick-item';

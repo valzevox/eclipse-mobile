@@ -395,7 +395,7 @@
     }
     return out;
   }
-  // smart playlists: every song ever played, with how often and when last
+  // the library hub's Top list: every song ever played, with how often and when last
   function playsByTrack() {
     const out = new Map();
     for (const [k, v] of recentPlays(3650)) if (db.tracks[k]) out.set(k, { ...v, track: toTrack({ raw: db.tracks[k] }) });

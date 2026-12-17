@@ -1532,22 +1532,37 @@ function renderTracks(container, tracks, context = 'search') {
     endIndex = Math.min(tracks.length, endIndex);
     
     if (container._lastStartIndex === startIndex && container._lastEndIndex === endIndex) return;
+    
+    const prevStart = container._lastStartIndex;
+    const prevEnd = container._lastEndIndex;
     container._lastStartIndex = startIndex;
     container._lastEndIndex = endIndex;
-    
+
     const currentCanonicalId = state.currentTrack ? getTrackCanonicalId(state.currentTrack) : '';
-    const fragment = document.createDocumentFragment();
-    for (let idx = startIndex; idx < endIndex; idx++) {
-       const track = tracks[idx];
-       const row = createTrackRow(track, idx, currentCanonicalId, context, tracks, container);
-       if (container._hasInitialRendered) row.style.animation = 'none';
-       fragment.appendChild(row);
+    const makeRows = ([from, to]) => {
+      const fragment = document.createDocumentFragment();
+      for (let idx = from; idx < to; idx++) {
+        const row = createTrackRow(tracks[idx], idx, currentCanonicalId, context, tracks, container);
+        if (container._hasInitialRendered) row.style.animation = 'none';
+        fragment.appendChild(row);
+      }
+      return fragment;
+    };
+    // only the rows that left the window go and only the new ones are made: wiping and rebuilding all ~45 rows
+    // every few rows cost 50+ ms frames on phones and took away the row under the finger, so a drag stuttered
+    // or stopped now and then
+    const edit = virtualSliceEdit(prevStart, prevEnd, startIndex, endIndex, container.children.length);
+    if (edit.full) {
+      container.innerHTML = '';
+      container.appendChild(makeRows([startIndex, endIndex]));
+    } else {
+      for (let i = 0; i < edit.dropFront; i++) container.firstElementChild.remove();
+      for (let i = 0; i < edit.dropBack; i++) container.lastElementChild.remove();
+      if (edit.addFront[1] > edit.addFront[0]) container.insertBefore(makeRows(edit.addFront), container.firstChild);
+      if (edit.addBack[1] > edit.addBack[0]) container.appendChild(makeRows(edit.addBack));
     }
-    
-    container.innerHTML = '';
     container.style.paddingTop = `${startIndex * itemHeight}px`;
     container.style.paddingBottom = `${(tracks.length - endIndex) * itemHeight}px`;
-    container.appendChild(fragment);
     container._hasInitialRendered = true;
     const rows = container.children;
     if (rows.length >= 2) {
@@ -1581,6 +1596,22 @@ function renderTracks(container, tracks, context = 'search') {
   container._lastStartIndex = -1;
   container._lastEndIndex = -1;
   renderChunk();
+}
+
+// What a virtual list must change when its window of rows moves from [prevStart, prevEnd) to [start, end):
+// rows to drop at each end and index ranges to add before/after the rows kept. full = start over (no overlap,
+// first draw, or the rows on the page no longer match the window).
+function virtualSliceEdit(prevStart, prevEnd, start, end, rowCount) {
+  const overlap = prevStart >= 0 && prevEnd > prevStart && rowCount === prevEnd - prevStart
+    && start < prevEnd && end > prevStart;
+  if (!overlap) return { full: true, dropFront: 0, dropBack: 0, addFront: [start, start], addBack: [end, end] };
+  return {
+    full: false,
+    dropFront: Math.max(0, start - prevStart),
+    dropBack: Math.max(0, prevEnd - end),
+    addFront: [start, Math.max(start, Math.min(prevStart, end))],
+    addBack: [Math.min(end, Math.max(prevEnd, start)), end],
+  };
 }
 
 // the YouTube video a track plays, for tracks saved before they kept their artist's channel (artistId)

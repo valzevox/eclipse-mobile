@@ -255,7 +255,6 @@ require('./exit-report')();
 require('./ryd')();
 require('./gapless')();
 require('./state-store')();
-require('./smart-playlist')();
 require('./ab-loop')();
 require('./repeat-n')();
 require('./listenbrainz')();

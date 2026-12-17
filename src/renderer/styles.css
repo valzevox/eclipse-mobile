@@ -9166,7 +9166,7 @@ html.is-mobile #holiday-bg .holiday-hills { bottom: var(--chrome-bottom, 0px); }
 .loop-point > .btn-icon-pill { flex: none; width: 44px; height: 44px; font-size: 20px; }
 .loop-point > .btn-icon-pill:disabled, #toggle-ab-loop:disabled { opacity: 0.35; }
 .loop-point > b { flex: none; width: 58px; text-align: center; font-variant-numeric: tabular-nums; font-size: calc(14px * var(--font-scale, 1)); color: var(--md-sys-color-on-surface); }
-#btn-loop-clear[hidden], .loop-pill[hidden], .loop-band[hidden], #btn-edit-smart-playlist[hidden] { display: none !important; }
+#btn-loop-clear[hidden], .loop-pill[hidden], .loop-band[hidden] { display: none !important; }
 #bookmark-label-input { flex: 1; min-width: 0; width: auto; }
 .bookmark-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
 .bookmark-list:empty { display: none; }
@@ -9186,17 +9186,6 @@ html.is-mobile #holiday-bg .holiday-hills { bottom: var(--chrome-bottom, 0px); }
 .loop-band i:last-child { right: -5px; }
 .loop-band.open i:last-child { display: none; }
 
-/* ---- smart playlists (modules/smart-playlists.js) ---- */
-.smart-card { display: flex; flex-direction: column; max-height: 88vh; }
-.smart-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-.smart-group { margin-top: 18px; }
-.smart-label { display: block; font-size: calc(13px * var(--font-scale, 1)); font-weight: 600; color: var(--md-sys-color-on-surface-variant); }
-.smart-group .sleep-timer-options { margin-top: 8px; }
-.smart-group .pill-text-input { margin-top: 8px; width: 100%; box-sizing: border-box; }
-.smart-count { padding-top: 12px; font-size: calc(13px * var(--font-scale, 1)); font-weight: 600; color: var(--md-sys-color-primary); }
-.smart-new-btn { width: 100%; min-height: 44px; background: var(--md-sys-color-surface-container-highest); justify-content: center; gap: 8px; }
-.smart-new-btn.hidden { display: none; }
-.smart-mark::before { content: '\2726'; margin-right: 4px; color: var(--md-sys-color-primary); }
 
 /* Favorites page with another card open (modules/library-hub.js) */
 #view-favorites.hub-other :is(#btn-select-favorites, #btn-download-favorites, #favorites-sort-dropdown) { display: none !important; }
