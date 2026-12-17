@@ -1419,3 +1419,7 @@ html.is-mobile body.np-open .loop-pill { display: inline-flex; }
 /* virtual track lists change their top padding as rows come and go: the browser must not "anchor" the scroll
    to a row and move the page under the finger while that happens */
 html.is-mobile .tracks-list { overflow-anchor: none; }
+
+/* the desktop's "loading song" ring sits right: 300px from the edge, which on a phone lands on the Home tab in
+   the bottom-left corner; the play button already shows its own ring while a song loads */
+html.is-mobile .track-loading-overlay { display: none !important; }
