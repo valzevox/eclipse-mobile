@@ -27,6 +27,10 @@
     return t === 'wifi' || t === 'ethernet';
   }
 
+  // a 1080p preview costs ~40 MB while it plays (measured on MuMu, 2026-12-18); iTunes has no smaller copy.
+  // Phones with 3 GB or less (navigator.deviceMemory, rounded down by the WebView) keep the drifting cover only.
+  const videoFits = (env) => !(env && Number.isFinite(env.memory) && env.memory > 0 && env.memory <= 3);
+
   const shouldMove = (s) => !!s.on && !!s.open && !s.hidden && !s.perf && !s.reduced && !s.lowBattery;
 
   // back to the start once the first LOOP_S seconds (or a shorter video) have played
@@ -48,7 +52,7 @@
     return `title=${encodeURIComponent(t.title || '')}&artist=${encodeURIComponent(t.artist || '')}&videoId=${encodeURIComponent(vid)}`;
   }
 
-  const core = { isOn, wifiOnly, networkAllows, shouldMove, loopBack, trackKey, canLookUp, canvasQuery, LOOP_S, RELEASE_MS, KEY_ON, KEY_WIFI };
+  const core = { videoFits, isOn, wifiOnly, networkAllows, shouldMove, loopBack, trackKey, canLookUp, canvasQuery, LOOP_S, RELEASE_MS, KEY_ON, KEY_WIFI };
   if (typeof module !== 'undefined' && module.exports) module.exports = core;
   if (typeof document === 'undefined') return;
 
@@ -130,7 +134,7 @@
     layer.classList.toggle('off', !on);
     const move = shouldMove(s);
     layer.classList.toggle('moving', move);
-    if (move && videoUrl && networkAllows(conn, w)) {
+    if (move && videoUrl && videoFits({ memory: navigator.deviceMemory }) && networkAllows(conn, w)) {
       if (releaseTimer) { clearTimeout(releaseTimer); releaseTimer = 0; }
       if (!loaded) { video.src = videoUrl; loaded = true; }
       const p = video.play();

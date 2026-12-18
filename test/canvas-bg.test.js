@@ -74,6 +74,13 @@ test('videos only on Wi-Fi by default; unknown connections are allowed; switches
   assert.equal(C.wifiOnly(null), true);
 });
 
+test('phones with 3 GB or less keep the cover only; unknown memory may play the video', () => {
+  assert.equal(C.videoFits({ memory: 2 }), false);
+  assert.equal(C.videoFits({ memory: 3 }), false);
+  assert.equal(C.videoFits({ memory: 4 }), true);
+  assert.equal(C.videoFits({ memory: undefined }), true);
+});
+
 test('loops the first 8 s only, and skips local files and imports', () => {
   assert.equal(C.loopBack(7.9, 30), false);
   assert.equal(C.loopBack(8, 30), true);
