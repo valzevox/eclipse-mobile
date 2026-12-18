@@ -1,0 +1,98 @@
+// Canvas on phones: the server lookup (src/server/canvas-lookup.js, offline with a fake iTunes) and the page's
+// rules (src/renderer/features/canvas-bg.js), plus the wiring in index.html, server.js and mobile.css.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { createCanvasLookup, isMatch, upgradeArtwork } = require('../src/server/canvas-lookup');
+const C = require('../src/renderer/features/canvas-bg');
+
+const read = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8');
+
+function fakeItunes(answers) {
+  const calls = [];
+  return { calls, fetchJson: async (url) => { calls.push(url); const k = /entity=(\w+)/.exec(url)[1]; return answers[k] === undefined ? null : answers[k]; } };
+}
+
+test('the first matching music video WITH a .m4v/.mp4 preview wins, not the first match', async () => {
+  const it = fakeItunes({ musicVideo: { results: [
+    { trackName: 'Lạc Trôi', artistName: 'Sơn Tùng M-TP', artworkUrl100: 'https://a/100x100bb.jpg' },
+    { trackName: 'Lac Troi (Official MV)', artistName: 'Son Tung M-TP', previewUrl: 'https://video.example/p.m4v' },
+  ] } });
+  const r = await createCanvasLookup({ fetchJson: it.fetchJson }).lookup('Lạc Trôi', 'Sơn Tùng M-TP', 'Llw9Q6akRo4');
+  assert.deepEqual(r, { success: true, canvasUrl: 'https://video.example/p.m4v', isVideo: true });
+  assert.equal(it.calls.length, 1);
+});
+
+test('no video: the big cover of a matching song, then the YouTube picture, never a stranger', async () => {
+  const it = fakeItunes({ musicVideo: { results: [{ trackName: 'Other', artistName: 'Someone', previewUrl: 'https://x/y.m4v' }] },
+    song: { results: [{ trackName: 'Hello', artistName: 'Adele', artworkUrl100: 'https://a/b/100x100bb.jpg' }] } });
+  const r = await createCanvasLookup({ fetchJson: it.fetchJson }).lookup('Hello', 'Adele', '');
+  assert.deepEqual(r, { success: true, canvasUrl: 'https://a/b/1000x1000bb.jpg', isVideo: false });
+  const none = await createCanvasLookup({ fetchJson: fakeItunes({}).fetchJson }).lookup('Hello', 'Adele', 'YQHsXMglC9A');
+  assert.equal(none.canvasUrl, 'https://i.ytimg.com/vi/YQHsXMglC9A/hqdefault.jpg');
+  assert.equal(none.isVideo, false);
+});
+
+test('fail-soft: a throwing network answers success with no video', async () => {
+  const r = await createCanvasLookup({ fetchJson: async () => { throw new Error('reset'); } }).lookup('A', 'B', '');
+  assert.deepEqual(r, { success: true, canvasUrl: null, isVideo: false });
+});
+
+test('the cache keeps at most 200 songs, oldest out, and does not ask twice', async () => {
+  const it = fakeItunes({});
+  const L = createCanvasLookup({ fetchJson: it.fetchJson, max: 200 });
+  for (let i = 0; i < 250; i++) await L.lookup(`Song ${i}`, 'X', '');
+  assert.equal(L.size(), 200);
+  const n = it.calls.length;
+  await L.lookup('Song 249', 'X', '');
+  assert.equal(it.calls.length, n);
+});
+
+test('matching ignores accents, brackets and wrong artists', () => {
+  assert.ok(isMatch({ trackName: 'Bạc Phận (Live)', artistName: 'Jack' }, 'Bac Phan', 'Jack'));
+  assert.ok(!isMatch({ trackName: 'Bạc Phận', artistName: 'Someone Else' }, 'Bac Phan', 'Jack'));
+  assert.equal(upgradeArtwork('https://a/x/100x100bb.png'), 'https://a/x/1000x1000bb.jpg');
+});
+
+test('the page moves the canvas only when it can be seen and the phone can afford it', () => {
+  const ok = { on: true, open: true, hidden: false, perf: false, reduced: false, lowBattery: false };
+  assert.equal(C.shouldMove(ok), true);
+  for (const k of ['hidden', 'perf', 'reduced', 'lowBattery']) assert.equal(C.shouldMove({ ...ok, [k]: true }), false, k);
+  assert.equal(C.shouldMove({ ...ok, open: false }), false);
+  assert.equal(C.shouldMove({ ...ok, on: false }), false);
+});
+
+test('videos only on Wi-Fi by default; unknown connections are allowed; switches default on', () => {
+  assert.equal(C.networkAllows({ type: 'cellular' }, true), false);
+  assert.equal(C.networkAllows({ type: 'wifi' }, true), true);
+  assert.equal(C.networkAllows({ type: 'cellular' }, false), true);
+  assert.equal(C.networkAllows({ type: 'wifi', saveData: true }, true), false);
+  assert.equal(C.networkAllows(null, true), true);
+  assert.equal(C.isOn(null), true);
+  assert.equal(C.isOn('0'), false);
+  assert.equal(C.wifiOnly(null), true);
+});
+
+test('loops the first 8 s only, and skips local files and imports', () => {
+  assert.equal(C.loopBack(7.9, 30), false);
+  assert.equal(C.loopBack(8, 30), true);
+  assert.equal(C.loopBack(4.8, 5), true);
+  assert.equal(C.canLookUp({ title: 'x', platform: 'local' }), false);
+  assert.equal(C.canLookUp({ title: 'x', platform: 'youtube' }), true);
+  assert.match(C.canvasQuery({ title: 'Lạc Trôi', artist: 'A', id: 'am_123' }), /videoId=$/);
+});
+
+test('wired into the app: settings, script, server route, one video, battery rules', () => {
+  const html = read('src', 'renderer', 'index.html');
+  assert.match(html, /id="btn-canvas-bg"/);
+  assert.match(html, /id="btn-canvas-wifi"/);
+  assert.match(html, /<script src="features\/canvas-bg\.js"><\/script>/);
+  assert.match(read('src', 'server', 'server.js'), /pathname === '\/api\/canvas'/);
+  const js = read('src', 'renderer', 'features', 'canvas-bg.js');
+  assert.equal((js.match(/createElement\('video'\)/g) || []).length, 1);
+  assert.match(js, /visibilitychange/);
+  assert.match(js, /removeAttribute\('src'\)/);
+  const css = read('mobile', 'mobile.css');
+  assert.match(css, /#right-panel > \.np-canvas \{/);
+});

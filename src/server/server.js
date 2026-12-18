@@ -320,6 +320,8 @@ class CappedSet extends Set {
   }
 }
 
+const canvasLookup = require('./canvas-lookup').createCanvasLookup({ max: 200 });
+
 const searchCache = new Map();
 const streamUrlCache = new Map();
 const lyricsCache = new Map();
@@ -8478,6 +8480,17 @@ const server = http.createServer(guardHandler(async (req, res) => {
 
   if (parsedUrl.pathname === '/api/audio-match') {
     return handleAudioMatch(req, res, parsedUrl);
+  }
+
+  if (parsedUrl.pathname === '/api/canvas') {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Content-Type', 'application/json');
+    let result = { success: true, canvasUrl: null, isVideo: false };
+    try {
+      result = await canvasLookup.lookup(parsedUrl.query.title || '', parsedUrl.query.artist || '', parsedUrl.query.videoId || '');
+    } catch (_) { /* fail-soft */ }
+    res.writeHead(200);
+    return res.end(JSON.stringify(result));
   }
 
   if (parsedUrl.pathname === '/api/lyrics') {

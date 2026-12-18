@@ -1406,6 +1406,27 @@
               </div>
             </div>
                 </div>
+                <div class="settings-group-title" data-i18n>Canvas</div>
+                <div class="m3-group" data-group="canvas">
+            <div class="setting-item" id="setting-canvas-bg">
+              <div class="setting-item-top" style="align-items: center;">
+                <div style="display: flex; flex-direction: column; gap: 2px;">
+                  <span class="setting-name"><span data-i18n>Canvas</span><span class="badge-new">NEW</span></span>
+                  <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n>A short moving video behind Now Playing when the song has one; otherwise the cover drifts slowly. Rests in performance mode, with Reduce motion and on low battery</span>
+                </div>
+                <button type="button" class="effect-switch-btn active" id="btn-canvas-bg" aria-label="Canvas"><span class="thumb"></span></button>
+              </div>
+            </div>
+            <div class="setting-item" id="setting-canvas-wifi">
+              <div class="setting-item-top" style="align-items: center;">
+                <div style="display: flex; flex-direction: column; gap: 2px;">
+                  <span class="setting-name"><span data-i18n>Canvas videos on Wi-Fi only</span><span class="badge-new">NEW</span></span>
+                  <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n>Saves mobile data: on mobile data only the cover moves</span>
+                </div>
+                <button type="button" class="effect-switch-btn active" id="btn-canvas-wifi" aria-label="Canvas videos on Wi-Fi only"><span class="thumb"></span></button>
+              </div>
+            </div>
+                </div>
                 <div class="settings-group-title" data-i18n>Home button icon</div>
                 <div class="m3-group" data-group="home-icon">
             <div class="setting-item" id="setting-home-icon-row">
@@ -3868,6 +3889,7 @@
   <script src="features/backup-core.js"></script>
   <script src="features/backup.js"></script>
   <script src="features/holiday.js"></script>
+  <script src="features/canvas-bg.js"></script>
 
     
 </body>

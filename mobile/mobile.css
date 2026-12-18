@@ -1423,3 +1423,31 @@ html.is-mobile .tracks-list { overflow-anchor: none; }
 /* the desktop's "loading song" ring sits right: 300px from the edge, which on a phone lands on the Home tab in
    the bottom-left corner; the play button already shows its own ring while a song loads */
 html.is-mobile .track-loading-overlay { display: none !important; }
+
+/* ---------- Canvas: moving video (or drifting cover) behind Now Playing (features/canvas-bg.js) ----------
+   `#right-panel >` in every selector: the sheet's `#right-panel > :not(.np-ambient)` rule would otherwise make this
+   layer position: relative and 0 px high. */
+html.is-mobile #right-panel > .np-canvas {
+  position: absolute !important; inset: 0 !important; z-index: 0 !important; overflow: hidden; pointer-events: none;
+  border-radius: inherit; contain: strict;
+}
+html.is-mobile #right-panel > .np-canvas.off { display: none !important; }
+html.is-mobile #right-panel > .np-canvas::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(180deg, rgba(0, 0, 0, .35) 0%, rgba(0, 0, 0, .55) 55%, rgba(0, 0, 0, .8) 100%);
+}
+html.is-mobile #right-panel > .np-canvas .np-canvas-cover {
+  position: absolute; inset: -12%; background-size: cover; background-position: center;
+  filter: blur(28px) saturate(1.2); opacity: .55; transform: scale(1.05);
+}
+html.is-mobile #right-panel > .np-canvas.moving .np-canvas-cover { animation: np-canvas-drift 24s ease-in-out infinite alternate; will-change: transform; }
+html.is-mobile #right-panel > .np-canvas .canvas-video-bg {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .6s ease;
+}
+html.is-mobile #right-panel > .np-canvas.has-video .canvas-video-bg { opacity: .85; }
+html.is-mobile #right-panel > .np-canvas.has-video .np-canvas-cover { opacity: 0; animation: none; }
+@keyframes np-canvas-drift { from { transform: translate(-4%, -3%) scale(1.08); } to { transform: translate(4%, 3%) scale(1.18); } }
+html.is-mobile body.perf #right-panel > .np-canvas .np-canvas-cover,
+html.is-mobile.force-reduced-motion #right-panel > .np-canvas .np-canvas-cover { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { html.is-mobile #right-panel > .np-canvas .np-canvas-cover { animation: none !important; } }
+html.is-mobile #setting-canvas-wifi.is-disabled { opacity: .45; pointer-events: none; }
