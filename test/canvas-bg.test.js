@@ -4,14 +4,14 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { createCanvasLookup, isMatch, upgradeArtwork } = require('../src/server/canvas-lookup');
+const { createCanvasLookup, isMatch, upgradeArtwork, searchTitle, searchArtist } = require('../src/server/canvas-lookup');
 const C = require('../src/renderer/features/canvas-bg');
 
 const read = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8');
 
 function fakeItunes(answers) {
   const calls = [];
-  return { calls, fetchJson: async (url) => { calls.push(url); const k = /entity=(\w+)/.exec(url)[1]; return answers[k] === undefined ? null : answers[k]; } };
+  return { calls, fetchJson: async (url) => { calls.push(url); const k = /entity=(\w+)/.exec(url)[1]; return answers[k] === undefined ? { results: [] } : answers[k]; } };
 }
 
 test('the first matching music video WITH a .m4v/.mp4 preview wins, not the first match', async () => {
@@ -47,6 +47,37 @@ test('the cache keeps at most 200 songs, oldest out, and does not ask twice', as
   const n = it.calls.length;
   await L.lookup('Song 249', 'X', '');
   assert.equal(it.calls.length, n);
+});
+
+test('a refused or failed search is not cached, and iTunes rests a minute after a refusal', async () => {
+  let t = 0; let calls = 0; let answer = { rateLimited: true };
+  const L = createCanvasLookup({ now: () => t, fetchJson: async () => { calls++; return answer; } });
+  assert.equal((await L.lookup('Dynamite', 'BTS', '')).isVideo, false);
+  assert.equal(L.size(), 0);
+  await L.lookup('Dynamite', 'BTS', '');
+  assert.equal(calls, 1, 'resting: iTunes not asked again');
+  t = 61000;
+  answer = { results: [{ trackName: 'Dynamite', artistName: 'BTS', previewUrl: 'https://v/d.m4v' }] };
+  assert.equal((await L.lookup('Dynamite', 'BTS', '')).isVideo, true);
+  const L2 = createCanvasLookup({ fetchJson: async () => null });
+  await L2.lookup('A', 'B', '');
+  assert.equal(L2.size(), 0);
+});
+
+test('YouTube title and channel noise is left out of the search', async () => {
+  assert.equal(searchTitle('Dynamite (Official MV)'), 'Dynamite');
+  assert.equal(searchTitle('Shape of You [Official Video]'), 'Shape of You');
+  assert.equal(searchTitle('Seven (feat. Latto) (Lyric Video)'), 'Seven');
+  assert.equal(searchTitle('Song ft. Someone'), 'Song');
+  assert.equal(searchTitle('Lạc Trôi | Official Music Video'), 'Lạc Trôi');
+  assert.equal(searchTitle('Hello - Official Audio'), 'Hello');
+  assert.equal(searchTitle('Live Forever'), 'Live Forever');
+  assert.equal(searchArtist('The Weeknd - Topic'), 'The Weeknd');
+  assert.equal(searchArtist('TaylorSwiftVEVO'), 'Taylor Swift');
+  assert.equal(searchArtist('Paul McCartney'), 'Paul McCartney');
+  const urls = [];
+  await createCanvasLookup({ fetchJson: async (u) => { urls.push(u); return { results: [] }; } }).lookup('Dynamite (Official MV)', 'BTS', '');
+  assert.match(urls[0], /term=Dynamite%20BTS&/);
 });
 
 test('matching ignores accents, brackets and wrong artists', () => {
