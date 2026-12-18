@@ -52,7 +52,11 @@
     return `title=${encodeURIComponent(t.title || '')}&artist=${encodeURIComponent(t.artist || '')}&videoId=${encodeURIComponent(vid)}`;
   }
 
-  const core = { videoFits, isOn, wifiOnly, networkAllows, shouldMove, loopBack, trackKey, canLookUp, canvasQuery, LOOP_S, RELEASE_MS, KEY_ON, KEY_WIFI };
+  // the YouTube music-video fallback (src/server/canvas-mv.js) is asked for only when iTunes had no video, once per
+  // song, and only at the moment it would play: sheet open, video allowed on this phone and connection, hls.js there
+  const askMv = (s) => !!s.move && !!s.fits && !!s.network && !!s.hls && !s.hasVideo && s.mv === 'wanted';
+
+  const core = { askMv, videoFits, isOn, wifiOnly, networkAllows, shouldMove, loopBack, trackKey, canLookUp, canvasQuery, LOOP_S, RELEASE_MS, KEY_ON, KEY_WIFI };
   if (typeof module !== 'undefined' && module.exports) module.exports = core;
   if (typeof document === 'undefined') return;
 
@@ -70,6 +74,10 @@
   let releaseTimer = 0;
   let lowBattery = false;
   let asked = 0;
+  let videoKind = '';  // 'file' (iTunes preview) | 'hls' (music-video clip from the in-app server)
+  let mv = 'no';       // 'wanted' | 'asking' | 'no'
+  let hls = null;
+  const hlsOk = () => !!(root.Hls && typeof root.Hls.isSupported === 'function' && root.Hls.isSupported());
 
   function build() {
     const panel = document.getElementById('right-panel');
@@ -91,7 +99,7 @@
     video.addEventListener('timeupdate', () => { if (loopBack(video.currentTime, video.duration)) video.currentTime = 0; });
     video.addEventListener('ended', () => { video.currentTime = 0; video.play().catch(() => {}); });
     video.addEventListener('playing', () => layer && layer.classList.add('has-video'));
-    video.addEventListener('error', () => { if (layer) layer.classList.remove('has-video'); videoUrl = ''; loaded = false; });
+    video.addEventListener('error', () => dropVideo());
     layer.appendChild(cover);
     layer.appendChild(video);
     panel.insertBefore(layer, panel.firstChild);
@@ -101,10 +109,75 @@
     releaseTimer = 0;
     if (!video || !loaded) return;
     video.pause();
+    if (hls) { try { hls.destroy(); } catch (e) {} hls = null; }
     video.removeAttribute('src');
     video.load();
     loaded = false;
     if (layer) layer.classList.remove('has-video');
+  }
+
+  // a video that cannot play: forget it for this song, the cover stays
+  function dropVideo() {
+    if (hls) { try { hls.destroy(); } catch (e) {} hls = null; }
+    if (layer) layer.classList.remove('has-video');
+    videoUrl = '';
+    videoKind = '';
+    loaded = false;
+  }
+
+  // hls.js loads with XMLHttpRequest, which the app's CapacitorHttp patch answers with status 0 for 127.0.0.1;
+  // its fetch (native networking) works, binary included. A minimal hls.js loader on fetch:
+  function makeFetchLoader() {
+    return class FetchLoader {
+      constructor() {
+        this.context = null;
+        this.stats = { aborted: false, loaded: 0, total: 0, retry: 0, chunkCount: 0, bwEstimate: 0, loading: { start: 0, first: 0, end: 0 }, parsing: { start: 0, end: 0 }, buffering: { start: 0, first: 0, end: 0 } };
+      }
+      load(context, config, callbacks) {
+        this.context = context;
+        const st = this.stats;
+        st.loading.start = performance.now();
+        fetch(context.url)
+          .then((r) => {
+            if (!r.ok) throw Object.assign(new Error(r.statusText || 'HTTP error'), { code: r.status });
+            st.loading.first = performance.now();
+            return context.responseType === 'arraybuffer' ? r.arrayBuffer() : r.text();
+          })
+          .then((data) => {
+            if (st.aborted) return;
+            st.loaded = st.total = typeof data === 'string' ? data.length : data.byteLength;
+            st.loading.end = performance.now();
+            callbacks.onSuccess({ url: context.url, data, code: 200 }, st, context, null);
+          })
+          .catch((e) => { if (!st.aborted) callbacks.onError({ code: e.code || 0, text: e.message || 'fetch failed' }, context, null, st); });
+      }
+      abort() { this.stats.aborted = true; }
+      destroy() { this.stats.aborted = true; this.context = null; }
+    };
+  }
+
+  function loadVideo() {
+    if (videoKind === 'hls') {
+      hls = new root.Hls({ loader: makeFetchLoader(), enableWorker: false, maxBufferLength: 20, maxMaxBufferLength: 20, maxBufferSize: 4 * 1000 * 1000, backBufferLength: 0, startPosition: 0 });
+      hls.on(root.Hls.Events.ERROR, (evt, info) => { if (info && info.fatal) dropVideo(); });
+      hls.loadSource(videoUrl);
+      hls.attachMedia(video);
+    } else {
+      video.src = videoUrl;
+    }
+    loaded = true;
+  }
+
+  async function askForMv(forKey, t) {
+    mv = 'asking';
+    const c = root.EclipseCore;
+    try {
+      const r = await fetch(`${c.base()}/api/canvas-mv?title=${encodeURIComponent(t.title || '')}&artist=${encodeURIComponent(t.artist || '')}`);
+      const j = r.ok ? await r.json() : null;
+      if (forKey !== key) return;
+      if (j && j.playlistUrl) { videoUrl = `${c.base()}${j.playlistUrl}`; videoKind = 'hls'; }
+    } catch (e) { /* fail-soft */ }
+    if (forKey === key) { mv = 'no'; sync(); }
   }
 
   function state() {
@@ -134,9 +207,14 @@
     layer.classList.toggle('off', !on);
     const move = shouldMove(s);
     layer.classList.toggle('moving', move);
-    if (move && videoUrl && videoFits({ memory: navigator.deviceMemory }) && networkAllows(conn, w)) {
+    const fits = videoFits({ memory: navigator.deviceMemory });
+    const network = networkAllows(conn, w);
+    const c = root.EclipseCore;
+    const t = c && c.state && c.state.currentTrack;
+    if (askMv({ move, fits, network, hls: hlsOk(), hasVideo: !!videoUrl, mv }) && t && trackKey(t) === key) askForMv(key, t);
+    if (move && videoUrl && fits && network) {
       if (releaseTimer) { clearTimeout(releaseTimer); releaseTimer = 0; }
-      if (!loaded) { video.src = videoUrl; loaded = true; }
+      if (!loaded) loadVideo();
       const p = video.play();
       if (p && p.catch) p.catch(() => {});
     } else if (video && loaded) {
@@ -149,8 +227,9 @@
     const k = trackKey(t);
     if (k === key) return;
     key = k;
-    videoUrl = '';
     if (loaded) releaseDecoder();
+    dropVideo();
+    mv = 'no';
     if (cover) cover.style.backgroundImage = t && t.thumbnail ? `url("${String(t.thumbnail).replace(/"/g, '%22')}")` : '';
     if (!isOn(read(KEY_ON)) || !canLookUp(t)) { sync(); return; }
     const c = root.EclipseCore;
@@ -160,8 +239,8 @@
       const r = await fetch(`${c.base()}/api/canvas?${canvasQuery(t)}`);
       const j = r.ok ? await r.json() : null;
       if (mine !== asked) return;
-      if (j && j.isVideo && j.canvasUrl) videoUrl = j.canvasUrl;
-      else if (j && j.canvasUrl && cover && !(t && t.thumbnail)) cover.style.backgroundImage = `url("${String(j.canvasUrl).replace(/"/g, '%22')}")`;
+      if (j && j.isVideo && j.canvasUrl) { videoUrl = j.canvasUrl; videoKind = 'file'; } else if (j) mv = 'wanted';
+      if (j && !j.isVideo && j.canvasUrl && cover && !(t && t.thumbnail)) cover.style.backgroundImage = `url("${String(j.canvasUrl).replace(/"/g, '%22')}")`;
     } catch (e) { /* fail-soft: the cover stays */ }
     sync();
   }
@@ -194,7 +273,7 @@
     const c = root.EclipseCore;
     if (c && c.state && c.state.currentTrack) onTrack(c.state.currentTrack);
     sync();
-    root.EclipseCanvas = { sync, state: () => ({ key, videoUrl, loaded, moving: !!(layer && layer.classList.contains('moving')) }) };
+    root.EclipseCanvas = { sync, state: () => ({ key, videoUrl, videoKind, mv, loaded, moving: !!(layer && layer.classList.contains('moving')) }) };
   }
 
   if (root.EclipseCore) start(); else root.addEventListener('eclipse:ready', start, { once: true });

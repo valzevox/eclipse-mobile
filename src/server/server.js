@@ -321,6 +321,20 @@ class CappedSet extends Set {
 }
 
 const canvasLookup = require('./canvas-lookup').createCanvasLookup({ max: 200 });
+// Canvas fallback from the song's YouTube music video (src/server/canvas-mv.js). The picture-only rendition comes
+// from mobile/extract.js (the phone's own YouTube client); the desktop dev shell has no __eclipseFetch, so there it
+// fails soft and the cover drifts instead.
+const canvasNetFetch = (u, h) => (globalThis.__eclipseFetch || fetch)(u, { headers: h || {} });
+const canvasMv = require('./canvas-mv').createCanvasMv({
+  search: async (q) => {
+    try {
+      const data = JSON.parse(await executeYtDlp([`ytsearch6:${q}`, '--dump-single-json', '--flat-playlist', '--skip-download', '--no-warnings'], 20000, { priority: 'background', reason: 'canvas-mv', key: `canvas-mv:${q}`, cacheMs: 10 * 60 * 1000 }));
+      return (data.entries || []).map((e) => ({ id: e.id, title: e.title || '', channel: e.channel || e.uploader || '', duration: Number(e.duration) || 0 }));
+    } catch (_) { return null; }
+  },
+  videoHls: (id) => require('../../mobile/extract').youtubeVideoHls(id),
+  fetchText: async (u, h) => { const r = await canvasNetFetch(u, h); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.text(); },
+});
 
 const searchCache = new Map();
 const streamUrlCache = new Map();
@@ -8480,6 +8494,21 @@ const server = http.createServer(guardHandler(async (req, res) => {
 
   if (parsedUrl.pathname === '/api/audio-match') {
     return handleAudioMatch(req, res, parsedUrl);
+  }
+
+  if (parsedUrl.pathname === '/api/canvas-mv') {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Content-Type', 'application/json');
+    let result = { success: true, playlistUrl: null };
+    try { result = await canvasMv.lookup(parsedUrl.query.title || '', parsedUrl.query.artist || ''); } catch (_) { /* fail-soft */ }
+    res.writeHead(200);
+    return res.end(JSON.stringify(result));
+  }
+
+  if (parsedUrl.pathname === '/api/canvas-mv/playlist') {
+    const text = canvasMv.playlist(String(parsedUrl.query.k || ''));
+    res.writeHead(text ? 200 : 404, { 'Content-Type': 'application/vnd.apple.mpegurl', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
+    return res.end(text || '');
   }
 
   if (parsedUrl.pathname === '/api/canvas') {
