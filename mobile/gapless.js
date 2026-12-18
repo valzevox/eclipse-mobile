@@ -18,7 +18,7 @@ module.exports = function gapless() {
     if (!nextTrack || !nextTrack.id || !c || !c.state || !c.state.serverPort) return;
     preloadingId = nextTrack.id;
     try {
-      const res = await fetch(`http://127.0.0.1:${c.state.serverPort}/api/stream-info?id=${encodeURIComponent(nextTrack.id)}`);
+      const res = await fetch(`http://127.0.0.1:${c.state.serverPort}/api/stream-info?id=${encodeURIComponent(nextTrack.id)}&quality=128`);
       if (!res.ok) return;
       const data = await res.json();
       const url = data && (data.url || data.streamUrl);

@@ -73,9 +73,9 @@ globalThis.__eclipseFetch = async (input) => {
   return respond('', 404);
 };
 
-function runDownload() {
+function runDownload(extra = []) {
   return new Promise((resolve, reject) => {
-    const p = spawn('yt-dlp', ['-x', '-o', '/data/cache/abc.temp.%(ext)s', '--', 'https://www.youtube.com/watch?v=nac6B__nFl0']);
+    const p = spawn('yt-dlp', ['-x', ...extra, '-o', '/data/cache/abc.temp.%(ext)s', '--', 'https://www.youtube.com/watch?v=nac6B__nFl0']);
     let err = '';
     p.stderr.on('data', (d) => { err += d; });
     p.on('close', (code) => (code === 0 ? resolve() : reject(new Error(err))));
@@ -133,4 +133,11 @@ test('a cut-off file (not a refusal) does not stop the next song trying Opus', a
   opusShort = true;
   await runDownload();
   assert.equal(_opusRefused(), false);
+});
+
+test('a song fetched ahead (-f bestaudio[abr<=130]) takes the 128 kbps AAC stream, never the Opus file', async () => {
+  await runDownload(['-f', 'bestaudio[abr<=130]/bestaudio']);
+  assert.ok(!requested.some((u) => u.startsWith(OPUS)), 'Opus not requested');
+  assert.ok(requested.includes(AAC), 'AAC itag 234 used');
+  assert.ok(![...written.keys()].some((k) => k.endsWith('.webm')));
 });

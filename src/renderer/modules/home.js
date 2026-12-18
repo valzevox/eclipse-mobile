@@ -805,6 +805,83 @@ function renderTrendingCards(row, tracks) {
   finishRow(row);
 }
 
+// Trending songs are fetched ahead so the first tap plays at once: the first 3, one after another, at ~128 kbps,
+// only on Wi-Fi (or an unknown connection), never with Data Saver or Performance mode, never the song that plays.
+const TRENDING_PRECACHE_COUNT = 3;
+const TRENDING_PRECACHE_GAP_MS = 4000;
+let trendingPrecacheTimer = null;
+let trendingPrecacheRun = 0;
+
+function precacheNetworkAllows(conn) {
+  if (!conn) return true;
+  if (conn.saveData) return false;
+  return !conn.type || conn.type === 'wifi' || conn.type === 'ethernet' || conn.type === 'unknown';
+}
+
+function needsChartLookup(t) {
+  return !!(t && t.searchQuery && (!(t.url || t.id) || String(t.url || '').includes('/results?search_query=')));
+}
+
+// The Trending chart lists songs by name (am_ ids, a search page as url). Same lookup as playTrack: the first YouTube
+// result, written onto the track itself, so tapping it plays the file already fetched instead of searching again.
+async function resolveChartTrack(t) {
+  if (!needsChartLookup(t)) return true;
+  try {
+    const r = await fetch(`http://127.0.0.1:${state.serverPort}/api/search?q=${encodeURIComponent(t.searchQuery)}&platform=youtube&limit=1`);
+    const d = await r.json();
+    const hit = d && d.success && d.tracks && d.tracks[0];
+    if (!hit || !hit.id) return false;
+    t.id = hit.id;
+    t.url = hit.url || `https://www.youtube.com/watch?v=${hit.id}`;
+    if (!t.thumbnail && hit.thumbnail) t.thumbnail = hit.thumbnail;
+    return true;
+  } catch (e) { return false; }
+}
+
+// songs the server can download by id: a YouTube video id, or a page link; not local files, imports whose links expire,
+// or chart entries that only carry a search page
+function canPrecacheTrack(t) {
+  if (!t || !t.title) return false;
+  const p = String(t.platform || '').toLowerCase();
+  if (p === 'local' || p === 'facebook' || p === 'tiktok') return false;
+  const url = String(t.url || '');
+  // chart entries (am_ ids) carry only a YouTube search: looked up first, as playTrack does
+  if (needsChartLookup(t)) return true;
+  if (/youtube\.com\/results/.test(url)) return false;
+  if (url) return /^https?:\/\//.test(url);
+  return /^[A-Za-z0-9_-]{11}$/.test(String(t.id || ''));
+}
+
+function trendingPrecachePicks(tracks, currentKey) {
+  return (Array.isArray(tracks) ? tracks : [])
+    .filter((t) => canPrecacheTrack(t) && String(t.id || t.url) !== String(currentKey || ''))
+    .slice(0, TRENDING_PRECACHE_COUNT);
+}
+
+function precacheQuery(t) {
+  return `url=${encodeURIComponent(t.url || '')}&id=${encodeURIComponent(t.id || '')}&platform=${encodeURIComponent(t.platform || state.platform || 'youtube')}&title=${encodeURIComponent(t.title || '')}&artist=${encodeURIComponent(t.artist || '')}&duration=${encodeURIComponent(t.duration || 0)}&thumbnail=${encodeURIComponent(t.thumbnail || '')}&quality=128`;
+}
+
+function precacheTrending(tracks) {
+  if (trendingPrecacheTimer) { clearTimeout(trendingPrecacheTimer); trendingPrecacheTimer = null; }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  if (!precacheNetworkAllows(typeof navigator !== 'undefined' ? navigator.connection : null)) return;
+  if (document.body.classList.contains('perf')) return;
+  const cur = state.queue && state.queue[state.queueIndex];
+  const picks = trendingPrecachePicks(tracks, cur && (cur.id || cur.url));
+  const run = ++trendingPrecacheRun;
+  const step = async (i) => {
+    trendingPrecacheTimer = null;
+    if (run !== trendingPrecacheRun || i >= picks.length || document.body.classList.contains('perf')) return;
+    if (await resolveChartTrack(picks[i]) && run === trendingPrecacheRun) {
+      fetch(`http://127.0.0.1:${state.serverPort}/api/prefetch?${precacheQuery(picks[i])}`).catch(() => {});
+    }
+    if (run === trendingPrecacheRun) trendingPrecacheTimer = setTimeout(() => step(i + 1), TRENDING_PRECACHE_GAP_MS);
+  };
+  // after the page has drawn and the playing song has had its turn
+  trendingPrecacheTimer = setTimeout(() => step(0), 2500);
+}
+
 async function renderTrending() {
   const sec = document.getElementById('sp-trend-sec');
   const row = document.getElementById('sp-trend');
@@ -815,6 +892,7 @@ async function renderTrending() {
   if (hasCached) {
     sec.hidden = false;
     if (!row.children.length) renderTrendingCards(row, cached.tracks);
+    precacheTrending(cached.tracks);
   }
   // the chart changes slowly: once an hour is plenty
   if (Date.now() - trendingLoadedAt < 3600e3 && hasCached) return;
@@ -826,6 +904,7 @@ async function renderTrending() {
       try { localStorage.setItem(TRENDING_CACHE_KEY, JSON.stringify({ at: Date.now(), tracks: data.tracks })); } catch (e) {}
       sec.hidden = false;
       renderTrendingCards(row, data.tracks);
+      precacheTrending(data.tracks);
       return;
     }
   } catch (e) {}

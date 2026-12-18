@@ -139,7 +139,9 @@ async function download(args, target, signal) {
   let out = named(audio.ext);
   let size;
   // full-quality Opus when the extractor found it; any failure falls back to the stream below
-  const opus = audio.opus && playsOpus() && !opusRefused() ? await downloadRanges(audio.opus.url, audio.headers, signal, audio.opus.size).catch((e) => {
+  // a song fetched ahead asks for ~128 kbps (-f bestaudio[abr<=130]): the AAC stream (itag 234, 128 kbps), not the Opus file
+  const capped = /abr<=\d+/.test(opt(args, '-f') || '');
+  const opus = !capped && audio.opus && playsOpus() && !opusRefused() ? await downloadRanges(audio.opus.url, audio.headers, signal, audio.opus.size).catch((e) => {
     if (signal && signal.aborted) throw e;
     if (e && e.status === 403) opusRefusedAt = Date.now();
     console.warn('[eclipse] Opus download failed, using AAC', e && e.message);
@@ -174,4 +176,4 @@ function spawn(bin, args) {
   return fakeProcess(async () => { throw new Error(`unsupported yt-dlp call: ${args.join(' ')}`); });
 }
 
-module.exports = { joinSegments, spawn, _opusRefused: opusRefused, _resetOpusRefused: () => { opusRefusedAt = 0; }, execFile: () => { throw new Error('execFile is not available on iOS'); } };
+module.exports = { joinSegments, _download: download, spawn, _opusRefused: opusRefused, _resetOpusRefused: () => { opusRefusedAt = 0; }, execFile: () => { throw new Error('execFile is not available on iOS'); } };

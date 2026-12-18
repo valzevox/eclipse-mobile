@@ -1692,6 +1692,7 @@ async function cacheThumbnailToDisk(cleanId, thumbnailUrl) {
 // priority: 'play' when the listener is waiting for this song (phones play from the cache), otherwise
 // 'background' (caching a song that already plays, or the next one); a background download that failed
 // isn't tried again until its backoff has passed
+const PRECACHE_FORMAT = 'bestaudio[abr<=130]/bestaudio';
 async function downloadTrackToDisk(trackUrl, trackId, platform, meta = {}, priority = 'background', clients = YT_PLAYER_CLIENTS) {
   const cleanId = cleanTrackId(trackId);
   const target = youtubeExtractTarget(trackUrl, trackId, platform);
@@ -1719,6 +1720,8 @@ async function downloadTrackToDisk(trackUrl, trackId, platform, meta = {}, prior
   ];
 
   if (target.youtube) args.push('--extractor-args', clients);
+  // songs fetched ahead (next in the queue, Trending) come at ~128 kbps: smaller downloads for songs that may never play
+  if (meta.low128) args.push('-f', PRECACHE_FORMAT);
 
   args.push('--', trackUrl);
 
@@ -2467,7 +2470,7 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
   if (!cleanId && trackUrl && trackUrl.includes('v=')) {
     cleanId = cleanTrackId(trackUrl.split('v=')[1].split('&')[0]);
   }
-  const meta = { title, artist, duration, thumbnail };
+  const meta = { title, artist, duration, thumbnail, low128: !!(req && req.eclipseLow128) };
 
   const [cachedFile, downloadedName] = await Promise.all([
     cleanId ? findCachedFile(cleanId) : Promise.resolve(null),
@@ -8174,7 +8177,7 @@ const server = http.createServer(guardHandler(async (req, res) => {
     const trackId = parsedUrl.query.id || '';
     const platform = parsedUrl.query.platform || 'youtube';
     const q = parsedUrl.query;
-    prefetchTrack(trackUrl, trackId, platform, q.title ? { title: q.title, artist: q.artist || '', duration: Number(q.duration) || 0, thumbnail: q.thumbnail || '' } : null, q.next === '1' ? 'normal' : 'background');
+    prefetchTrack(trackUrl, trackId, platform, q.title ? { title: q.title, artist: q.artist || '', duration: Number(q.duration) || 0, thumbnail: q.thumbnail || '', low128: q.quality === '128' } : null, q.next === '1' ? 'normal' : 'background');
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ success: true }));
   }
@@ -8238,6 +8241,7 @@ const server = http.createServer(guardHandler(async (req, res) => {
     const artist = parsedUrl.query.artist || '';
     const duration = parsedUrl.query.duration || 0;
     const thumbnail = parsedUrl.query.thumbnail || '';
+    req.eclipseLow128 = parsedUrl.query.quality === '128';
     return handleStreamInfo(req, res, trackUrl, trackId, platform, title, artist, duration, thumbnail, parsedUrl.query.fresh === '1');
   }
 

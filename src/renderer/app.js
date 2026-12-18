@@ -1131,10 +1131,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     prefetchNextQueueTrackFn = prefetchNextQueueTrack;
     function prefetchNextQueueTrack() {
       const nextTrack = state.isShuffle ? planShuffleNext() : (state.queue && state.queue.slice(state.queueIndex + 1).find((t) => !isBlocked(t)));
+      // fetched ahead at ~128 kbps (quality=128), like the Trending songs
       // a Facebook video streams straight from its own link: there is nothing to look up early
       if (!nextTrack || nextTrack.platform === 'local' || nextTrack.platform === 'facebook' || !(nextTrack.url || nextTrack.id)) return;
       const q = `url=${encodeURIComponent(nextTrack.url || '')}&id=${encodeURIComponent(nextTrack.id || '')}&platform=${nextTrack.platform || state.platform}&title=${encodeURIComponent(nextTrack.title || '')}&artist=${encodeURIComponent(nextTrack.artist || '')}&duration=${encodeURIComponent(nextTrack.duration || 0)}&thumbnail=${encodeURIComponent(nextTrack.thumbnail || '')}`;
-      fetch(`http://127.0.0.1:${state.serverPort}/api/${isPhoneApp ? 'stream-info' : 'prefetch'}?${q}&next=1`).catch(() => {});
+      fetch(`http://127.0.0.1:${state.serverPort}/api/${isPhoneApp ? 'stream-info' : 'prefetch'}?${q}&next=1&quality=128`).catch(() => {});
     }
 
     el.nativeAudio.addEventListener('playing', () => {
