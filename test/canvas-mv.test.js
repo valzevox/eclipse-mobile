@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { createCanvasMv, pickMv, middleSegments, buildPlaylist } = require('../src/server/canvas-mv');
+const { createCanvasMv, leadArtistWords, pickMv, middleSegments, buildPlaylist } = require('../src/server/canvas-mv');
 const C = require('../src/renderer/features/canvas-bg');
 
 const read = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8');
@@ -45,6 +45,49 @@ test('the playlist served to the page lists the two googlevideo links and ends',
   assert.match(p, /#EXT-X-TARGETDURATION:7/);
   assert.match(p, /#EXTINF:6\.840,\nhttps:\/\/g\/seg3\.ts\n#EXTINF:6\.760,\nhttps:\/\/g\/seg4\.ts/);
   assert.match(p, /#EXT-X-ENDLIST/);
+});
+
+// real YouTube answers that picked the wrong video before (2026-12-18)
+const CHUNG_TA = [
+  { id: 'psZ1g9fMfeo', title: 'SƠN TÙNG M-TP | CHÚNG TA CỦA HIỆN TẠI | OFFICIAL MUSIC VIDEO', channel: 'Sơn Tùng M-TP Official', duration: 891 },
+  { id: 'Z8pMSslQpKM', title: 'CHÚNG TA CỦA HIỆN TẠI | SƠN TÙNG M-TP | AUDIO', channel: 'NTM', duration: 303 },
+  { id: 'chPTKVI4WoY', title: 'Chúng ta của hiện tại #M-TP| Lời nhắn “Thương em...”| Gặp nhau là “duyên phận”|', channel: '2004 Official ♪', duration: 139 },
+  { id: 'PzA5pYZyOqM', title: 'SƠN TÙNG M-TP | CHÚNG TA CỦA HIỆN TẠI | MAKING MV', channel: 'Sơn Tùng M-TP Official', duration: 1221 },
+];
+const LOI_NHO = [
+  { id: 'KKc_RMln5UY', title: 'Đen - Lối Nhỏ ft. Phương Anh Đào (M/V)', channel: 'Đen Vâu Official', duration: 297 },
+  { id: '38vEcpkTE5Y', title: 'Đen - Lối Nhỏ Ft Phương Anh Đào ( M/V ) - Dimer Media [ COVER ĐEN MỚI NHẤT ]', channel: 'Dimer Team', duration: 240 },
+  { id: 'WhiVkOtMFzE', title: 'Đen - Lối Nhỏ ft. Phương Anh Đào MV mới nhất', channel: 'Music Hay', duration: 246 },
+];
+const ANH_SAO = [
+  { id: '9vaLkYElidg', title: 'Ánh Sao Và Bầu Trời - T.R.I x Cá | [Official Audio]', channel: 'T.R.I', duration: 258 },
+  { id: 'MOYRrs_Mv20', title: '[XHTDRLX3] Ánh Sao Và Bầu Trời - Noo Phước Thịnh thổi làn gió mới vào bản HIT của T.R.I x Cá', channel: 'FOREST STUDIO', duration: 247 },
+  { id: 'qlfzaj34Ras', title: 'ÁNH SAO VÀ BẦU TRỜI - T.R.I x CÁ | [LIVE]', channel: 'T.R.I', duration: 245 },
+];
+
+test('the official MV with a short film (891 s) on the artist channel beats a fan upload and the making-of', () => {
+  assert.equal(pickMv(CHUNG_TA, 'Chúng Ta Của Hiện Tại', 'Sơn Tùng M-TP'), 'psZ1g9fMfeo');
+});
+
+test('"(M/V)" in brackets counts, and the lead artist channel matches ("Đen Vâu Official" for "Đen, Phương Anh Đào")', () => {
+  assert.deepEqual(leadArtistWords('Đen, Phương Anh Đào'), ['den']);
+  assert.deepEqual(leadArtistWords('Sơn Tùng M-TP - Topic'), ['son', 'tung', 'm', 'tp']);
+  assert.equal(pickMv(LOI_NHO, 'Lối Nhỏ', 'Đen, Phương Anh Đào'), 'KKc_RMln5UY');
+});
+
+test('a song with only audio, live and TV-show videos gets no clip (the cover drifts)', () => {
+  assert.equal(pickMv(ANH_SAO, 'Ánh Sao Và Bầu Trời', 'T.R.I'), null);
+});
+
+test('when "official mv" finds nothing, the search is asked again without it', async () => {
+  const qs = [];
+  const M = createCanvasMv({
+    search: async (q) => { qs.push(q); return /official mv$/.test(q) ? [] : [{ id: 'Bhg-Gw953b0', title: 'Jack | Hoa Hải Đường | Official Music Video', channel: 'J97', duration: 253 }]; },
+    videoHls: async (id) => ({ url: `https://g/${id}/index.m3u8`, headers: {} }),
+    fetchText: async () => PLAYLIST,
+  });
+  assert.equal((await M.lookup('Hoa Hải Đường', 'Jack')).videoId, 'Bhg-Gw953b0');
+  assert.deepEqual(qs, ['Hoa Hải Đường Jack official mv', 'Hoa Hải Đường Jack']);
 });
 
 function fakes(over = {}) {

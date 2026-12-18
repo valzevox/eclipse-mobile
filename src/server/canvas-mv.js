@@ -10,29 +10,43 @@
 
 const { normalizeText, searchTitle, searchArtist } = require('./canvas-lookup');
 
-const NOT_THE_MV = /\b(remix|lyrics?|karaoke|cover|live|acoustic|instrumental|reaction|audio|visuali[sz]er|360|8d|slowed|reverb|nightcore|sped up|tiktok|piano|guitar|tutorial|dance practice|behind)\b/;
+const NOT_THE_MV = /\b(remix|lyrics?|karaoke|cover|live|acoustic|instrumental|reaction|audio|visuali[sz]er|360|8d|slowed|reverb|nightcore|sped up|tiktok|piano|guitar|tutorial|dance practice|behind|making|teaser|trailer|mashup|fancam|shorts)\b/;
 const LOOKS_LIKE_MV = /\b(mv|m v|music video|official video|official mv)\b/;
+const NOT_A_NAME = new Set(['official', 'vevo', 'music', 'channel', 'tv', 'entertainment', 'records', 'the']);
 
-// the music video among YouTube search results: the song's title in it, none of the other versions (unless the
-// song itself is one), 1.5-10 minutes; then the artist's channel and words like "MV" first
+// the lead artist's name words ("Đen, Phương Anh Đào" -> ["den"], "Sơn Tùng M-TP" -> ["son", "tung", "m", "tp"])
+function leadArtistWords(artist) {
+  const lead = String(searchArtist(artist)).split(/\s*(?:,|&|\bx\b|\bft\.?|\bfeat\.?|\bwith\b)\s*/i)[0];
+  return normalizeText(lead).split(' ').filter((w) => w && !NOT_A_NAME.has(w));
+}
+
+// the music video among YouTube search results (checked against 50 songs, 2026-12-18):
+//  - the song's title in it and none of the other versions (lyric, live, cover, remix, making-of...), unless the song
+//    itself is one ("Song Remix");
+//  - something that says it is the official one: the lead artist's channel ("Đen Vâu Official" for "Đen, ...") or
+//    "MV" / "Music Video" / "Official Video" in the title, brackets included ("Lối Nhỏ ft. ... (M/V)"). A TV-show
+//    performance or a fan upload without those is not taken: then the cover drifts;
+//  - 1.5-10 minutes, or up to 20 for an official MV on the artist's channel (some carry a short film: 891 s);
+//  then the artist's channel and the MV words first, search order last.
 function pickMv(results, title, artist) {
   const t = normalizeText(searchTitle(title));
-  const a = normalizeText(searchArtist(artist));
+  const words = leadArtistWords(artist);
   if (!t || !Array.isArray(results)) return null;
   const allowed = (s) => { const m = s.match(NOT_THE_MV); return !m || t.includes(m[1]); };
   const scored = [];
   for (const r of results) {
     if (!r || typeof r.id !== 'string' || !/^[\w-]{11}$/.test(r.id)) continue;
-    const name = normalizeText(r.title);
+    const name = normalizeText(r.title);                                   // brackets left out
+    const full = normalizeText(String(r.title).replace(/[()[\]<>‹›]/g, ' ')); // brackets kept
+    if (!name.includes(t) && !full.includes(t)) continue;
+    if (!allowed(full)) continue;
+    const channel = normalizeText(r.channel || r.uploader || '').split(' ').filter((w) => w && !NOT_A_NAME.has(w));
+    const ownChannel = words.length > 0 && channel.length > 0 && (words.every((w) => channel.includes(w)) || channel.every((w) => words.includes(w)));
+    const saysMv = LOOKS_LIKE_MV.test(full);
+    if (!ownChannel && !saysMv) continue;
     const dur = Number(r.duration) || 0;
-    if (!name.includes(t) || !allowed(normalizeText(String(r.title).replace(/[()[\]]/g, ' '))) || !allowed(name)) continue;
-    if (dur && (dur < 90 || dur > 600)) continue;
-    const channel = normalizeText(r.channel || r.uploader || '');
-    let score = 0;
-    const ch = channel.replace(/ (official|vevo)$/, '');
-    if (a && ch && (ch.includes(a) || a.includes(ch))) score += 2;
-    if (a && name.includes(a)) score += 1;
-    if (LOOKS_LIKE_MV.test(name)) score += 2;
+    if (dur && (dur < 90 || dur > (ownChannel && saysMv ? 1200 : 600))) continue;
+    const score = (ownChannel ? 2 : 0) + (saysMv ? 2 : 0) + (words.length && words.every((w) => full.includes(w)) ? 1 : 0);
     scored.push({ id: r.id, score, order: scored.length });
   }
   scored.sort((x, y) => y.score - x.score || x.order - y.order);
@@ -73,7 +87,9 @@ function createCanvasMv({ search, videoHls, fetchText, maxIds = 200, maxClips = 
   async function load(key, title, artist) {
     let id = ids.get(key);
     if (id === undefined) {
-      const results = await search(`${searchTitle(title)} ${searchArtist(artist)} official mv`.trim());
+      let results = await search(`${searchTitle(title)} ${searchArtist(artist)} official mv`.trim());
+      // YouTube sometimes answers nothing at all with "official mv" added ("Hoa Hải Đường Jack"): ask without it
+      if (Array.isArray(results) && !results.length) results = await search(`${searchTitle(title)} ${searchArtist(artist)}`.trim());
       if (!Array.isArray(results)) return null; // search failed: ask again next time
       id = pickMv(results, title, artist) || '';
       cap(ids, key, id, maxIds);
@@ -107,4 +123,4 @@ function createCanvasMv({ search, videoHls, fetchText, maxIds = 200, maxClips = 
   return { lookup, playlist, sizes: () => ({ ids: ids.size, clips: clips.size }) };
 }
 
-module.exports = { createCanvasMv, pickMv, middleSegments, buildPlaylist };
+module.exports = { createCanvasMv, leadArtistWords, pickMv, middleSegments, buildPlaylist };
