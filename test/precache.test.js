@@ -78,7 +78,9 @@ test('the Trending row starts the fetch-ahead, cached or fresh', () => {
 });
 
 test('the next song in the queue and gapless also ask for 128 kbps', () => {
-  assert.match(read('src/renderer/app.js'), /&next=1&quality=128`/);
+  const app = read('src/renderer/app.js');
+  assert.match(app, /if \(!canPrecacheTrack\(nextTrack\)\) return;/);
+  assert.match(app, /await precacheTarget\(nextTrack\)[\s\S]{0,200}\$\{precacheQuery\(t\)\}&next=1/);
   assert.match(read('mobile/gapless.js'), /stream-info\?id=[^`]*&quality=128`/);
 });
 
@@ -99,4 +101,15 @@ test('chart songs (am_ ids, a search page) are looked up first and keep the vide
   assert.match(calls[1], /\/api\/prefetch\?url=https%3A%2F%2Fwww\.youtube\.com%2Fwatch%3Fv%3Dzzzzzzzzzzz&id=zzzzzzzzzzz.*quality=128/);
   assert.equal(chart.id, 'zzzzzzzzzzz');
   assert.equal(chart.url, 'https://www.youtube.com/watch?v=zzzzzzzzzzz');
+});
+
+test('the official audio the tap will play is the file fetched ahead', async () => {
+  const { ctx, calls, flush } = loadHome();
+  ctx.resolveAudioMatch = async (t) => (t._audio = { id: 'oooooooooo1', url: 'https://www.youtube.com/watch?v=oooooooooo1', duration: 200 });
+  const t = yt('aaaaaaaaaaa');
+  ctx.precacheTrending([t]);
+  await flush();
+  assert.match(calls[0], /\/api\/prefetch\?url=[^&]*oooooooooo1&id=oooooooooo1&.*duration=200.*quality=128/);
+  assert.equal(t.id, 'aaaaaaaaaaa', 'the song itself is unchanged');
+  assert.equal(t._audio.id, 'oooooooooo1', 'kept on the track for playTrack');
 });

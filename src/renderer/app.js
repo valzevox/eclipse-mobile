@@ -1129,13 +1129,16 @@ document.addEventListener('DOMContentLoaded', async () => {
     // only looks up the one song that plays next, and only near the end of this one. Phones download
     // whole songs to play them, so they start on that halfway through.
     prefetchNextQueueTrackFn = prefetchNextQueueTrack;
-    function prefetchNextQueueTrack() {
+    async function prefetchNextQueueTrack() {
       const nextTrack = state.isShuffle ? planShuffleNext() : (state.queue && state.queue.slice(state.queueIndex + 1).find((t) => !isBlocked(t)));
-      // fetched ahead at ~128 kbps (quality=128), like the Trending songs
-      // a Facebook video streams straight from its own link: there is nothing to look up early
-      if (!nextTrack || nextTrack.platform === 'local' || nextTrack.platform === 'facebook' || !(nextTrack.url || nextTrack.id)) return;
-      const q = `url=${encodeURIComponent(nextTrack.url || '')}&id=${encodeURIComponent(nextTrack.id || '')}&platform=${nextTrack.platform || state.platform}&title=${encodeURIComponent(nextTrack.title || '')}&artist=${encodeURIComponent(nextTrack.artist || '')}&duration=${encodeURIComponent(nextTrack.duration || 0)}&thumbnail=${encodeURIComponent(nextTrack.thumbnail || '')}`;
-      fetch(`http://127.0.0.1:${state.serverPort}/api/${isPhoneApp ? 'stream-info' : 'prefetch'}?${q}&next=1&quality=128`).catch(() => {});
+      // fetched ahead at ~128 kbps (quality=128), like the Trending songs (modules/home.js): chart songs are looked up
+      // first, and the official audio the tap will play is the one fetched. Local, Facebook and TikTok songs are skipped.
+      if (!canPrecacheTrack(nextTrack)) return;
+      try {
+        if (!await resolveChartTrack(nextTrack)) return;
+        const t = await precacheTarget(nextTrack);
+        fetch(`http://127.0.0.1:${state.serverPort}/api/${isPhoneApp ? 'stream-info' : 'prefetch'}?${precacheQuery(t)}&next=1`).catch(() => {});
+      } catch (e) {}
     }
 
     el.nativeAudio.addEventListener('playing', () => {

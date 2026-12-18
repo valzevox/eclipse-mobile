@@ -858,6 +858,13 @@ function trendingPrecachePicks(tracks, currentKey) {
     .slice(0, TRENDING_PRECACHE_COUNT);
 }
 
+// what playTrack will really download: the official audio upload when "Play the official audio" finds one
+// (resolveAudioMatch keeps it on the track, so the tap picks the same file), else the song's own video
+async function precacheTarget(t, signal) {
+  const am = typeof resolveAudioMatch === 'function' ? await resolveAudioMatch(t, signal) : null;
+  return am && am.id ? { ...t, id: am.id, url: am.url || `https://www.youtube.com/watch?v=${am.id}`, duration: am.duration || t.duration } : t;
+}
+
 function precacheQuery(t) {
   return `url=${encodeURIComponent(t.url || '')}&id=${encodeURIComponent(t.id || '')}&platform=${encodeURIComponent(t.platform || state.platform || 'youtube')}&title=${encodeURIComponent(t.title || '')}&artist=${encodeURIComponent(t.artist || '')}&duration=${encodeURIComponent(t.duration || 0)}&thumbnail=${encodeURIComponent(t.thumbnail || '')}&quality=128`;
 }
@@ -874,7 +881,8 @@ function precacheTrending(tracks) {
     trendingPrecacheTimer = null;
     if (run !== trendingPrecacheRun || i >= picks.length || document.body.classList.contains('perf')) return;
     if (await resolveChartTrack(picks[i]) && run === trendingPrecacheRun) {
-      fetch(`http://127.0.0.1:${state.serverPort}/api/prefetch?${precacheQuery(picks[i])}`).catch(() => {});
+      const target = await precacheTarget(picks[i]);
+      if (run === trendingPrecacheRun) fetch(`http://127.0.0.1:${state.serverPort}/api/prefetch?${precacheQuery(target)}`).catch(() => {});
     }
     if (run === trendingPrecacheRun) trendingPrecacheTimer = setTimeout(() => step(i + 1), TRENDING_PRECACHE_GAP_MS);
   };
