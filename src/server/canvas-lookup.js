@@ -52,15 +52,55 @@ const isVideoPreview = (u) => typeof u === 'string' && /^https:\/\//i.test(u) &&
 
 // What YouTube adds to titles and channel names, which makes iTunes find nothing:
 // "Dynamite (Official MV)", "Song [Lyric Video]", "Song ft. X", "Song | Album", "The Weeknd - Topic", "SomeoneVEVO".
-function searchTitle(title) {
+// one part of a title, without its tags ("(Official MV)", "[Lyric Video]", "feat. X", "- Official Audio")
+function cleanSegment(title) {
   return String(title || '')
     .replace(/\s*[([][^)\]]*\b(official|mv|m\/v|video|audio|lyrics?|visuali[sz]er|live|performance|4k|hd|hq|remaster(ed)?)\b[^)\]]*[)\]]/gi, ' ')
     .replace(/\s*[([]\s*(feat|ft)\.?\s[^)\]]*[)\]]/gi, ' ')
+    // release variants: "Seven - Explicit Ver.", "(Clean)", "- Radio Edit", "(Chill Version)"
+    .replace(/\s*[([][^)\]]*\b(explicit|clean|radio edit|ver\.?|version|edit)\b[^)\]]*[)\]]/gi, ' ')
+    .replace(/\s+-\s+[^-|]*\b(explicit|clean|radio edit|ver\.?|version)\b[^-|]*$/i, ' ')
     .replace(/\s+(feat|ft)\.?\s.*$/i, ' ')
-    .replace(/\s+\|.*$/, ' ')
     .replace(/\s+-\s+(official|lyrics?|audio|video).*$/i, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+const TAG_WORDS = new Set(['official', 'music', 'video', 'mv', 'm', 'v', 'lyric', 'lyrics', 'audio', 'hd', '4k', 'visualizer', 'full', 'ver', 'version', 'performance', 'vietsub', 'live', 'color', 'coded']);
+const NOT_NAME_WORDS = new Set(['official', 'vevo', 'music', 'channel', 'tv', 'entertainment', 'records', 'the']);
+
+function artistWordsOf(artist) {
+  return normalizeText(searchArtist(artist)).split(' ').filter((w) => w && !NOT_NAME_WORDS.has(w));
+}
+
+// The song's own name in a YouTube title. Uploads put it in any "|" part: "LẠC TRÔI | OFFICIAL MUSIC VIDEO | SƠN TÙNG
+// M-TP", "SƠN TÙNG M-TP | CHÚNG TA CỦA HIỆN TẠI | OFFICIAL MV", "BẠC PHẬN | ICM x JACK | OFFICIAL MV". Taking only what
+// came before the first "|" left "SƠN TÙNG M-TP", which matched every one of his videos (all four songs got SUPERCAR).
+// Parts that are only tags, or only the artist (the channel's words, or names joined with x / ft / & that include it),
+// are left out; when nothing is left the parts stay.
+function titleSegments(title, artist) {
+  const parts = String(title || '').split(/\s*[|｜]\s*/).map(cleanSegment).filter(Boolean);
+  const words = artistWordsOf(artist);
+  const tagOnly = (p) => normalizeText(p).split(' ').every((w) => !w || TAG_WORDS.has(w));
+  const artistLike = (p) => {
+    const w = normalizeText(p).split(' ').filter(Boolean);
+    if (!words.length || !w.length) return false;
+    if (w.every((x) => words.includes(x) || ['x', 'ft', 'feat', 'and'].includes(x))) return true;
+    return /\s(x|ft\.?|feat\.?)\s|&|,/i.test(p) && w.some((x) => words.includes(x));
+  };
+  // a tag glued to the end of the name ("CHÚNG TA CỦA HIỆN TẠI AUDIO") is not part of it
+  const trimTags = (p) => {
+    const w = p.split(/\s+/);
+    while (w.length > 1 && TAG_WORDS.has(normalizeText(w[w.length - 1]))) w.pop();
+    return w.join(' ');
+  };
+  const named = parts.filter((p) => !tagOnly(p)).map(trimTags);
+  const song = named.filter((p) => !artistLike(p));
+  return song.length ? song : named;
+}
+
+function searchTitle(title, artist = '') {
+  return titleSegments(title, artist).join(' ').replace(/\s+/g, ' ').trim();
 }
 
 function searchArtist(artist) {
@@ -121,7 +161,7 @@ function createCanvasLookup({ fetchJson = fetchItunesJson, max = 200, now = Date
     if (cache.has(key)) return remember(key, cache.get(key));
     const thumb = vid ? `https://i.ytimg.com/vi/${vid}/hqdefault.jpg` : null;
     const fallback = { success: true, canvasUrl: thumb, isVideo: false };
-    const t = searchTitle(title) || title;
+    const t = searchTitle(title, artist) || title;
     const a = searchArtist(artist);
     if (!t) return fallback;
 
@@ -146,4 +186,4 @@ function createCanvasLookup({ fetchJson = fetchItunesJson, max = 200, now = Date
   return { lookup, size: () => cache.size };
 }
 
-module.exports = { createCanvasLookup, isMatch, normalizeText, upgradeArtwork, isVideoPreview, searchTitle, searchArtist };
+module.exports = { createCanvasLookup, isMatch, normalizeText, upgradeArtwork, isVideoPreview, searchTitle, searchArtist, titleSegments, cleanSegment };

@@ -130,7 +130,7 @@ test('a failed search or download is not remembered; a song with no MV is', asyn
   let fail = true;
   const f = fakes({ search: async () => (fail ? null : LAC_TROI) });
   const M = createCanvasMv(f.opts);
-  assert.equal((await M.lookup('Lạc Trôi', 'Sơn Tùng M-TP')).playlistUrl, null);
+  assert.deepEqual(await M.lookup('Lạc Trôi', 'Sơn Tùng M-TP'), { success: false, playlistUrl: null });
   assert.equal(M.sizes().ids, 0);
   fail = false;
   assert.ok((await M.lookup('Lạc Trôi', 'Sơn Tùng M-TP')).playlistUrl);
@@ -142,7 +142,10 @@ test('a failed search or download is not remembered; a song with no MV is', asyn
   await none.lookup('Chạy Ngay Đi', 'Sơn Tùng M-TP');
   assert.equal(g.calls.search, 1);
   const thrown = createCanvasMv(fakes({ videoHls: async () => { throw new Error('LOGIN_REQUIRED'); } }).opts);
-  assert.deepEqual(await thrown.lookup('Lạc Trôi', 'Sơn Tùng M-TP'), { success: true, playlistUrl: null });
+  // no answer this time (YouTube refused): success:false, so the page asks again later
+  assert.deepEqual(await thrown.lookup('Lạc Trôi', 'Sơn Tùng M-TP'), { success: false, playlistUrl: null });
+  // a real "no music video" answer stays success:true
+  assert.deepEqual(await none.lookup('Chạy Ngay Đi', 'Sơn Tùng M-TP'), { success: true, playlistUrl: null });
 });
 
 test('the page asks only when the clip would play: sheet open, Wi-Fi, enough memory, no iTunes video', () => {
@@ -165,4 +168,139 @@ test('wired in: server routes, the phone YouTube client, hls.js with small buffe
   assert.match(page, /maxBufferSize: 4 \* 1000 \* 1000/);
   assert.match(page, /hls\.destroy\(\)/);
   assert.match(page, /loader: makeFetchLoader\(\)/, 'hls.js XHR gets status 0 under CapacitorHttp: fetch is used');
+});
+
+// real YouTube search, 2026-12-18 (title as the app had it from a YouTube upload)
+const HAI_MUOI_HAI = [
+  { id: 'rThHfQhaLUs', title: "hai mươi hai - hứa kim tuyền x amee (from album 'Colours') (lyrics video)", channel: 'Hứa Kim Tuyền', duration: 245 },
+  { id: 'n2iFnPaAsnU', title: "hai mươi hai (22) - amee x hứa kim tuyền (from album 'Colours')", channel: 'Hứa Kim Tuyền', duration: 426 },
+  { id: 'br7NVnnOKqw', title: 'Hai Mươi Hai (22) - AMEE ft. Hứa Kim Tuyền x Quanvrox 「Lo - Fi Ver.」/ Official Lyric Video', channel: 'Quanvrox Music', duration: 271 },
+  { id: 'vgwTnGhLD8c', title: 'hai mươi hai ( 22 ) - Amee I Lyrics', channel: "Dale's music", duration: 235 },
+  { id: 'byXweSvPOIg', title: 'từ 1 sẽ thành 2 - KAI ĐINH x AMEE | OFFICIAL MV', channel: 'Kai Dinh Official', duration: 255 },
+];
+
+test('"song - artist x artist" titles match the music video that lists the artists the other way round', () => {
+  const M = require('../src/server/canvas-mv');
+  assert.equal(M.songPart("hai mươi hai - hứa kim tuyền x amee (from album 'Colours') (lyrics video)", M.leadArtistWords('Hứa Kim Tuyền')), 'hai muoi hai');
+  assert.equal(M.songPart('Sơn Tùng M-TP - Lạc Trôi', M.leadArtistWords('Sơn Tùng M-TP')), 'lac troi');
+  // no artist on either side: the whole title is kept
+  assert.deepEqual(M.songParts('Như Một Người Rưng - Chủ Tịch Mai x Giám Đốc Hà | Official M/V', 'OSAD Official and Hà An Huy Official', M.leadArtistWords('OSAD Official and Hà An Huy Official')), ['nhu mot nguoi rung chu tich mai x giam doc ha']);
+  assert.equal(M.pickMv(HAI_MUOI_HAI, "hai mươi hai - hứa kim tuyền x amee (from album 'Colours') (lyrics video)", 'Hứa Kim Tuyền'), 'n2iFnPaAsnU');
+});
+
+test('Như Một Người Rưng: the official M/V for every way the app names it', () => {
+  const M = require('../src/server/canvas-mv');
+  const R = [
+    { id: 'hGu7BVQy5G0', title: 'Như Một Người Rưng - Chủ Tịch Mai x Giám Đốc Hà | Official M/V', channel: 'OSAD Official and Hà An Huy Official', duration: 180 },
+    { id: 'Azxg4VMJzPs', title: 'Như Một Người Rưng - OSAD, Hà An Huy (Color Coded Lyrics)', channel: 'DEUN', duration: 174 },
+    { id: 'RyNsBuqeUVQ', title: 'Như Một Người Rưng - Chủ Tịch Mai x Giám Đốc Hà (Duzme Remix) / Audio Lyrics', channel: 'Duzme Music', duration: 284 },
+  ];
+  for (const [t, a] of [['Như Một Người Rưng - Chủ Tịch Mai x Giám Đốc Hà | Official M/V', 'OSAD Official and Hà An Huy Official'], ['Như Một Người Rưng', 'OSAD & Hà An Huy'], ['Như Một Người Rưng', 'OSAD, Hà An Huy'], ['Như Một Người Rưng (Chủ Tịch Mai x Giám Đốc Hà)', 'OSAD & Hà An Huy']]) {
+    assert.equal(M.pickMv(R, t, a), 'hGu7BVQy5G0', `${t} / ${a}`);
+  }
+});
+
+test('the page recovers: a failed video falls back to the music video, a lookup with no answer is asked again', () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '../src/renderer/features/canvas-bg.js'), 'utf8');
+  assert.match(src, /addEventListener\('error', \(\) => \{ if \(video\.getAttribute\('src'\) \|\| hls\) videoFailed\(\); \}\)/);
+  assert.match(src, /if \(info && info\.fatal\) videoFailed\(\)/);
+  assert.match(src, /mv = kind === 'file' \|\| kind === 'hls' \? 'wanted' : mv/);
+  assert.match(src, /else if \(!j \|\| j\.success === false\) retryLater\(/);
+  assert.match(src, /const MAX_FAILS = 2;/);
+  assert.match(src, /fails = 0;\s*\n\s*clearTimeout\(retryTimer\);/);
+});
+
+test('"ARTIST | SONG | OFFICIAL MV" titles: the song part is matched, not the artist (they all got SUPERCAR)', () => {
+  const M = require('../src/server/canvas-mv');
+  const L = require('../src/server/canvas-lookup');
+  const SUPERCAR = { id: 'KIvToUOc2Tc', title: 'SON TUNG M-TP | SUPERCAR | OFFICIAL MUSIC VIDEO', channel: 'Sơn Tùng M-TP Official', duration: 260 };
+  const songs = [
+    ['SƠN TÙNG M-TP | CHÚNG TA CỦA HIỆN TẠI | OFFICIAL MUSIC VIDEO', 'psBzjDFlu8I', 'chung ta cua hien tai'],
+    ['SƠN TÙNG M-TP | HÃY TRAO CHO ANH ft. Snoop Dogg | Official MV', 'knW7-x7Y7RE', 'hay trao cho anh'],
+    ['SƠN TÙNG M-TP | CÓ CHẮC YÊU LÀ ĐÂY | OFFICIAL MUSIC VIDEO', '5ZU7OWWNkD8', 'co chac yeu la day'],
+    ['SƠN TÙNG M-TP | MUỘN RỒI MÀ SAO CÒN | OFFICIAL MUSIC VIDEO', 'xypzmu5mMPY', 'muon roi ma sao con'],
+  ];
+  for (const [title, id, song] of songs) {
+    assert.deepEqual(L.titleSegments(title, 'Sơn Tùng M-TP Official').map(L.normalizeText), [song], title);
+    const own = { id, title, channel: 'Sơn Tùng M-TP Official', duration: 300 };
+    assert.equal(M.pickMv([SUPERCAR, own], title, 'Sơn Tùng M-TP Official'), id, title);
+    assert.equal(M.pickMv([SUPERCAR], title, 'Sơn Tùng M-TP Official'), null, 'never another song');
+  }
+  // the song first, then the artist(s)
+  assert.deepEqual(L.titleSegments('LẠC TRÔI | OFFICIAL MUSIC VIDEO | SƠN TÙNG M-TP', 'Sơn Tùng M-TP Official'), ['LẠC TRÔI']);
+  assert.deepEqual(L.titleSegments('BẠC PHẬN | ICM x JACK | OFFICIAL MV', 'ICM Entertainment'), ['BẠC PHẬN']);
+  // an artist not named like the channel stays a required part: "Hoa Trong Đá" is not "Hoa Hải Đường"
+  const HOA = { id: 'Bhg-Gw953b0', title: 'Jack | Hoa Hải Đường | Official Music Video', channel: 'J97', duration: 280 };
+  const OTHER = { id: 'FNbT75NoaAI', title: 'JACK - J97 | HOA TRONG ĐÁ | Official Music Video - Album TAM', channel: 'J97', duration: 280 };
+  assert.equal(M.pickMv([OTHER, HOA], 'Jack | Hoa Hải Đường | Official Music Video', 'J97'), 'Bhg-Gw953b0');
+  assert.equal(M.pickMv([OTHER], 'Jack | Hoa Hải Đường | Official Music Video', 'J97'), null);
+  // and the iTunes search no longer asks for "SƠN TÙNG M-TP Sơn Tùng M-TP"
+  assert.equal(L.searchTitle('SƠN TÙNG M-TP | CHÚNG TA CỦA HIỆN TẠI | OFFICIAL MUSIC VIDEO', 'Sơn Tùng M-TP Official'), 'CHÚNG TA CỦA HIỆN TẠI');
+});
+
+test('Vietnamese behind-the-scenes, parody and lyric uploads are not the MV (Hoa Hải Đường got "Hậu trường MV")', () => {
+  const M = require('../src/server/canvas-mv');
+  // real YouTube search, 2026-12-18
+  const R = [
+    { id: 'm6GRedjXJLI', title: 'Hậu trường MV Hoa Hải Đường | Jack - J97', channel: 'J97', duration: 494 },
+    { id: 'Goiciv4lwSE', title: 'Jack | Hoa Hải Đường | MV CHẾ', channel: 'MT fusion', duration: 161 },
+    { id: 'EwAyY8FTXUU', title: 'Jack | Hoa Hải Đường | Official Teaser', channel: 'J97', duration: 32 },
+    { id: 'Bhg-Gw953b0', title: 'Jack | Hoa Hải Đường | Official Music Video', channel: 'J97', duration: 253 },
+  ];
+  assert.equal(M.pickMv(R, 'Jack | Hoa Hải Đường | Official Music Video', 'J97'), 'Bhg-Gw953b0');
+  assert.equal(M.pickMv(R.slice(0, 3), 'Jack | Hoa Hải Đường | Official Music Video', 'J97'), null);
+});
+
+test('award shows, "- Topic" audio tracks and release variants (YT Music titles, 2026-12-18)', () => {
+  const M = require('../src/server/canvas-mv');
+  const L = require('../src/server/canvas-lookup');
+  const SHY = [
+    { id: 'zGCAGWdXHPM', title: 'NewJeans (뉴진스) 2023 Billboard Music Awards (Super Shy+OMG)', channel: 'NewJeans', duration: 300 },
+    { id: 'ArmDp-zijuc', title: "NewJeans (뉴진스) 'Super Shy' Official MV", channel: 'HYBE LABELS', duration: 200 },
+  ];
+  assert.equal(M.pickMv(SHY, 'Super Shy', 'NewJeans'), 'ArmDp-zijuc');
+  assert.equal(M.pickMv([{ id: '0atwXS2fStI', title: 'Hai Thằng Bịp', channel: 'Mason Nguyen - Topic', duration: 200 }], 'Hai Thằng Bịp (feat. 24k.Right & Hipz)', 'Mason Nguyen'), null);
+  assert.equal(L.searchTitle('Seven - Explicit Ver. (feat. Latto)', 'Jung Kook'), 'Seven');
+  assert.equal(L.searchTitle('Cupid (Twin Version)', 'FIFTY FIFTY'), 'Cupid');
+  assert.equal(M.pickMv([{ id: 'QU9c0053UAU', title: "정국 (Jung Kook) 'Seven (feat. Latto)' Official MV", channel: 'HYBE LABELS', duration: 230 }], 'Seven - Explicit Ver. (feat. Latto)', 'Jung Kook'), 'QU9c0053UAU');
+});
+
+test('the channel of a credited artist counts: "Hai Mươi Hai (22) - AMEE x Hứa Kim Tuyền" by AMEE, MV on Hứa Kim Tuyền\'s channel', () => {
+  const M = require('../src/server/canvas-mv');
+  assert.equal(M.pickMv(HAI_MUOI_HAI, 'Hai Mươi Hai (22) - AMEE x Hứa Kim Tuyền', 'AMEE'), 'n2iFnPaAsnU');
+  // a channel named like the song itself is not an artist's channel
+  assert.equal(M.pickMv([{ id: 'aaaaaaaaaaa', title: 'Lạc Trôi', channel: 'Lạc Trôi', duration: 250 }], 'Lạc Trôi', 'Sơn Tùng M-TP'), null);
+});
+
+test('YT Music titles: a credited uploader in the video title counts, a bare audio track does not (2026-12-18)', () => {
+  const M = require('../src/server/canvas-mv');
+  assert.equal(M.pickMv(HAI_MUOI_HAI, 'HAI MƯƠI HAI', 'AMEE'), 'n2iFnPaAsnU');
+  // the phone's search names the "- Topic" channel without "- Topic"
+  const BIP = [
+    { id: '0atwXS2fStI', title: 'Hai Thằng Bịp', channel: 'Mason Nguyễn', duration: 178 },
+    { id: 'g7BJrg7xNjA', title: 'Mason Nguyễn ft. 24K.Right (prod. by Hipz) - HAI THẰNG BỊP (Lyrics)', channel: 'PushinP Lyrics', duration: 178 },
+  ];
+  assert.equal(M.pickMv(BIP, 'Hai Thằng Bịp (feat. 24k.Right & Hipz)', 'Mason Nguyen'), null);
+});
+
+test('a festival channel named in the title is not a credited artist (Exit Sign got the GENfest stage)', () => {
+  const M = require('../src/server/canvas-mv');
+  const R = [{ id: 'iFNTUO6-Pbw', title: 'EXIT SIGN - HIEUTHUHAI | GENfest Presents MBILLION 2025 | @HIEUTHUHAIOFFICIAL', channel: 'GENfest', duration: 297 }];
+  assert.equal(M.pickMv(R, 'HIEUTHUHAI - Exit Sign (prod. by Kewtiie) ft. marzuz [Official Lyric Video]', 'HIEUTHUHAI'), null);
+  assert.equal(M.pickMv(R, 'Exit Sign', 'HIEUTHUHAI & marzuz'), null);
+  assert.equal(M.pickMv(HAI_MUOI_HAI, 'HAI MƯƠI HAI', 'AMEE'), 'n2iFnPaAsnU');
+});
+
+test('a lyric re-upload playing is not taken as the MV ("CHÚNG TA CỦA HIỆN TẠI AUDIO | LYRICS VIDEO")', () => {
+  const M = require('../src/server/canvas-mv');
+  const L = require('../src/server/canvas-lookup');
+  const title = 'SƠN TÙNG M-TP | CHÚNG TA CỦA HIỆN TẠI AUDIO | LYRICS VIDEO';
+  assert.deepEqual(L.titleSegments(title, 'Chill Chill'), ['SƠN TÙNG M-TP', 'CHÚNG TA CỦA HIỆN TẠI']);
+  const R = [
+    { id: '6Dm4CjOlsgg', title, channel: 'Chill Chill', duration: 300 },
+    { id: 'psZ1g9fMfeo', title: 'SƠN TÙNG M-TP | CHÚNG TA CỦA HIỆN TẠI | OFFICIAL MUSIC VIDEO', channel: 'Sơn Tùng M-TP Official', duration: 891 },
+  ];
+  assert.equal(M.pickMv(R, title, 'Chill Chill'), 'psZ1g9fMfeo');
+  // a song that is itself a remix still takes the remix video
+  assert.equal(M.pickMv([{ id: 'bbbbbbbbbbb', title: 'Song Remix (Official MV)', channel: 'A', duration: 200 }], 'Song Remix', 'A'), 'bbbbbbbbbbb');
 });

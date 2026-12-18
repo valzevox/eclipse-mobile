@@ -76,6 +76,10 @@
   let asked = 0;
   let videoKind = '';  // 'file' (iTunes preview) | 'hls' (music-video clip from the in-app server)
   let mv = 'no';       // 'wanted' | 'asking' | 'no'
+  let fails = 0;       // videos that failed / lookups without an answer, for this song
+  let retryTimer = 0;
+  const MAX_FAILS = 2;
+  const RETRY_MS = 15000;
   let hls = null;
   const hlsOk = () => !!(root.Hls && typeof root.Hls.isSupported === 'function' && root.Hls.isSupported());
 
@@ -99,7 +103,7 @@
     video.addEventListener('timeupdate', () => { if (loopBack(video.currentTime, video.duration)) video.currentTime = 0; });
     video.addEventListener('ended', () => { video.currentTime = 0; video.play().catch(() => {}); });
     video.addEventListener('playing', () => layer && layer.classList.add('has-video'));
-    video.addEventListener('error', () => dropVideo());
+    video.addEventListener('error', () => { if (video.getAttribute('src') || hls) videoFailed(); });
     layer.appendChild(cover);
     layer.appendChild(video);
     panel.insertBefore(layer, panel.firstChild);
@@ -127,6 +131,25 @@
 
   // hls.js loads with XMLHttpRequest, which the app's CapacitorHttp patch answers with status 0 for 127.0.0.1;
   // its fetch (native networking) works, binary included. A minimal hls.js loader on fetch:
+  // A video that fails to play is not the end for this song (that made the background come and go): the music
+  // video replaces a broken iTunes file, and a clip whose links failed (flaky Wi-Fi, a playlist the server let go
+  // after an hour) is asked for again, which builds fresh links. At most MAX_FAILS times per song.
+  function videoFailed() {
+    const kind = videoKind;
+    dropVideo();
+    if (++fails > MAX_FAILS) { sync(); return; }
+    mv = kind === 'file' || kind === 'hls' ? 'wanted' : mv;
+    sync();
+  }
+
+  // a lookup that got no answer (network, server busy) is tried again a little later; "no video" answers are final
+  function retryLater(forKey, fn) {
+    if (fails >= MAX_FAILS) return;
+    fails++;
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(() => { if (forKey === key) fn(); }, RETRY_MS);
+  }
+
   function makeFetchLoader() {
     return class FetchLoader {
       constructor() {
@@ -159,7 +182,7 @@
   function loadVideo() {
     if (videoKind === 'hls') {
       hls = new root.Hls({ loader: makeFetchLoader(), enableWorker: false, maxBufferLength: 20, maxMaxBufferLength: 20, maxBufferSize: 4 * 1000 * 1000, backBufferLength: 0, startPosition: 0 });
-      hls.on(root.Hls.Events.ERROR, (evt, info) => { if (info && info.fatal) dropVideo(); });
+      hls.on(root.Hls.Events.ERROR, (evt, info) => { if (info && info.fatal) videoFailed(); });
       hls.loadSource(videoUrl);
       hls.attachMedia(video);
     } else {
@@ -176,7 +199,11 @@
       const j = r.ok ? await r.json() : null;
       if (forKey !== key) return;
       if (j && j.playlistUrl) { videoUrl = `${c.base()}${j.playlistUrl}`; videoKind = 'hls'; }
-    } catch (e) { /* fail-soft */ }
+      // the server answers success:false when its search failed (not cached there either): ask again later
+      else if (!j || j.success === false) retryLater(forKey, () => { mv = 'wanted'; sync(); });
+    } catch (e) {
+      if (forKey === key) retryLater(forKey, () => { mv = 'wanted'; sync(); });
+    }
     if (forKey === key) { mv = 'no'; sync(); }
   }
 
@@ -230,6 +257,8 @@
     if (loaded) releaseDecoder();
     dropVideo();
     mv = 'no';
+    fails = 0;
+    clearTimeout(retryTimer);
     if (cover) cover.style.backgroundImage = t && t.thumbnail ? `url("${String(t.thumbnail).replace(/"/g, '%22')}")` : '';
     if (!isOn(read(KEY_ON)) || !canLookUp(t)) { sync(); return; }
     const c = root.EclipseCore;
@@ -241,7 +270,12 @@
       if (mine !== asked) return;
       if (j && j.isVideo && j.canvasUrl) { videoUrl = j.canvasUrl; videoKind = 'file'; } else if (j) mv = 'wanted';
       if (j && !j.isVideo && j.canvasUrl && cover && !(t && t.thumbnail)) cover.style.backgroundImage = `url("${String(j.canvasUrl).replace(/"/g, '%22')}")`;
-    } catch (e) { /* fail-soft: the cover stays */ }
+      // no answer at all: the music video can still be asked for
+      if (!j) mv = 'wanted';
+    } catch (e) {
+      // the in-app server did not answer (busy starting a song): the music video is asked for instead of giving up
+      if (mine === asked) mv = 'wanted';
+    }
     sync();
   }
 
