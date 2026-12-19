@@ -76,7 +76,9 @@
     // " I Descendants of the Sun OST Part.7": a capital I or small l standing in for "|" before the drama/OST note
     let song0 = String(title || '');
     for (let m; (m = LEAD_TAG.exec(song0)) && m[1].split(/[\s/+&,|·.-]+/).filter(Boolean).every((w) => isNoise(w));) song0 = song0.slice(m[0].length);
-    let song = song0.replace(/\s+[Il]\s+(?=[^|｜]*\b(?:OST|O\.S\.T|Part\.?\s*\d+|Drama)\b)/i, ' | ');
+    let song = song0.replace(/\s+[Il]\s+(?=[^|｜]*\b(?:OST|O\.S\.T|Part\.?\s*\d+|Drama)\b)/i, ' | ')
+      // "Không Thể Say (prod. by Kewtiie) l Official Video": the same stand-in before the video note
+      .replace(/\s+[Il]\s+(?=(?:official|music\s+video|lyric\s+video|mv|m\/v)\b)/i, ' | ');
     let fromTitle = '';
     let swapped = null;
     const extraArtists = [];
@@ -136,8 +138,16 @@
             continue;
           }
         }
-        if (matchesChannel(seg) || splitArtists(seg).length > 1) artistSegs.push(seg);
+        // "HÃY TRAO CHO ANH ft. Snoop Dogg" next to "SƠN TÙNG M-TP": a song with a guest, not a list of artists
+        const beforeFeat = seg.split(/\s+(?:feat\.?|ft\.?|featuring)\s+/i)[0];
+        const songWithGuest = beforeFeat !== seg && !matchesChannel(beforeFeat) && splitArtists(beforeFeat).length === 1;
+        if (!songWithGuest && (matchesChannel(seg) || splitArtists(seg).length > 1)) artistSegs.push(seg);
         else titleSegs.push(seg);
+      }
+      // every part looked like artists: the one that is not the channel is the song
+      if (!titleSegs.length && firstCh) {
+        const notCh = artistSegs.filter((s) => !matchesChannel(s));
+        if (notCh.length === 1) { titleSegs.push(notCh[0]); artistSegs.splice(artistSegs.indexOf(notCh[0]), 1); }
       }
       song = titleSegs.find((s) => !DASH.test(s)) || titleSegs[0] || segs[0] || song;
       // "Thời Không Sai Lệch - Ngải Thần | 错位时空": the original-script title is tried anyway (below); the
