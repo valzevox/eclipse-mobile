@@ -481,6 +481,12 @@ function applyVisualEffects() {
   syncVisualSettingsUI();
 }
 
+// i.ytimg.com answers a missing cover with a 120x90 grey picture instead of an error
+function isYoutubePlaceholderArt(img) {
+  if (!img || img.naturalWidth !== 120 || img.naturalHeight !== 90) return false;
+  return /i\.ytimg\.com\/vi\/[^/]+\/(maxresdefault|sddefault|hqdefault|mqdefault|hq720)\b/.test(img.getAttribute('src') || '');
+}
+
 function updateNowPlayingUI(track) {
   window.dispatchEvent(new CustomEvent('eclipse:track', { detail: track }));
   if (el.playbarTitle) el.playbarTitle.textContent = track.title || 'Untitled';
@@ -491,6 +497,8 @@ function updateNowPlayingUI(track) {
   if (thumb) {
     if (el.playbarArtwork) {
       el.playbarArtwork.onload = () => {
+        // YouTube answers a missing picture with a 120x90 grey placeholder that loads fine: treat it as dead
+        if (isYoutubePlaceholderArt(el.playbarArtwork) && el.playbarArtwork.onerror) { el.playbarArtwork.onerror(); return; }
         // a fallback that loaded replaces the song's dead cover for good
         const shown = el.playbarArtwork.getAttribute('src') || '';
         if (el.playbarArtwork.__artTrack === track && shown !== thumb) rememberTrackArt(getTrackCanonicalId(track), shown);
@@ -520,6 +528,9 @@ function updateNowPlayingUI(track) {
     }
     if (el.artworkFallback) el.artworkFallback.style.display = 'none';
     if (el.rightPanelCover) {
+      el.rightPanelCover.onload = () => {
+        if (isYoutubePlaceholderArt(el.rightPanelCover) && el.rightPanelCover.onerror) el.rightPanelCover.onerror();
+      };
       swapArtwork(el.rightPanelCover, thumb);
       el.rightPanelCover.onerror = () => {
         const next = nextPlayerArt(track, el.rightPanelCover);

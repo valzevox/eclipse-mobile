@@ -46,10 +46,32 @@ async function hubCached(pool) {
     .map((c) => known.get(c.id) || { id: c.id, platform: c.platform, title: c.title, artist: c.artist, thumbnail: c.thumbnail || c.localThumbnail, duration: Number(c.duration) || 0 });
 }
 
+// songs the hub lists: favorites, playlists, history and Encore plays (blocked songs out)
+function hubSongPool() {
+  const keyOf = (t) => (typeof getTrackCanonicalId === 'function' && getTrackCanonicalId(t)) || t.id || `${t.artist || ''}::${t.title || ''}`;
+  const byKey = new Map();
+  const add = (t) => {
+    if (!t || !t.title) return null;
+    if (typeof isBlocked === 'function' && isBlocked(t)) return null;
+    const k = keyOf(t);
+    if (!byKey.has(k)) byKey.set(k, { track: t, playCount: 0, lastPlayedAt: Number(t.playedAt) || 0 });
+    return byKey.get(k);
+  };
+  [state.favorites, ...(state.playlists || []).map((p) => p && p.tracks), state.history].forEach((list) => (Array.isArray(list) ? list : []).forEach(add));
+  const plays = (window.EclipseEncore && typeof window.EclipseEncore.playsByTrack === 'function') ? window.EclipseEncore.playsByTrack() : new Map();
+  for (const v of plays.values()) {
+    const e = v && add(v.track);
+    if (!e) continue;
+    e.playCount += Number(v.plays) || 0;
+    e.lastPlayedAt = Math.max(e.lastPlayedAt, Number(v.lastAt) || 0);
+  }
+  return [...byKey.values()];
+}
+
 async function refreshLibraryHub() {
   if (!document.getElementById('library-auto-hub') || state.currentView !== 'favorites') return;
   const run = ++hubRun;
-  const pool = smartSongPool();
+  const pool = hubSongPool();
   hubLists.top = pool.filter((f) => f.playCount > 0).sort((a, b) => b.playCount - a.playCount || b.lastPlayedAt - a.lastPlayedAt).slice(0, 50).map((f) => f.track);
   paintLibraryHub();
   const cached = await hubCached(pool).catch(() => hubLists.cached || []);

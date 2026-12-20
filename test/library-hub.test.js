@@ -11,11 +11,13 @@ function hub({ favorites = [], pool = [], cached = [], files = [] }) {
   const nodes = {};
   const node = (id) => (nodes[id] = nodes[id] || { id, textContent: '', remove() {} });
   const ctx = {
-    state: { favorites, currentView: 'favorites', serverPort: 1 }, el: {}, console, Set, Map,
+    // the real hubSongPool() reads history and Encore plays (no stand-in: a stand-in hid that the pool function was gone)
+    state: { favorites, history: pool.map((p) => p.track), currentView: 'favorites', serverPort: 1 }, el: {}, console, Set, Map,
+    window: { EclipseEncore: { playsByTrack: () => new Map(pool.filter((p) => p.playCount).map((p) => [p.track.id, { track: p.track, plays: p.playCount, lastAt: p.lastPlayedAt }])) } },
     document: { getElementById: (id) => (/^auto-count-|library-auto-hub/.test(id) ? node(id) : null), querySelector: () => null, querySelectorAll: () => [] },
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     fetch: async () => ({ json: async () => ({ success: true, tracks: cached }) }),
-    smartSongPool: () => pool, safeArray: () => [], getTrackCanonicalId: (t) => `${t.platform}:${t.id}`,
+    safeArray: () => [], getTrackCanonicalId: (t) => `${t.platform}:${t.id}`,
     downloadedInFolder: async (l) => l.map((t) => files.includes(`${t.artist} - ${t.title}`)),
   };
   vm.createContext(ctx);

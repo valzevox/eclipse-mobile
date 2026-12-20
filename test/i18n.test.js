@@ -223,3 +223,11 @@ test('EclipseI18n.lang follows setLang (it used to stay at the startup language,
   assert.equal(store.get(I18n.KEY), 'en');
   assert.equal(api.T('Settings'), 'Settings');
 });
+
+test('fixed Vietnamese words win over the machine translation (Block artist is not "Khối nghệ sĩ")', () => {
+  const core = require('../src/renderer/ui/i18n.js');
+  assert.equal(core.fixedFor('vi', 'Block artist'), 'Chặn nghệ sĩ');
+  assert.equal(core.fixedFor('vi-VN', 'Unblock song'), 'Bỏ chặn bài hát');
+  assert.equal(core.fixedFor('en', 'Block artist'), undefined);
+  assert.equal(core.fixedFor('vi', 'toString'), undefined);
+});

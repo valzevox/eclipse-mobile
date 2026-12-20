@@ -773,7 +773,13 @@ function swapArtwork(img, src) {
     void img.offsetWidth;
     img.classList.add('art-in');
   };
-  pre.decode().then(commit, commit);
+  // decode() can stay pending for ever (seen with a 404 cover from i.ytimg.com): load, error or 1.5 s also go ahead
+  let committed = false;
+  const go = () => { if (committed) return; committed = true; commit(); };
+  pre.onload = go;
+  pre.onerror = go;
+  setTimeout(go, 1500);
+  pre.decode().then(go, go);
 }
 
 // Colours the drawer with a soft glow from the cover's own palette (cheap stand-in for the old blurred banner).

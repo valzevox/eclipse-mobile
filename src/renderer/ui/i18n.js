@@ -30,9 +30,20 @@
   const MAX_LEN = 500;
   // names that stay as they are in every language
   const KEEP = new Set(['eclipse', 'encore', 'youtube', 'youtube music', 'soundcloud', 'spotify', 'apple music', 'deezer', 'itunes',
-    'last.fm', 'lrclib', 'musixmatch', 'genius', 'netease', 'google sans', 'sf pro', 'peerjs', 'yt-dlp', 'ffmpeg', 'github',
+    'last.fm', 'lrclib', 'synclrc', 'zing mp3', 'nhaccuatui', 'kugou', 'musixmatch', 'genius', 'netease', 'google sans', 'sf pro', 'peerjs', 'yt-dlp', 'ffmpeg', 'github',
     'android', 'ios', 'iphone', 'windows', 'macos', 'linux', 'electron', 'material 3', 'material you', 'riff', 'eclipse encore',
     'rootscripts', 'cloverscripts', 'ctrl', 'shift', 'alt', 'esc', 'cmd', 'tab', 'enter']);
+  // words the translator gets wrong ("Block artist" -> "Khối nghệ sĩ"): these win over its answer
+  const FIXED = {
+    vi: {
+      'Block': 'Chặn', 'Blocked': 'Đã chặn', 'Unblock': 'Bỏ chặn',
+      'Block artist': 'Chặn nghệ sĩ', 'Block song': 'Chặn bài hát', 'Block track': 'Chặn bài hát',
+      'Unblock artist': 'Bỏ chặn nghệ sĩ', 'Unblock song': 'Bỏ chặn bài hát', 'Unblock track': 'Bỏ chặn bài hát',
+      'Blocked "{0}": it is skipped': 'Đã chặn "{0}": sẽ được bỏ qua', 'Unblocked "{0}"': 'Đã bỏ chặn "{0}"', 'Unblocked {0}': 'Đã bỏ chặn {0}',
+      'Blocked artists and songs': 'Nghệ sĩ và bài hát đã chặn',
+    },
+  };
+  const fixedFor = (code, key) => { const t = FIXED[String(code || '').split('-')[0]]; return t && Object.prototype.hasOwnProperty.call(t, key) ? t[key] : undefined; };
   const UNIT = /^[\d\s.,:;/+\-–—×x%°]*(ms|s|sec|min|h|x|db|hz|khz|px|kb|mb|gb|kbps|bpm|fps|lufs)?[\d\s.,:;/+\-–—×x%°]*$/i;
 
   const normLang = (code) => (LANG_RE.test(String(code || '')) ? String(code) : 'en');
@@ -83,7 +94,7 @@
     return lead + tr + trail;
   }
 
-  const core = { KEY, SNAP, RTL, normLang, isRtl, norm, translatable, pick, fill, keepSpace, numbered };
+  const core = { fixedFor, KEY, SNAP, RTL, normLang, isRtl, norm, translatable, pick, fill, keepSpace, numbered };
   if (typeof module !== 'undefined' && module.exports) module.exports = core;
   if (typeof document === 'undefined' || !root.localStorage) return;
 
@@ -112,6 +123,8 @@
 
   function lookup(key) {
     if (!translatable(key)) return undefined;
+    const fixed = fixedFor(lang, key);
+    if (fixed !== undefined) return fixed;
     const tr = dict.get(key);
     if (tr === undefined) want(key);
     return tr;
