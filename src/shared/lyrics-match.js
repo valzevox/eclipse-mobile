@@ -86,9 +86,22 @@
     // Chinese uploads put the song in title marks: 艾辰《错位时空》【动态歌词】, 《错位时空》- 艾辰
     // 周杰伦 Jay Chou【说好的幸福呢】: a 【】 holding a Chinese name (not a note) after the artist is used the same way
     let book = /^(.*?)\s*《(.+?)》(.*)$/.exec(song);
-    if (!book) {
+    {
+      // "G.E.M.【光年之外 LIGHT YEARS AWAY】MV (電影《太空潛航者》中國區主題曲)": the 【】 after the artist is the song,
+      // the 《》 further on names the film
       const sq = /^(.+?)\s*【(.+?)】(.*)$/.exec(song);
-      if (sq && CJK.test(sq[2]) && !isNoise(sq[2]) && cleanArtist(sq[1]) && !DASH.test(sq[1])) book = sq;
+      const sqOk = sq && CJK.test(sq[2]) && !isNoise(sq[2]) && cleanArtist(sq[1]) && !DASH.test(sq[1]);
+      if (sqOk && (!book || sq[1].length < book[1].length)) book = sq;
+    }
+    // "薛之謙 / 演員【歌詞】": Chinese and Japanese uploads also write "Artist / Song"
+    if (!book && !DASH.test(song) && !/[|｜]/.test(song)) {
+      const sl = /^([^/]+?)\s+\/\s+([^/]+)$/.exec(song.replace(BRACKETS, (m, inner) => (isNoise(inner) ? '' : m)).trim());
+      if (sl && CJK.test(sl[1] + sl[2]) && cleanArtist(sl[1]) && cleanTitle(sl[2])) {
+        song = sl[2];
+        fromTitle = cleanArtist(sl[1]);
+        extraArtists.push(...splitArtists(fromTitle));
+        swapped = { title: cleanTitle(sl[1]), artist: cleanArtist(sl[2]) };
+      }
     }
     let bookWho = '';
     if (book) {
@@ -182,7 +195,8 @@
         } else if (/topic|vevo|records|music/i.test(artist || '')) {
           song = right;
           extraArtists.unshift(cleanArtist(left), ...bracketNames(left), ...splitArtists(cleanArtist(left)));
-        } else if (NOISE.test(right) || /^\d{4}$/.test(right.trim())) {
+        } else if (!right.replace(BRACKETS, ' ').replace(new RegExp(NOISE.source, 'gi'), ' ').replace(/[^\p{L}\p{N}]+/gu, '') || /^\d{4}$/.test(right.trim())) {
+          // only a note on the right ("- Official MV"); "JACK - HỒNG NHAN [OFFICIAL MV]" has the song there
           song = left;
         } else if (cjkSongFirst) {
           // "[Vietsub] Thời Không Sai Lệch - Ngải Thần | 错位时空 - 艾辰": the original-script part is "Song - Artist",
@@ -199,6 +213,22 @@
       }
       if (!fromTitle && extraArtists.length) fromTitle = extraArtists[0];
     } else if (!quoted) {
+      // "Jack - J97 - Hoa Trong Đá - Lyric Video - Fanmade": the artist's own name has a dash in it. Parts that are
+      // only tags go; with three or more parts left the last one is the song and the ones before it the artist
+      // (the other reading is tried too). Read with one split, "Jack" was taken as the song.
+      const tagOnly = (x) => !String(x || '').replace(BRACKETS, ' ').replace(new RegExp(NOISE.source, 'gi'), ' ').replace(/\bfan\s*-?\s*made\b/gi, ' ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+      // dashes inside brackets do not count ("Waiting For You (Album 22 - Track No.10)")
+      const allParts = song.replace(BRACKETS, ' ').replace(/\s+/g, ' ').trim().split(DASH);
+      const dashKept = allParts.filter((x) => !tagOnly(x));
+      if (dashKept.length >= 3 && !FEAT.test(dashKept[dashKept.length - 1])) {
+        const lead = dashKept.slice(0, -1).join(' - ');
+        song = dashKept[dashKept.length - 1];
+        fromTitle = cleanArtist(lead) || lead;
+        extraArtists.push(...dashKept.slice(0, -1).map((x) => cleanArtist(x)).filter(Boolean));
+        swapped = { title: cleanTitle(dashKept[0]), artist: cleanArtist(dashKept.slice(1).join(' - ')) };
+      } else if (dashKept.length >= 2 && dashKept.length < allParts.length) {
+        song = dashKept.join(' - ');
+      }
       const parts = song.split(DASH);
       if (parts.length >= 2) {
         const left = parts[0], right = parts.slice(1).join(' - ');

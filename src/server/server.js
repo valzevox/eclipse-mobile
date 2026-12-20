@@ -3996,7 +3996,7 @@ function sanitizeForLyrics(title, artist) {
 function normalizeLyricMeta(str) {
   return String(str || '')
     .toLowerCase()
-    .replace(/\s*[\(\[][^)]]*(?:official|audio|video|lyrics?|prod|feat|ft|remaster|version|edit)[^)]]*[\)\]]/gi, '')
+    .replace(/\s*[\(\[][^)\]]*(?:official|audio|video|lyrics?|prod|feat|ft|remaster|version|edit)[^)\]]*[\)\]]/gi, '') // was [^)]]*: brackets were never dropped
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 }
@@ -4010,47 +4010,66 @@ function cleanLeadArtistForMatch(str) {
     .trim();
 }
 
+// Some uploads write names without Vietnamese accents ("SON TUNG M-TP | SUPERCAR", channel "SON TUNG M-TP") while
+// YouTube Music and the lyric sites keep them ("Sơn Tùng M-TP"): the official audio was never found, the music
+// video played with its intro and the lyrics ran ahead. A name written without any accent is compared without
+// accents; two names that both have accents are still compared as written ("Hoa" is not "Hòa").
 function isStrictLyricMatch(reqTitle, reqArtist, candTitle, candArtist) {
-  const t1 = normalizeLyricMeta(reqTitle);
-  const t2 = normalizeLyricMeta(candTitle);
-  const DASH = /\s+[-–—|]\s+/;
-  let titleOk = (t1 && t2 && t1 === t2);
-  if (!titleOk && reqTitle && (reqTitle.includes(' - ') || DASH.test(reqTitle))) {
-    const p = reqTitle.split(DASH);
-    if (p.length >= 2) {
-      const strippedT = normalizeLyricMeta(p.slice(1).join(' - '));
-      if (strippedT && t2 && strippedT === t2) titleOk = true;
-    }
-  }
-  // "Thời Không Sai Lệch 错位时空" (NhacCuaTui names Chinese songs in both scripts): either half may be the title asked
-  if (!titleOk && t1 && t2) {
-    const CJK_RE = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]/;
-    const halves = (x) => {
-      const w = String(x || '').split(/\s+/).filter(Boolean);
-      const c = w.filter((v) => CJK_RE.test(v)), l = w.filter((v) => !CJK_RE.test(v));
-      return c.length && l.length ? [l.join(' '), c.join(' ')].map(normalizeLyricMeta).filter(Boolean) : [];
-    };
-    const h1 = halves(reqTitle), h2 = halves(candTitle);
-    if (h2.includes(t1) || h1.includes(t2) || h1.some((x) => h2.includes(x))) titleOk = true;
-  }
-  if (!titleOk) return false;
+  // "Hoàng Thuỳ Linh" / "Hoàng Thùy Linh", "HOÀ MINZY" / "Hòa Minzy": the same word with the tone mark on the
+  // other vowel (old and new spelling). Marks on o/u before a/e/y are moved to the second vowel, on both sides.
+  const tone = (x) => String(x || '').normalize('NFD').replace(/([oOuU])([\u0300\u0301\u0309\u0303\u0323])([aAeEyY])(?![\u0300-\u036f])/g, '$1$3$2').normalize('NFC');
+  [reqTitle, reqArtist, candTitle, candArtist] = [reqTitle, reqArtist, candTitle, candArtist].map(tone);
+  const fold = (str) => String(str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D');
+  if (asWritten(reqTitle, reqArtist, candTitle, candArtist)) return true;
+  const bare = (x) => String(x || '') === fold(x);
+  const pair = (x, y) => (bare(x) || bare(y) ? [fold(x), fold(y)] : [x, y]);
+  const [t1, t2] = pair(reqTitle, candTitle);
+  const [a1, a2] = pair(reqArtist, candArtist);
+  if (t1 === reqTitle && t2 === candTitle && a1 === reqArtist && a2 === candArtist) return false;
+  return asWritten(t1, a1, t2, a2);
 
-  const a1 = normalizeLyricMeta(reqArtist);
-  const a2 = normalizeLyricMeta(candArtist);
-  if (!a1 || !a2) return true; // If artist is missing on one side, title match suffices
-  if (a1 === a2) return true;
-  const parts1 = a1.split(/\s+/).filter(Boolean);
-  const parts2 = a2.split(/\s+/).filter(Boolean);
-  if (parts1.length > 0 && parts1.join(' ') === parts2.join(' ')) return true;
-  const lead1 = cleanLeadArtistForMatch(reqArtist);
-  const lead2 = cleanLeadArtistForMatch(candArtist);
-  if (lead1 && lead2 && (lead1 === lead2 || lead1.includes(lead2) || lead2.includes(lead1))) return true;
-  // the same first word alone is not the same artist ("Taylor Swift" / "Taylor Momsen"); two shared words are
-  // every word of the shorter name, at least two: "Park Hyo Shin" / "Park Shin Hye" share two words but are two people
-  const w1 = parts1.filter((w) => w.length > 1), w2 = parts2.filter((w) => w.length > 1);
-  const shared = w1.filter((w) => w2.includes(w));
-  if (shared.length >= 2 && shared.length >= Math.min(w1.length, w2.length)) return true;
-  return false;
+  function asWritten(reqTitle, reqArtist, candTitle, candArtist) {
+    const t1 = normalizeLyricMeta(reqTitle);
+    const t2 = normalizeLyricMeta(candTitle);
+    const DASH = /\s+[-–—|]\s+/;
+    let titleOk = (t1 && t2 && t1 === t2);
+    if (!titleOk && reqTitle && (reqTitle.includes(' - ') || DASH.test(reqTitle))) {
+      const p = reqTitle.split(DASH);
+      if (p.length >= 2) {
+        const strippedT = normalizeLyricMeta(p.slice(1).join(' - '));
+        if (strippedT && t2 && strippedT === t2) titleOk = true;
+      }
+    }
+    // "Thời Không Sai Lệch 错位时空" (NhacCuaTui names Chinese songs in both scripts): either half may be the title asked
+    if (!titleOk && t1 && t2) {
+      const CJK_RE = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]/;
+      const halves = (x) => {
+        const w = String(x || '').split(/\s+/).filter(Boolean);
+        const c = w.filter((v) => CJK_RE.test(v)), l = w.filter((v) => !CJK_RE.test(v));
+        return c.length && l.length ? [l.join(' '), c.join(' ')].map(normalizeLyricMeta).filter(Boolean) : [];
+      };
+      const h1 = halves(reqTitle), h2 = halves(candTitle);
+      if (h2.includes(t1) || h1.includes(t2) || h1.some((x) => h2.includes(x))) titleOk = true;
+    }
+    if (!titleOk) return false;
+
+    const a1 = normalizeLyricMeta(reqArtist);
+    const a2 = normalizeLyricMeta(candArtist);
+    if (!a1 || !a2) return true; // If artist is missing on one side, title match suffices
+    if (a1 === a2) return true;
+    const parts1 = a1.split(/\s+/).filter(Boolean);
+    const parts2 = a2.split(/\s+/).filter(Boolean);
+    if (parts1.length > 0 && parts1.join(' ') === parts2.join(' ')) return true;
+    const lead1 = cleanLeadArtistForMatch(reqArtist);
+    const lead2 = cleanLeadArtistForMatch(candArtist);
+    if (lead1 && lead2 && (lead1 === lead2 || lead1.includes(lead2) || lead2.includes(lead1))) return true;
+    // the same first word alone is not the same artist ("Taylor Swift" / "Taylor Momsen"); two shared words are
+    // every word of the shorter name, at least two: "Park Hyo Shin" / "Park Shin Hye" share two words but are two people
+    const w1 = parts1.filter((w) => w.length > 1), w2 = parts2.filter((w) => w.length > 1);
+    const shared = w1.filter((w) => w2.includes(w));
+    if (shared.length >= 2 && shared.length >= Math.min(w1.length, w2.length)) return true;
+    return false;
+  }
 }
 
 // Musixmatch was taken out: it answers this app only with placeholder tokens and sample data.

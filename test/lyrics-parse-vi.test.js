@@ -15,6 +15,7 @@ const CASES = [
   ['SƠN TÙNG M-TP | CHÚNG TA CỦA TƯƠNG LAI | OFFICIAL MUSIC VIDEO', 'Sơn Tùng M-TP Official', ['CHÚNG TA CỦA TƯƠNG LAI'], ['SƠN TÙNG M-TP']],
   ['Đen - Bài Này Chill Phết ft. MIN (M/V)', 'Đen Vâu Official', ['Bài Này Chill Phết'], ['Đen']],
   ['MONO - Waiting For You (Album 22 - Track No.10)', 'MONO', ['Waiting For You'], ['MONO']],
+  ['Jack - J97 - Hoa Trong Đá - Lyric Video - Fanmade', 'Mưa.', ['Hoa Trong Đá', 'Jack'], ['Jack - J97', 'Jack', 'J97', 'J97 - Hoa Trong Đá', 'Mưa.']],
   ["Quang Hùng MasterD - 'LAVIEM' (ft.Pháp Kiều, CoolKid, CAPTAIN BOY, DANNY CHUNG) / TINH HÀ SAY HI", 'Quang Hùng MasterD', ['LAVIEM'], ['Quang Hùng MasterD']],
 ];
 
@@ -29,3 +30,12 @@ for (const [title, channel, expTitles, expArtists] of CASES) {
     }
   });
 }
+
+test('more title shapes: song after "Artist -" with a note, 【song】 before a 《film》, "Artist / Song"', () => {
+  const { parseForLyrics: p } = require('../src/shared/lyrics-match.js');
+  assert.equal(p('JACK - HỒNG NHAN [OFFICIAL MV] | G5R', 'G5R').titles[0], 'HỒNG NHAN');
+  assert.equal(p('G.E.M.【光年之外 LIGHT YEARS AWAY 】MV (電影《太空潛航者 Passengers》中國區主題曲) [HD] 鄧紫棋', 'GEM').titles.includes('光年之外'), true);
+  const x = p('薛之謙 / 演員【歌詞】', 'x');
+  assert.equal(x.titles[0], '演員');
+  assert.equal(x.artists[0], '薛之謙');
+});
