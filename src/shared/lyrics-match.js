@@ -69,6 +69,8 @@
     return out;
   }
 
+  // Chinese characters only (no kana, no Hangul): Japanese and Korean uploads put the artist first
+  const HAN_ONLY = /^(?=.*\p{Script=Han})[\p{Script=Han}\s]+$/u;
   function parseForLyrics(title, artist) {
     const rawChannel = cleanArtist(artist);
     // a channel named only by notes ("动态歌词", "Lyrics") says nothing about the artist
@@ -79,6 +81,8 @@
     let song = song0.replace(/\s+[Il]\s+(?=[^|｜]*\b(?:OST|O\.S\.T|Part\.?\s*\d+|Drama)\b)/i, ' | ')
       // "Không Thể Say (prod. by Kewtiie) l Official Video": the same stand-in before the video note
       .replace(/\s+[Il]\s+(?=(?:official|music\s+video|lyric\s+video|mv|m\/v)\b)/i, ' | ');
+    // "錯位時空 - 艾辰『我吹過妳吹過的晚風，那我們算不算 相擁』": after "Song - Artist" a 『』/「」 holds a lyric line
+    if (DASH.test(song)) song = song.replace(/\s*[『「][^』」]{6,}[』」]/g, ' ').replace(/\s+/g, ' ').trim();
     let fromTitle = '';
     let swapped = null;
     const extraArtists = [];
@@ -140,6 +144,7 @@
       const segs = song.split(/\s*[|｜]\s*/).map((s) => s.trim()).filter((s) => s && !isPipeNoise(s));
       const artistSegs = [];
       const titleSegs = [];
+      let dashedSongSeg = '';
       for (const seg of segs) {
         const dp = seg.split(DASH);
         if (dp.length >= 2) {
@@ -147,6 +152,13 @@
           const lCh = matchesChannel(l), rCh = matchesChannel(r);
           const lMulti = splitArtists(l).length > 1, rMulti = splitArtists(r).length > 1;
           if ((lCh && !rCh && !rMulti) || (rCh && !lCh && !lMulti)) {
+            titleSegs.push(seg);
+            continue;
+          }
+          // "NGÀY MAI NGƯỜI TA LẤY CHỒNG - THÀNH ĐẠT x ĐÔNG THIÊN ĐỨC | OFFICIAL MV | Ngày Hôm Ấy Em Đi Trong Mưa":
+          // one side a list of artists, the other a single name = "Song - Artists"; the part after it is a subtitle
+          if (lMulti !== rMulti && !dashedSongSeg) {
+            dashedSongSeg = seg;
             titleSegs.push(seg);
             continue;
           }
@@ -162,7 +174,7 @@
         const notCh = artistSegs.filter((s) => !matchesChannel(s));
         if (notCh.length === 1) { titleSegs.push(notCh[0]); artistSegs.splice(artistSegs.indexOf(notCh[0]), 1); }
       }
-      song = titleSegs.find((s) => !DASH.test(s)) || titleSegs[0] || segs[0] || song;
+      song = dashedSongSeg || titleSegs.find((s) => !DASH.test(s)) || titleSegs[0] || segs[0] || song;
       // "Thời Không Sai Lệch - Ngải Thần | 错位时空": the original-script title is tried anyway (below); the
       // "Song - Artist" part is the one that names the artist
       const latinDashed = titleSegs.filter((x) => DASH.test(x) && !CJK.test(x));
@@ -251,6 +263,10 @@
             leftIsArtist = true;
           } else if (r && (r.includes(firstCh) || firstCh.includes(norm(splitArtists(right)[0] || right)))) {
             leftIsArtist = false;
+          } else if (HAN_ONLY.test(lc) && HAN_ONLY.test(rc)) {
+            // Chinese uploads write "Song - Artist" (错位时空 - 艾辰), also on "... Music Channel": the other way is tried too
+            leftIsArtist = false;
+            guessed = true;
           } else if (/topic|vevo|records|music/i.test(artist || '')) {
             leftIsArtist = true;
           } else if (leftHasFeat || leftHasSplit) {

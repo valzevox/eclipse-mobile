@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'modules', 'player.js'), 'utf8');
+const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'modules', 'player.js'), 'utf8').replace(/\r\n/g, '\n');
 const body = src.match(/function virtualSliceEdit\([\s\S]*?\n}\n/)[0];
 const ctx = {};
 vm.runInNewContext(`${body}; this.edit = virtualSliceEdit;`, ctx);

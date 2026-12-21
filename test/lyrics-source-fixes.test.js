@@ -10,6 +10,8 @@ const vm = require('node:vm');
 
 const lm = require('../src/shared/lyrics-match');
 const serverSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'server', 'server.js'), 'utf8');
+// the server's own exclusion rule and release check (sameAudioVersion)
+const matchRules = new Function(`${serverSrc.slice(serverSrc.indexOf('const AUDIO_MATCH_EXCLUDE_RE'), serverSrc.indexOf('const audioMatchCache'))}; return { AUDIO_MATCH_EXCLUDE_RE, sameAudioVersion };`)();
 function extractFn(name, src = serverSrc) {
   const m = new RegExp(`(?:async\\s+)?function\\s+${name}\\s*\\(`).exec(src);
   if (!m) throw new Error(`Function ${name} not found`);
@@ -106,7 +108,7 @@ test('official audio: "GIÓ - JANK" from a label channel finds "Gió" by JanK, a
   const queries = [];
   const ctx = {
     parseForLyrics: lm.parseForLyrics, norm: lm.norm,
-    AUDIO_MATCH_EXCLUDE_RE: /\b(live|cover|acoustic|remix|karaoke|instrumental|sped\s*up|slowed|nightcore|lofi|8d)\b/i,
+    ...matchRules,
     audioMatchCache: new Map(),
     searchYtmSongs: async (q) => {
       queries.push(q);
@@ -129,7 +131,7 @@ test('official audio: "GIÓ - JANK" from a label channel finds "Gió" by JanK, a
 test('official audio: with no song row, an "official audio" / lyrics upload of the same song is taken', async () => {
   const ctx = {
     parseForLyrics: lm.parseForLyrics, norm: lm.norm, require,
-    AUDIO_MATCH_EXCLUDE_RE: /\b(live|cover|acoustic|remix|karaoke|instrumental|sped\s*up|slowed|nightcore|lofi|8d)\b/i,
+    ...matchRules,
     audioMatchCache: new Map(),
     YTM_VIDEOS_PARAMS: 'V',
     searchYtmSongs: async () => [{ id: 'lofi', title: 'Gió (Lofi)', artist: 'Jank', duration: 234 }],
@@ -149,7 +151,7 @@ test('official audio: with no song row, an "official audio" / lyrics upload of t
 test('official audio: a fan channel "Audio Lyric Video" (a lofi version in fact) is not taken', async () => {
   const ctx = {
     parseForLyrics: lm.parseForLyrics, norm: lm.norm, require,
-    AUDIO_MATCH_EXCLUDE_RE: /\b(live|cover|acoustic|remix|karaoke|instrumental|sped\s*up|slowed|nightcore|lofi|8d)\b/i,
+    ...matchRules,
     audioMatchCache: new Map(), YTM_VIDEOS_PARAMS: 'V',
     searchYtmSongs: async () => [],
     ytmSearchRequest: async (q, params) => (params ? 'videos' : 'songs'),

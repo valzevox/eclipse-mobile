@@ -3754,6 +3754,23 @@ async function fetchLyricsDirect(title, artist, duration = 0) {
     if (best && best.syncedLyrics) return { syncedLyrics: best.syncedLyrics, plainLyrics: best.plainLyrics || '', duration: Number(best.duration) || 0 };
     if (best && best.plainLyrics && !plain) { plain = best.plainLyrics; plainDur = Number(best.duration) || 0; }
   }
+  // Chinese titles: "告白氣球 Love Confession" (only the Chinese name is listed) and traditional characters where
+  // lrclib has the song in simplified ones (錯位時空 -> 错位时空): asked as a last step, so other songs cost nothing more
+  const HAN = /\p{Script=Han}/u;
+  if (want.titles.some((t) => HAN.test(t))) {
+    const simp = (x) => { try { return require('../shared/hanzi').toSimplified(String(x || '')); } catch (_) { return String(x || ''); } };
+    const hanOnly = (x) => String(x || '').split(/\s+/).filter((w) => HAN.test(w)).join(' ');
+    const names = [...new Set(want.titles.flatMap((t) => [hanOnly(t), simp(hanOnly(t)), simp(t)]).filter((t) => t && !tries.some(([tt]) => tt === t)))].slice(0, 3);
+    const people = [...new Set([a0, hanOnly(a0), simp(hanOnly(a0)), a1].filter(Boolean))].slice(0, 3);
+    for (const t of names) {
+      for (const a of people) {
+        const list = await lrclibJson(`/api/search?${q({ track_name: t, artist_name: a })}`);
+        const best = pickBest(list, { ...want, titles: [t, ...want.titles], artists: [a, ...want.artists] }, dur);
+        if (best && best.syncedLyrics) return { syncedLyrics: best.syncedLyrics, plainLyrics: best.plainLyrics || '', duration: Number(best.duration) || 0 };
+        if (best && best.plainLyrics && !plain) { plain = best.plainLyrics; plainDur = Number(best.duration) || 0; }
+      }
+    }
+  }
   return plain ? { syncedLyrics: '', plainLyrics: plain, duration: plainDur } : null;
 }
 
@@ -4895,7 +4912,34 @@ async function tryPairs(fn, pairs, trackDur = 0, onRejected = null) {
   return plainFirst;
 }
 
-const AUDIO_MATCH_EXCLUDE_RE = /\b(live|cover|acoustic|remix|karaoke|instrumental|sped\s*up|slowed|nightcore|lofi|8d|trực\s*tiếp)\b/i;
+const AUDIO_MATCH_EXCLUDE_RE = /\b(live|cover|acoustic|remix|karaoke|instrumental|sped\s*up|slowed|nightcore|lo[\s-]?fi|vina\s*house|8d|trực\s*tiếp|soft(?:er)?\s+ver(?:sion|\.)?|piano\s+ver(?:sion|\.)?|chill\s+ver(?:sion|\.)?)\b/i;
+// The words in brackets or after " - " that name a release of a song ("(softer version)", "(Radio Edit)",
+// "- Lofi"), minus words that say nothing about the recording (official, audio, MV, lyrics, feat. ...).
+// The official audio found for a song must name the same release: "Come My Way (softer version)" played the
+// original and the original could play a lofi upload, because only the song's name was compared.
+function audioVersionMarks(title) {
+  const t = String(title || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const parts = [];
+  t.replace(/[(\[【「『]([^)\]】」』]*)[)\]】」』]/g, (_, x) => { parts.push(x); return ''; });
+  const dash = t.replace(/[(\[【「『][^)\]】」』]*[)\]】」』]/g, ' ').split(/\s[-–—|]\s/).slice(1);
+  parts.push(...dash);
+  // "version 2" / "ver. 3" without brackets (SoundCloud titles) names a release too
+  t.replace(/\b(?:version|ver\.?)\s*(\d{1,2})\b/g, (_, n) => { parts.push(n); return ''; });
+  const NOISE = /^(official|audio|video|music|mv|m\/v|lyrics?|lyric|visuali[sz]er|explicit|clean|remaster(ed)?|hd|hq|4k|full|song|version|ver|topic|\d{2,4}|from|ost|the|a|of|by|x|and|&)$/;
+  const marks = new Set();
+  for (let part of parts) {
+    part = part.replace(/\b(feat\.?|ft\.?|prod\.?|featuring|with)\b.*$/, '');
+    for (const w of part.split(/[^a-z0-9]+/)) if (w && !NOISE.test(w)) marks.add(w.replace(/^softer$/, 'soft'));
+  }
+  return marks;
+}
+function sameAudioVersion(a, b) {
+  const A = audioVersionMarks(a), B = audioVersionMarks(b);
+  const KEY = /^(lo|fi|lofi|soft|edit|radio|extended|mix|remix|acoustic|piano|chill|slow|slowed|sped|speed|up|nightcore|live|cover|instrumental|inst|beat|demo|orchestral|guitar|unplugged|reverb|bass|boosted|8d|phonk|house|vinahouse|version|ver|tiktok|short|\d{1,2})$/;
+  const keyA = [...A].filter((w) => KEY.test(w)).sort().join(' ');
+  const keyB = [...B].filter((w) => KEY.test(w)).sort().join(' ');
+  return keyA === keyB;
+}
 const audioMatchCache = new Map();
 
 async function handleAudioMatch(req, res, parsedUrl) {
@@ -4952,6 +4996,7 @@ async function handleAudioMatch(req, res, parsedUrl) {
       const valid = list.filter((s) => {
         if (!s || !s.id || s.id === origId) return false;
         if (AUDIO_MATCH_EXCLUDE_RE.test(s.title || '')) return false;
+        if (!sameAudioVersion(title, s.title || '')) return false;
         if (!isStrictLyricMatch(item.titleCand, item.artistCand, s.title || '', s.artist || '')) return false;
         const sd = Number(s.duration) || 0;
         if (sd <= 60) return false;
@@ -4986,6 +5031,7 @@ async function handleAudioMatch(req, res, parsedUrl) {
           if (!v || !v.id || v.id === origId) return false;
           const vt = String(v.title || '');
           if (AUDIO_MATCH_EXCLUDE_RE.test(vt)) return false;
+          if (!sameAudioVersion(title, vt)) return false;
           if (!AUDIO_UPLOAD_RE.test(vt) && !/-\s*Topic$/i.test(String(v.artist || ''))) return false;
           // only the own uploads of the artist: its channel, its Topic channel, or the channel of the music video itself.
           // Fan channels put up lofi and remix versions as "Audio Lyrics" without saying so in the title

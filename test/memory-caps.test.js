@@ -7,7 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const root = path.join(__dirname, '..');
-const server = fs.readFileSync(path.join(root, 'src', 'server', 'server.js'), 'utf8');
+const server = fs.readFileSync(path.join(root, 'src', 'server', 'server.js'), 'utf8').replace(/\r\n/g, '\n');
 const classes = server.match(/class CappedMap extends Map \{[\s\S]*?\n\}\nclass CappedSet extends Set \{[\s\S]*?\n\}\n/)[0];
 const ctx = {};
 vm.runInNewContext(`${classes}; this.CappedMap = CappedMap; this.CappedSet = CappedSet;`, ctx);

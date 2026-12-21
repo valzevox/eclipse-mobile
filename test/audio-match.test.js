@@ -36,13 +36,16 @@ function extractFn(name, src) {
 
 const handleAudioMatchSrc = extractFn('handleAudioMatch', serverSrc);
 
+// the server's own exclusion rule and release check (sameAudioVersion), taken from server.js
+const matchRules = new Function(`${serverSrc.slice(serverSrc.indexOf('const AUDIO_MATCH_EXCLUDE_RE'), serverSrc.indexOf('const audioMatchCache'))}; return { AUDIO_MATCH_EXCLUDE_RE, sameAudioVersion };`)();
+
 function loadAudioMatch(mockSearch) {
   const queries = [];
   const ctx = {
     parseForLyrics,
     norm,
     isStrictLyricMatch: (t, a, st, sa) => norm(st) === norm(t) && (norm(sa).includes(norm(a)) || norm(a).includes(norm(sa))),
-    AUDIO_MATCH_EXCLUDE_RE: /\b(live|cover|acoustic|remix|karaoke|instrumental|sped\s*up|slowed|nightcore|lofi|8d|trực\s*tiếp)\b/i,
+    ...matchRules,
     audioMatchCache: new Map(),
     searchYtmSongs: async (q) => {
       queries.push(q);
