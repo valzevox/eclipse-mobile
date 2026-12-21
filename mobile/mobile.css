@@ -1452,29 +1452,31 @@ html.is-mobile.force-reduced-motion #right-panel > .np-canvas .np-canvas-cover {
 @media (prefers-reduced-motion: reduce) { html.is-mobile #right-panel > .np-canvas .np-canvas-cover { animation: none !important; } }
 html.is-mobile #setting-canvas-wifi.is-disabled { opacity: .45; pointer-events: none; }
 
-/* ---------- Now Playing turned sideways: two columns (controls left, song + lyrics right) ----------
+/* ---------- Now Playing turned sideways: song + controls on the left, lyrics alone on the right ----------
    The sheet is laid out for a tall screen: ~236px of controls at the bottom left a ~150px strip for the
-   header, cover, title and lyrics on a ~400px-high landscape screen, so the title was cut in half and the
-   lyrics had no room. Sideways, the controls take the left column over the full height instead. */
+   header, cover, title and lyrics on a ~400px-high landscape screen, so the title was cut in half.
+   Sideways: left column = tabs, tools, title (sheet) above the controls (player bar); right column = lyrics. */
 @media (orientation: landscape) and (max-height: 600px) {
   html.is-mobile #right-panel {
-    padding: calc(var(--safe-top) + 6px) calc(env(safe-area-inset-right, 0px) + 16px) calc(var(--safe-bottom) + 8px) calc(46vw + env(safe-area-inset-left, 0px)) !important;
+    padding: calc(var(--safe-top) + 6px) 50vw calc(var(--safe-bottom) + 170px) calc(env(safe-area-inset-left, 0px) + 16px) !important;
   }
-  html.is-mobile #right-panel::before { left: 73vw; }
+  html.is-mobile #right-panel::before { left: 25vw; }
+  html.is-mobile #right-panel .lyrics-container {
+    position: fixed !important;
+    top: calc(var(--safe-top) + 12px) !important; bottom: calc(var(--safe-bottom) + 12px) !important;
+    left: 50vw !important; right: calc(env(safe-area-inset-right, 0px) + 12px) !important;
+    width: auto !important; height: auto !important; max-height: none !important;
+  }
   html.is-mobile body.np-open .playbar {
-    left: 0 !important; right: 54vw !important; top: 0 !important; bottom: 0 !important;
-    justify-content: center !important;
-    gap: 6px !important;
-    padding: calc(var(--safe-top) + 8px) 12px calc(var(--safe-bottom) + 8px) calc(env(safe-area-inset-left, 0px) + 20px) !important;
+    left: 0 !important; right: 50vw !important; top: auto !important; bottom: 0 !important;
+    gap: 4px !important;
+    padding: 4px 12px calc(var(--safe-bottom) + 8px) calc(env(safe-area-inset-left, 0px) + 16px) !important;
     background: transparent !important;
   }
-  html.is-mobile body.np-open .btn-play-pause { width: 56px !important; height: 56px !important; }
+  html.is-mobile body.np-open .btn-play-pause { width: 52px !important; height: 52px !important; }
   html.is-mobile #right-panel .cover-container,
   html.is-mobile #right-panel .right-panel-cover,
-  html.is-mobile #right-panel .right-panel-cover-fallback { width: min(40vh, 30vw) !important; height: min(40vh, 30vw) !important; }
-  html.is-mobile #right-panel:not(.lyrics-empty) .cover-container,
-  html.is-mobile #right-panel:not(.lyrics-empty) .right-panel-cover,
-  html.is-mobile #right-panel:not(.lyrics-empty) .right-panel-cover-fallback { width: 44px !important; height: 44px !important; }
+  html.is-mobile #right-panel .right-panel-cover-fallback { width: 44px !important; height: 44px !important; }
   html.is-mobile #right-panel .right-panel-title { white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; }
   html.is-mobile body.np-open .toast-container { bottom: calc(var(--safe-bottom) + 12px) !important; }
 }
