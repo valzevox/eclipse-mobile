@@ -1456,7 +1456,7 @@ html.is-mobile #setting-canvas-wifi.is-disabled { opacity: .45; pointer-events: 
    The sheet is laid out for a tall screen: ~236px of controls at the bottom left a ~150px strip for the
    header, cover, title and lyrics on a ~400px-high landscape screen, so the title was cut in half.
    Sideways: left column = tabs, tools, title (sheet) above the controls (player bar); right column = lyrics. */
-@media (orientation: landscape) and (max-height: 600px) {
+@media (orientation: landscape) {
   html.is-mobile #right-panel {
     padding: calc(var(--safe-top) + 6px) 50vw calc(var(--safe-bottom) + 170px) calc(env(safe-area-inset-left, 0px) + 16px) !important;
   }
