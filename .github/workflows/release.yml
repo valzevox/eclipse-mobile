@@ -64,10 +64,9 @@ jobs:
           echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > android/eclipse-release.jks
 
       - name: Build Android Release APK
-        env:
-          ECLIPSE_VERSION_CODE: ${{ github.run_number }}
         run: |
           export ECLIPSE_VERSION_NAME="$(node -p "require('./package.json').version")"
+          export ECLIPSE_VERSION_CODE="$(node -e "const v=require('./package.json').version.split('.').map(Number);console.log(v[0]*10000+v[1]*100+v[2])")"
           export ECLIPSE_KEYSTORE="$(pwd)/android/eclipse-release.jks"
           export ECLIPSE_KEYSTORE_PASSWORD="eclipse123"
           export ECLIPSE_KEY_PASSWORD="eclipse123"
@@ -222,9 +221,10 @@ jobs:
             const stdApkName = `Eclipse-${tag}.apk`;
             const vivoApkName = `Eclipse-${tag}-vivo.apk`;
 
+            const [maj, min, pat] = pkg.version.split('.').map(Number);
             const manifest = {
               version: pkg.version,
-              versionCode: parseInt(process.env.GITHUB_RUN_NUMBER, 10) || 10100,
+              versionCode: maj * 10000 + min * 100 + pat,
               minSupportedVersion: "1.0.0",
               releaseDate: new Date().toISOString(),
               blocked: [],
