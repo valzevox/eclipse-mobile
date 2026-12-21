@@ -7013,18 +7013,23 @@ document.addEventListener('DOMContentLoaded', async () => {
       const cur = lyricsSourcePref();
       const idx = LYRICS_SOURCES.indexOf(cur);
       const next = LYRICS_SOURCES[(idx + 1) % LYRICS_SOURCES.length];
-      localStorage.setItem('eclipse_lyrics_source', next);
+      // remembered for this song (next time it opens with this source); the default for other songs stays in Settings
+      if (state.currentTrack && (typeof window !== 'undefined' && window.EclipseSongMemory)) (typeof window !== 'undefined' && window.EclipseSongMemory).rememberSource(state.currentTrack, next);
+      else localStorage.setItem('eclipse_lyrics_source', next);
       const pill = el.lyricsProviderPill || document.getElementById('lyrics-provider-pill');
       if (pill) pill.textContent = LYRICS_SOURCE_NAMES[next] || next.toUpperCase();
-      const sourceLabel = document.getElementById('lyrics-source-label');
-      if (sourceLabel) sourceLabel.textContent = LYRICS_SOURCE_NAMES[next] || next;
-      const sourceMenu = document.getElementById('lyrics-source-menu');
-      if (sourceMenu) {
-        sourceMenu.querySelectorAll('.m3-dropdown-option').forEach(o => o.classList.toggle('selected', o.dataset.value === next));
+      // the Settings menu keeps showing the default for other songs
+      if (!(state.currentTrack && (typeof window !== 'undefined' && window.EclipseSongMemory))) {
+        const sourceLabel = document.getElementById('lyrics-source-label');
+        if (sourceLabel) sourceLabel.textContent = LYRICS_SOURCE_NAMES[next] || next;
+        const sourceMenu = document.getElementById('lyrics-source-menu');
+        if (sourceMenu) {
+          sourceMenu.querySelectorAll('.m3-dropdown-option').forEach(o => o.classList.toggle('selected', o.dataset.value === next));
+        }
       }
       wordsSessionCache.clear();
       const engName = LYRICS_SOURCE_NAMES[next] || next;
-      showToast('Đang chuyển nguồn lời: ' + engName, 'info');
+      showToast('Nguồn lời cho bài này: ' + engName, 'info');
       if (state.currentTrack) {
         loadSyncedLyrics(state.currentTrack.title, state.currentTrack.artist, state.loadToken, { engineName: engName });
       }

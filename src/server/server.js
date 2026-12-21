@@ -3700,7 +3700,7 @@ async function handleEncode(req, res, parsedUrl) {
   }
 }
 
-const { parseForLyrics, pickBest, norm: normMeta } = require('../shared/lyrics-match');
+const { parseForLyrics, pickBest, norm: normMeta, withOfficialArtists } = require('../shared/lyrics-match');
 const LRCLIB_UA = 'Eclipse (https://github.com/valzevox/eclipse-mobile)';
 
 function lrclibJson(pathAndQuery) {
@@ -4800,9 +4800,31 @@ function getFetchedLyricsPath(title, artist, source = '') {
 // raised when what decides whether saved lyrics belong to the song changes: older saved lyrics are looked up again
 const LYRICS_CACHE_VERSION = 3;
 
-function lyricsQueryPairs(title, artist) {
-  const { parseForLyrics, norm } = require('../shared/lyrics-match');
-  const parsed = parseForLyrics(title, artist);
+// What YouTube Music credits a video with (artists, listed name), so lyrics and the official audio are looked up by
+// the real artist whatever the upload's title says. Answers kept; a failed lookup is asked again after 10 min.
+const ytmIdentityCache = new CappedMap(500);
+async function ytmVideoIdentity(videoId) {
+  const id = String(videoId || '');
+  if (!/^[\w-]{11}$/.test(id)) return null;
+  const hit = ytmIdentityCache.get(id);
+  if (hit && (hit.val || Date.now() - hit.at < 10 * 60e3)) return hit.val;
+  let val = null;
+  try {
+    const r = await fetch('https://music.youtube.com/youtubei/v1/next?prettyPrint=false', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://music.youtube.com', Referer: 'https://music.youtube.com/', 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36' },
+      body: JSON.stringify({ videoId: id, isAudioOnly: true, context: { client: { clientName: 'WEB_REMIX', clientVersion: '1.20240401.01.00', hl: 'en', gl: 'US' } } }),
+      signal: AbortSignal.timeout(3500)
+    });
+    if (r && r.ok) val = require('../shared/lyrics-match').videoIdentity(await r.json(), id);
+  } catch (_) { /* no answer: the title alone is used */ }
+  ytmIdentityCache.set(id, { val, at: Date.now() });
+  return val;
+}
+
+function lyricsQueryPairs(title, artist, identity = null) {
+  const { parseForLyrics, norm, withOfficialArtists } = require('../shared/lyrics-match');
+  const parsed = typeof withOfficialArtists === 'function' ? withOfficialArtists(parseForLyrics(title, artist), identity) : parseForLyrics(title, artist);
   const meta = sanitizeForLyrics(title, artist);
   const CJK_RE = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]/;
   // the name written only in that script first: "光年之外" before "光年之外 LIGHT YEARS AWAY", "林俊杰" before "林俊杰 JJ Lin"
@@ -4899,7 +4921,9 @@ async function handleAudioMatch(req, res, parsedUrl) {
     return send(val);
   }
 
-  const parsed = parseForLyrics(title, artist);
+  // the artists YouTube Music credits this video with come first (none for a fan upload: the title alone is read)
+  const identity = typeof ytmVideoIdentity === 'function' ? await ytmVideoIdentity(origId) : null;
+  const parsed = typeof withOfficialArtists === 'function' ? withOfficialArtists(parseForLyrics(title, artist), identity) : parseForLyrics(title, artist);
   const titles = Array.isArray(parsed.titles) && parsed.titles.length ? parsed.titles : [title];
   const artists = Array.isArray(parsed.artists) ? parsed.artists : [];
   const queries = [];
@@ -5010,7 +5034,7 @@ async function handleLyrics(req, res, title, artist, allowOnline = true, duratio
   const meta = sanitizeForLyrics(title, artist);
   const cleanT = meta.cleanTitle || title;
   const cleanA = meta.cleanArtist || artist;
-  const pairs = lyricsQueryPairs(title, artist);
+  const pairs = lyricsQueryPairs(title, artist, vid && allowOnline && typeof ytmVideoIdentity === 'function' ? await ytmVideoIdentity(vid) : null);
   // Musixmatch is no longer a source (it refuses the app: placeholder tokens); a phone still set to it gets the
   // normal lookup
   const normSource = /^musixmatch$/i.test(source || '') ? 'lrclib' : (source || '');

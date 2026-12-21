@@ -1847,7 +1847,14 @@ function releaseStuckCustomSource() {
   } catch (e) {}
 }
 
-function lyricsSourcePref() { releaseStuckCustomSource(); return localStorage.getItem('eclipse_lyrics_source') || 'lrclib'; }
+// the source picked for this song with the player's source button wins over the default in Settings
+function lyricsSourcePref(track) {
+  releaseStuckCustomSource();
+  const t = track || (typeof state !== 'undefined' ? state.currentTrack : null);
+  const mine = (typeof window !== 'undefined' && window.EclipseSongMemory) && t ? (typeof window !== 'undefined' && window.EclipseSongMemory).sourceFor(t) : undefined;
+  if (mine && !/^(custom|musixmatch)$/.test(mine)) return mine;
+  return localStorage.getItem('eclipse_lyrics_source') || 'lrclib';
+}
 
 // the words to show for a line, with their times when the line has them (null: no times)
 function lineTimedWords(line) {
@@ -1892,7 +1899,9 @@ function getLyricsOffset(track) {
   if (!key) return 0;
   try {
     const map = JSON.parse(localStorage.getItem('eclipse_lyrics_offset') || '{}');
-    const v = Number(map[key]);
+    // the same song opened from somewhere else (search, chart, another upload) keeps its offset
+    const mine = (typeof window !== 'undefined' && window.EclipseSongMemory) ? (typeof window !== 'undefined' && window.EclipseSongMemory).offsetFor(track) : undefined;
+    const v = Number(Object.prototype.hasOwnProperty.call(map, key) ? map[key] : mine);
     if (!Number.isFinite(v)) return 0;
     return Math.max(-10, Math.min(10, Math.round(v * 10) / 10));
   } catch (_) {
@@ -1909,6 +1918,12 @@ function setLyricsOffset(track, sec) {
     if (clamped === 0) delete map[key];
     else map[key] = clamped;
     localStorage.setItem('eclipse_lyrics_offset', JSON.stringify(map));
+    if ((typeof window !== 'undefined' && window.EclipseSongMemory)) {
+      (typeof window !== 'undefined' && window.EclipseSongMemory).rememberOffset(track, clamped);
+      // lyrics lined up by hand stay where they are: the lead-in shift used now is kept with the offset
+      const lead = typeof lyricsLeadInShift === 'function' ? lyricsLeadInShift(track, true) : 0;
+      (typeof window !== 'undefined' && window.EclipseSongMemory).pinLead(track, clamped === 0 ? null : lead);
+    }
   } catch (_) {}
   return clamped;
 }
@@ -1988,7 +2003,12 @@ async function measureLyricsLeadIn(track) {
 }
 
 // the seconds the lyrics are moved for the silence at the start of what plays (0 when they already count it)
-function lyricsLeadInShift(track) {
+function lyricsLeadInShift(track, measuredOnly) {
+  if (!measuredOnly && track && (typeof window !== 'undefined' && window.EclipseSongMemory)) {
+    const info = state._lyricsFor && state._lyricsFor.track === track ? state._lyricsFor : null;
+    const pin = (typeof window !== 'undefined' && window.EclipseSongMemory).leadPinFor(track);
+    if (pin !== undefined && info && !info.custom) return pin;
+  }
   if (!track || state._leadInFor !== track) return 0;
   const lead = Number(state._leadIn) || 0;
   const info = state._lyricsFor && state._lyricsFor.track === track ? state._lyricsFor : null;

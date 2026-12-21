@@ -371,7 +371,43 @@
     return best;
   }
 
-  const api = { parseForLyrics, pickBest, cleanTitle, cleanArtist, splitArtists, norm, specific };
+  // What YouTube Music itself says about a video, from its "next" answer: the artists it credits (links to artist
+  // pages only, so a fan or lyric channel credits none) and the name it lists. { title, artists, type } or null.
+  function videoIdentity(next, videoId) {
+    const found = [];
+    const walk = (o) => {
+      if (!o || typeof o !== 'object' || found.length) return;
+      if (o.playlistPanelVideoRenderer && (!videoId || o.playlistPanelVideoRenderer.videoId === videoId)) { found.push(o.playlistPanelVideoRenderer); return; }
+      for (const v of Object.values(o)) walk(v);
+    };
+    walk(next);
+    const r = found[0];
+    if (!r) return null;
+    const pageType = (run) => (((((run || {}).navigationEndpoint || {}).browseEndpoint || {}).browseEndpointContextSupportedConfigs || {}).browseEndpointContextMusicConfig || {}).pageType || '';
+    const runs = ((r.longBylineText || r.shortBylineText || {}).runs || []);
+    const artists = [...new Set(runs.filter((x) => pageType(x) === 'MUSIC_PAGE_TYPE_ARTIST').map((x) => String(x.text || '').trim()).filter(Boolean))];
+    const title = ((r.title || {}).runs || []).map((x) => x.text || '').join('').trim();
+    const type = (((((r.navigationEndpoint || {}).watchEndpoint || {}).watchEndpointMusicSupportedConfigs || {}).watchEndpointMusicConfig || {}).musicVideoType) || '';
+    return { title, artists, type };
+  }
+
+  // The names read from an upload's title, corrected by the artists YouTube Music credits for it: those artists
+  // come first, and a "song" that is really one of them ("Jack" from "Jack - J97 - ...") is dropped. Its listed
+  // name is kept only as a last try: it is sometimes the album ("TAM THÁI TỬ" on the Hoa Trong Đá video).
+  function withOfficialArtists(parsed, identity) {
+    const official = identity && Array.isArray(identity.artists) ? identity.artists.filter(Boolean) : [];
+    if (!official.length) return parsed;
+    const officialNames = official.map(norm).filter(Boolean);
+    const isArtist = (t) => { const n = norm(t); return !!n && officialNames.some((a) => a === n || (a.includes(n) && n.length >= 3)); };
+    const uniq = (list) => { const seen = new Set(); return list.filter((x) => { const k = norm(x); if (!x || !k || seen.has(k)) return false; seen.add(k); return true; }); };
+    const ownTitle = /OMV|ATV/.test(identity.type || '') ? String(identity.title || '').trim() : '';
+    let titles = uniq((parsed.titles || []).filter((t) => !isArtist(t)));
+    if (ownTitle && !isArtist(ownTitle)) titles = uniq([...titles, ownTitle]);
+    if (!titles.length) titles = (parsed.titles || []).slice(0, 1);
+    return { ...parsed, titles, artists: uniq([...official, ...(parsed.artists || [])]), official };
+  }
+
+  const api = { parseForLyrics, pickBest, cleanTitle, cleanArtist, splitArtists, norm, specific, videoIdentity, withOfficialArtists };
   if (typeof module !== 'undefined') module.exports = api;
   else window.EclipseLyricsMatch = api; // the page uses it to show clean song names (Encore)
 })();
