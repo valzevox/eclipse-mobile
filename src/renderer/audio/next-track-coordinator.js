@@ -141,8 +141,11 @@ class NextTrackCoordinator {
     const policy = this.getActivePolicy();
     const policySig = this._policySignature(policy);
 
-    this._pendingReservePromise = (async () => {
-      try {
+    // the in-flight promise is cleared once it settles, and only if it is still the current one. A "finally" inside
+    // the async body ran before the assignment below whenever no step awaited (normal queue), so the first plan stayed
+    // here for good and every later reserve() answered the first song ever planned (a song of an old queue).
+    const pending = (async () => {
+      {
         const st = this.getState() || {};
         const queue = Array.isArray(st.queue) ? st.queue : [];
         if (queue.length === 0) return null;
@@ -211,14 +214,13 @@ class NextTrackCoordinator {
         };
         this.reservation = plan;
         return plan;
-      } finally {
-        if (this._pendingReservePromise) {
-          this._pendingReservePromise = null;
-        }
       }
     })();
+    this._pendingReservePromise = pending;
+    const clear = () => { if (this._pendingReservePromise === pending) this._pendingReservePromise = null; };
+    pending.then(clear, clear);
 
-    return this._pendingReservePromise;
+    return pending;
   }
 
   commit(expectedToken = null) {
