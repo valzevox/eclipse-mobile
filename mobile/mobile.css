@@ -1451,3 +1451,30 @@ html.is-mobile body.perf #right-panel > .np-canvas .np-canvas-cover,
 html.is-mobile.force-reduced-motion #right-panel > .np-canvas .np-canvas-cover { animation: none !important; }
 @media (prefers-reduced-motion: reduce) { html.is-mobile #right-panel > .np-canvas .np-canvas-cover { animation: none !important; } }
 html.is-mobile #setting-canvas-wifi.is-disabled { opacity: .45; pointer-events: none; }
+
+/* ---------- Now Playing turned sideways: two columns (sheet left, controls right) ----------
+   The sheet is laid out for a tall screen: ~236px of controls at the bottom left a ~150px strip for the
+   header, cover, title and lyrics on a ~400px-high landscape screen, so the title was cut in half and the
+   lyrics had no room. Sideways, the controls take the right column over the full height instead. */
+@media (orientation: landscape) and (max-height: 600px) {
+  html.is-mobile #right-panel {
+    padding: calc(var(--safe-top) + 6px) calc(46vw + env(safe-area-inset-right, 0px)) calc(var(--safe-bottom) + 8px) calc(env(safe-area-inset-left, 0px) + 16px) !important;
+  }
+  html.is-mobile #right-panel::before { left: 27vw; }
+  html.is-mobile body.np-open .playbar {
+    left: 54vw !important; right: 0 !important; top: 0 !important; bottom: 0 !important;
+    justify-content: center !important;
+    gap: 6px !important;
+    padding: calc(var(--safe-top) + 8px) calc(env(safe-area-inset-right, 0px) + 20px) calc(var(--safe-bottom) + 8px) 12px !important;
+    background: transparent !important;
+  }
+  html.is-mobile body.np-open .btn-play-pause { width: 56px !important; height: 56px !important; }
+  html.is-mobile #right-panel .cover-container,
+  html.is-mobile #right-panel .right-panel-cover,
+  html.is-mobile #right-panel .right-panel-cover-fallback { width: min(40vh, 30vw) !important; height: min(40vh, 30vw) !important; }
+  html.is-mobile #right-panel:not(.lyrics-empty) .cover-container,
+  html.is-mobile #right-panel:not(.lyrics-empty) .right-panel-cover,
+  html.is-mobile #right-panel:not(.lyrics-empty) .right-panel-cover-fallback { width: 44px !important; height: 44px !important; }
+  html.is-mobile #right-panel .right-panel-title { white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; }
+  html.is-mobile body.np-open .toast-container { bottom: calc(var(--safe-bottom) + 12px) !important; }
+}
