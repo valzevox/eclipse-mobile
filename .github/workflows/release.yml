@@ -221,7 +221,7 @@ jobs:
             const stdApkName = `Eclipse-${tag}.apk`;
             const vivoApkName = `Eclipse-${tag}-vivo.apk`;
 
-            const [maj, min, pat] = pkg.version.split('.').map(Number);
+            const [maj, min, pat] = pkg.version.split(".").map(Number);
             const manifest = {
               version: pkg.version,
               versionCode: maj * 10000 + min * 100 + pat,
