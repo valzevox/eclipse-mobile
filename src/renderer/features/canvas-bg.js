@@ -1,6 +1,6 @@
 // Canvas: a short moving video behind Now Playing (the desktop's canvas-video-bg, ported to phones).
-// Order (lightest first): Spotify's Canvas (/api/canvas-sp, sp-canvas.js, needs a Spotify sign-in), then the iTunes
-// preview (/api/canvas), then the YouTube music video. The server's /api/canvas (src/server/canvas-lookup.js) finds a music-video preview on iTunes; without one the
+// Order (chosen by the user, 2026-12-23): the iTunes preview (/api/canvas), then Spotify's Canvas (/api/canvas-sp,
+// sp-canvas.js, needs a Spotify sign-in), then the YouTube music video. The server's /api/canvas (src/server/canvas-lookup.js) finds a music-video preview on iTunes; without one the
 // cover itself drifts slowly. Phones pay for every moving pixel, so:
 //  - ONE <video> for the whole app, muted, looping only its first 8 s (previews are 30 s at 1080p, ~20 MB);
 //  - it moves only while the full player is open (body.np-open), the app is visible, not in Performance mode,
@@ -74,8 +74,9 @@
   let loaded = false;
   let releaseTimer = 0;
   let lowBattery = false;
-  let asked = 0;
-  let videoKind = '';  // 'file' (iTunes preview) | 'hls' (music-video clip from the in-app server)
+  let asked = 0;       // one number per song: answers for an earlier song are dropped
+  let videoFrom = '';  // 'itunes' | 'spotify' | 'youtube': a video that fails hands over to the next one
+  let videoKind = '';  // 'file' (iTunes preview, Spotify clip) | 'hls' (music-video clip from the in-app server)
   let mv = 'no';       // 'wanted' | 'asking' | 'no'
   let fails = 0;       // videos that failed / lookups without an answer, for this song
   let retryTimer = 0;
@@ -127,18 +128,23 @@
     if (layer) layer.classList.remove('has-video');
     videoUrl = '';
     videoKind = '';
+    videoFrom = '';
     loaded = false;
   }
 
   // hls.js loads with XMLHttpRequest, which the app's CapacitorHttp patch answers with status 0 for 127.0.0.1;
   // its fetch (native networking) works, binary included. A minimal hls.js loader on fetch:
-  // A video that fails to play is not the end for this song (that made the background come and go): the music
-  // video replaces a broken iTunes file, and a clip whose links failed (flaky Wi-Fi, a playlist the server let go
+  // A video that fails to play is not the end for this song (that made the background come and go): Spotify's
+  // clip, then the music video, replaces a broken iTunes file, and a clip whose links failed (flaky Wi-Fi, a playlist the server let go
   // after an hour) is asked for again, which builds fresh links. At most MAX_FAILS times per song.
   function videoFailed() {
     const kind = videoKind;
+    const from = videoFrom;
     dropVideo();
     if (++fails > MAX_FAILS) { sync(); return; }
+    const c = root.EclipseCore;
+    const t = c && c.state && c.state.currentTrack;
+    if (from === 'itunes' && t && trackKey(t) === key) { askSpotify(t, asked); return; }
     mv = kind === 'file' || kind === 'hls' ? 'wanted' : mv;
     sync();
   }
@@ -199,7 +205,7 @@
       const r = await fetch(`${c.base()}/api/canvas-mv?title=${encodeURIComponent(t.title || '')}&artist=${encodeURIComponent(t.artist || '')}`);
       const j = r.ok ? await r.json() : null;
       if (forKey !== key) return;
-      if (j && j.playlistUrl) { videoUrl = `${c.base()}${j.playlistUrl}`; videoKind = 'hls'; }
+      if (j && j.playlistUrl) { videoUrl = `${c.base()}${j.playlistUrl}`; videoKind = 'hls'; videoFrom = 'youtube'; }
       // the server answers success:false when its search failed (not cached there either): ask again later
       else if (!j || j.success === false) retryLater(forKey, () => { mv = 'wanted'; sync(); });
     } catch (e) {
@@ -251,10 +257,26 @@
     }
   }
 
+  // second choice: Spotify's Canvas (a 720p clip of a few seconds). The server answers at once with no url when this
+  // profile has no Spotify web session; without a clip the music video is wanted
+  async function askSpotify(t, mine) {
+    const c = root.EclipseCore;
+    let url = '';
+    try {
+      const r = await fetch(`${c.base()}/api/canvas-sp?id=${encodeURIComponent(t.id || '')}&title=${encodeURIComponent(t.title || '')}&artist=${encodeURIComponent(t.artist || '')}`);
+      const j = r.ok ? await r.json() : null;
+      url = (j && j.url) || '';
+    } catch (e) {}
+    if (mine !== asked) return;
+    if (url) { videoUrl = url; videoKind = 'file'; videoFrom = 'spotify'; } else mv = 'wanted';
+    sync();
+  }
+
   async function onTrack(t) {
     const k = trackKey(t);
     if (k === key) return;
     key = k;
+    const mine = ++asked;
     if (loaded) releaseDecoder();
     dropVideo();
     mv = 'no';
@@ -264,29 +286,16 @@
     if (!isOn(read(KEY_ON)) || !canLookUp(t)) { sync(); return; }
     const c = root.EclipseCore;
     if (!c || typeof c.base !== 'function') { sync(); return; }
-    const mine = ++asked;
-    // Spotify's Canvas first: a 720p clip of a few seconds (~7 MB of RAM while it plays) where the iTunes preview is
-    // a 30 s 1080p file (~40 MB, measured on MuMu). The server answers at once with no url when this profile has no
-    // Spotify web session, so asking costs nothing then
-    try {
-      const r = await fetch(`${c.base()}/api/canvas-sp?id=${encodeURIComponent(t.id || '')}&title=${encodeURIComponent(t.title || '')}&artist=${encodeURIComponent(t.artist || '')}`);
-      const j = r.ok ? await r.json() : null;
-      if (mine !== asked) return;
-      if (j && j.url) { videoUrl = j.url; videoKind = 'file'; sync(); return; }
-    } catch (e) {}
+    // iTunes first; no video there, or no answer (busy server, iTunes resting after a refusal): Spotify, then YouTube
     try {
       const r = await fetch(`${c.base()}/api/canvas?${canvasQuery(t)}`);
       const j = r.ok ? await r.json() : null;
       if (mine !== asked) return;
-      if (j && j.isVideo && j.canvasUrl) { videoUrl = j.canvasUrl; videoKind = 'file'; } else if (j) mv = 'wanted';
-      if (j && !j.isVideo && j.canvasUrl && cover && !(t && t.thumbnail)) cover.style.backgroundImage = `url("${String(j.canvasUrl).replace(/"/g, '%22')}")`;
-      // no answer at all: the music video can still be asked for
-      if (!j) mv = 'wanted';
-    } catch (e) {
-      // the in-app server did not answer (busy starting a song): the music video is asked for instead of giving up
-      if (mine === asked) mv = 'wanted';
-    }
-    sync();
+      if (j && j.isVideo && j.canvasUrl) { videoUrl = j.canvasUrl; videoKind = 'file'; videoFrom = 'itunes'; sync(); return; }
+      if (j && j.canvasUrl && cover && !t.thumbnail) cover.style.backgroundImage = `url("${String(j.canvasUrl).replace(/"/g, '%22')}")`;
+    } catch (e) {}
+    if (mine !== asked) return;
+    await askSpotify(t, mine);
   }
 
   function start() {
@@ -317,7 +326,7 @@
     const c = root.EclipseCore;
     if (c && c.state && c.state.currentTrack) onTrack(c.state.currentTrack);
     sync();
-    root.EclipseCanvas = { sync, state: () => ({ key, videoUrl, videoKind, mv, loaded, moving: !!(layer && layer.classList.contains('moving')) }) };
+    root.EclipseCanvas = { sync, state: () => ({ key, videoUrl, videoKind, videoFrom, mv, loaded, moving: !!(layer && layer.classList.contains('moving')) }) };
   }
 
   if (root.EclipseCore) start(); else root.addEventListener('eclipse:ready', start, { once: true });

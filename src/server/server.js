@@ -6271,7 +6271,7 @@ async function handleSpAccountRoute(req, res, parsedUrl) {
 }
 
 // Which services are connected, for the Accounts page (each asked on its own; one failing does not hide the others)
-// Spotify's looping video for a song (sp-canvas.js), asked by the page when iTunes had none; needs the open
+// Spotify's looping video for a song (sp-canvas.js), asked by the page after iTunes, before the YouTube MV; needs the open
 // profile's Spotify web session. Answers { success, url } (url null = none; failed = try again later)
 const spCanvas = new SpCanvas({ fetch: (u, init) => fetch(u, init), client: spWeb, hashFile: path.join(DATA_DIR, 'sp-search-hash.json') });
 let spCanvasJar = '';

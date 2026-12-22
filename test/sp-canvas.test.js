@@ -44,12 +44,46 @@ test('sp_ tracks skip the search; failures are "none, try later" and never throw
   assert.deepStrictEqual(await bad.lookup({ id: 'sp_2HRqTpkrJO5ggZyyK6NPWz' }), { url: null }, 'no Spotify sign-in: nothing asked');
 });
 
-test('page asks Spotify first (lightest clip), then iTunes, then the YouTube music video', () => {
+// runs the page script with a fake server: answers = { itunes, spotify, youtube } (urls or null)
+async function askedFor(answers, { breakItunes = false } = {}) {
+  const vm = require('vm');
   const src = fs.readFileSync(path.join(__dirname, '../src/renderer/features/canvas-bg.js'), 'utf8');
-  const sp = src.indexOf('/api/canvas-sp?');
-  const itunes = src.indexOf('/api/canvas?');
-  assert.ok(sp > 0 && itunes > sp, 'Spotify before iTunes');
-  assert.match(src, /if \(j && j\.url\) \{ videoUrl = j\.url; videoKind = 'file'; sync\(\); return; \}/, 'found: iTunes and the music video are not asked');
+  const calls = [];
+  const on = {};
+  const node = () => ({ style: {}, dataset: {}, attrs: {}, l: {}, classList: { s: new Set(), add(c) { this.s.add(c); }, remove(c) { this.s.delete(c); }, contains(c) { return this.s.has(c); }, toggle(c, v) { if (v) this.s.add(c); else this.s.delete(c); } }, setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return k === 'src' ? this.src : this.attrs[k]; }, removeAttribute(k) { if (k === 'src') delete this.src; }, addEventListener(k, f) { this.l[k] = f; }, appendChild() {}, insertBefore() {}, play: async () => {}, pause() {}, load() {} });
+  const made = [];
+  const panel = node();
+  const body = node();
+  body.classList.add('np-open');
+  const track = { id: 'x', title: 'Song', artist: 'Singer', platform: 'youtube', thumbnail: 'https://t/x.jpg' };
+  class Hls { static isSupported() { return true; } on() {} loadSource() {} attachMedia() {} destroy() {} }
+  Hls.Events = { ERROR: 'e' };
+  const window = { Hls, addEventListener: (k, f) => { on[k] = f; }, EclipseCore: { base: () => 'http://s', state: { currentTrack: track } } };
+  const reply = (o) => ({ ok: true, json: async () => o });
+  const fetch = async (u) => {
+    const p = new URL(u).pathname;
+    calls.push(p);
+    if (p === '/api/canvas') return reply({ success: true, isVideo: !!answers.itunes, canvasUrl: answers.itunes || null });
+    if (p === '/api/canvas-sp') return reply({ success: true, url: answers.spotify || null });
+    return reply({ success: true, playlistUrl: answers.youtube || null });
+  };
+  vm.runInNewContext(src, { window, fetch, navigator: {}, localStorage: { getItem: () => null, setItem() {} }, setTimeout, clearTimeout, performance,
+    MutationObserver: class { observe() {} }, document: { body, documentElement: node(), hidden: false, addEventListener() {}, getElementById: (id) => (id === 'right-panel' ? panel : null), createElement: () => { const n = node(); made.push(n); return n; } } });
+  const settle = () => new Promise((r) => setTimeout(r, 20));
+  await settle();
+  if (breakItunes) { made.find((n) => n.l.error).l.error(); await settle(); }
+  return { calls, from: window.EclipseCanvas.state().videoFrom };
+}
+
+test('page asks iTunes first, then Spotify, and the YouTube music video last', async () => {
+  assert.deepStrictEqual(await askedFor({ itunes: 'https://i/a.m4v', spotify: 'https://s/a.mp4', youtube: '/p' }), { calls: ['/api/canvas'], from: 'itunes' });
+  assert.deepStrictEqual(await askedFor({ spotify: 'https://s/a.mp4', youtube: '/p' }), { calls: ['/api/canvas', '/api/canvas-sp'], from: 'spotify' });
+  assert.deepStrictEqual(await askedFor({ youtube: '/p' }), { calls: ['/api/canvas', '/api/canvas-sp', '/api/canvas-mv'], from: 'youtube' });
+});
+
+test('an iTunes video that cannot play hands over to Spotify, then to YouTube', async () => {
+  assert.deepStrictEqual(await askedFor({ itunes: 'https://i/a.m4v', spotify: 'https://s/a.mp4', youtube: '/p' }, { breakItunes: true }), { calls: ['/api/canvas', '/api/canvas-sp'], from: 'spotify' });
+  assert.deepStrictEqual(await askedFor({ itunes: 'https://i/a.m4v', youtube: '/p' }, { breakItunes: true }), { calls: ['/api/canvas', '/api/canvas-sp', '/api/canvas-mv'], from: 'youtube' });
 });
 
 test('artist is matched by whole names: "Son" is not inside "Jason"', () => {
