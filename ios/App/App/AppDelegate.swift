@@ -373,10 +373,34 @@ private final class CookieLoginViewController: UIViewController, WKNavigationDel
         timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in self?.checkCookie() }
     }
 
-    // "Continue with Google / Apple" opens a new window: load it here instead
+    // "Continue with Google / Facebook / Apple" opens a new window that reports back to this page (window.opener).
+    // Loading it in this page instead broke that and left a white page (same bug as Android's, fixed there with a
+    // real child window): give it its own web view on top, with the configuration WebKit hands us (same store),
+    // and take it away when the site closes it.
+    private var popups: [WKWebView] = []
+
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if navigationAction.targetFrame == nil { webView.load(navigationAction.request) }
-        return nil
+        let popup = WKWebView(frame: .zero, configuration: configuration)
+        popup.navigationDelegate = self
+        popup.uiDelegate = self
+        popup.customUserAgent = webView.customUserAgent
+        popup.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(popup)
+        NSLayoutConstraint.activate([
+            popup.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            popup.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            popup.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            popup.trailingAnchor.constraint(equalTo: view.trailingAnchor)
+        ])
+        popups.append(popup)
+        return popup
+    }
+
+    func webViewDidClose(_ webView: WKWebView) {
+        guard let i = popups.firstIndex(of: webView) else { return }
+        popups.remove(at: i)
+        webView.stopLoading()
+        webView.removeFromSuperview()
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -394,12 +418,16 @@ private final class CookieLoginViewController: UIViewController, WKNavigationDel
     }
 
     @objc private func cancelTapped() {
+        // a Google / Facebook window on top: close only that one, like Back on Android
+        if let top = popups.last { webViewDidClose(top); return }
         finish(with: ["success": false, "cancelled": true, "error": "Sign-in cancelled"])
     }
 
     private func finish(with result: [String: Any]) {
         guard !completed else { return }
         completed = true
+        popups.forEach { $0.removeFromSuperview() }
+        popups.removeAll()
         timer?.invalidate()
         timer = nil
         DispatchQueue.main.async {

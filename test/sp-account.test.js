@@ -143,3 +143,13 @@ test('iPhone has its own Spotify and SoundCloud sign-in windows (else Connect fe
   assert.match(ios, /openSpotifyLogin: \(opts\) => ios\.openSpotifyLogin/);
   assert.match(ios, /openSoundcloudLogin: \(\) => ios\.openSoundcloudLogin/);
 });
+
+test('iPhone sign-in: Google / Facebook windows get their own web view (loading them in the page left it white)', () => {
+  const swift = fs.readFileSync(path.join(__dirname, '../ios/App/App/AppDelegate.swift'), 'utf8');
+  const cls = swift.slice(swift.indexOf('class CookieLoginViewController'));
+  assert.match(cls, /let popup = WKWebView\(frame: \.zero, configuration: configuration\)/);
+  assert.match(cls, /return popup/);
+  assert.doesNotMatch(cls, /webView\.load\(navigationAction\.request\)/);
+  assert.match(cls, /func webViewDidClose\(_ webView: WKWebView\)/);
+  assert.match(cls, /if let top = popups\.last \{ webViewDidClose\(top\); return \}/, 'Cancel closes the popup first');
+});
