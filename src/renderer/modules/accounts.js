@@ -310,17 +310,12 @@ async function connectAccount(key, button) {
       if (!r || !r.loggedIn) throw new Error((r && r.error) || 'Sign-in cancelled');
       await claimYoutubeAccount();
     } else if (key === 'soundcloud') {
-      let token = '';
+      // sign in on SoundCloud's own page (Android and iPhone windows); never ask the user to paste a token
       const nat = window.EclipseNative;
-      if (nat && typeof nat.openSoundcloudLogin === 'function') {
-        const r = await nat.openSoundcloudLogin();
-        if (!r || !r.success) throw new Error((r && r.error) || (r && r.cancelled ? 'Sign-in cancelled' : 'Sign-in failed'));
-        token = r.token;
-      } else {
-        // no native login window (iPhone, desktop shell): the token from soundcloud.com's oauth_token cookie
-        token = window.prompt('Paste your SoundCloud oauth_token (from the soundcloud.com cookies)') || '';
-        if (!token.trim()) throw new Error('Sign-in cancelled');
-      }
+      if (!nat || typeof nat.openSoundcloudLogin !== 'function') throw new Error('SoundCloud sign-in needs the phone app');
+      const r = await nat.openSoundcloudLogin();
+      if (!r || !r.success) throw new Error((r && r.error) || (r && r.cancelled ? 'Sign-in cancelled' : 'Sign-in failed'));
+      const token = r.token;
       const res = await accountsApi('/api/sc-account/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
       if (!res.success) throw new Error(res.error || 'SoundCloud did not accept the sign-in');
       eclipseShowToast(`SoundCloud connected${res.me && res.me.name ? `: ${res.me.name}` : ''}`, 'success');

@@ -85,3 +85,9 @@ test('server keeps the token protected and encrypted', () => {
   // every /api/ route needs the server token except the two public ones
   assert.match(src, /const PUBLIC_ROUTES = new Set\(\['\/api\/spotify-callback', '\/api\/lyrics-stream'\]\)/);
 });
+
+test('SoundCloud Connect never asks to paste a token (the iPhone showed that prompt)', () => {
+  const page = require('fs').readFileSync(require('path').join(__dirname, '../src/renderer/modules/accounts.js'), 'utf8');
+  assert.doesNotMatch(page, /window\.prompt\(/);
+  assert.match(page, /nat\.openSoundcloudLogin\(\)/);
+});
