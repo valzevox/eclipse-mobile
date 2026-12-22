@@ -86,8 +86,10 @@ test('server and page use the in-app Spotify sign-in, not the old import', () =>
   assert.match(server, /sp-account\.enc/);
   assert.match(server, /sp-accounts\.enc/);
   const page = fs.readFileSync(path.join(__dirname, '../src/renderer/modules/accounts.js'), 'utf8');
-  assert.match(page, /openSpotifyLogin\(\{ authUrl: start\.authUrl, redirect: start\.redirect \}\)/);
-  assert.match(page, /\/api\/sp-account\/finish/);
+  assert.match(page, /openSpotifyLogin\(\{\}\)/);
+  assert.match(page, /\/api\/sp-account\/web-login/);
+  // the Client ID screen is gone (user request 2026-12-22): one way to sign in, on Spotify's own page
+  assert.doesNotMatch(page, /renderSpotifySetup|eclipse_sp_client_id|\/api\/sp-account\/start/);
   assert.doesNotMatch(page, /openSpotifyImportModal/);
     const plugin = fs.readFileSync(path.join(__dirname, '../android/app/src/main/java/io/github/cloverscripts/muriel/MediaControlsPlugin.java'), 'utf8');
   assert.match(plugin, /public void openSpotifyLogin\(PluginCall call\)/);
@@ -127,4 +129,17 @@ test('a liked song ({ _uri, data }) keeps its id, so liked songs are not dropped
   const t = normalizePathfinderTrack({ track: { _uri: 'spotify:track:2rSrLECfNaKYJ96UJ4ddDt', data: { __typename: 'Track', name: 'Lưu Niên', artists: { items: [{ profile: { name: 'Jack - J97' } }] }, duration: { totalMilliseconds: 194339 } } } });
   assert.strictEqual(t.id, '2rSrLECfNaKYJ96UJ4ddDt');
   assert.strictEqual(t.artist, 'Jack - J97');
+});
+
+test('iPhone has its own Spotify and SoundCloud sign-in windows (else Connect fell back to the Client ID screen)', () => {
+  const swift = fs.readFileSync(path.join(__dirname, '../ios/App/App/AppDelegate.swift'), 'utf8');
+  assert.match(swift, /CAPPluginMethod\(name: "openSpotifyLogin"/);
+  assert.match(swift, /CAPPluginMethod\(name: "openSoundcloudLogin"/);
+  assert.match(swift, /cookie: "sp_dc", key: "cookie"/);
+  assert.match(swift, /cookie: "oauth_token", key: "token"/);
+  assert.match(swift, /websiteDataStore = \.nonPersistent\(\)/, 'nothing of the sign-in stays on the phone');
+  const bridge = fs.readFileSync(path.join(__dirname, '../mobile/media-controls.js'), 'utf8');
+  const ios = bridge.slice(bridge.indexOf("getPlatform() === 'ios'"), bridge.indexOf("getPlatform() !== 'android'"));
+  assert.match(ios, /openSpotifyLogin: \(opts\) => ios\.openSpotifyLogin/);
+  assert.match(ios, /openSoundcloudLogin: \(\) => ios\.openSoundcloudLogin/);
 });

@@ -325,27 +325,13 @@ async function connectAccount(key, button) {
       if (!res.success) throw new Error(res.error || 'SoundCloud did not accept the sign-in');
       eclipseShowToast(`SoundCloud connected${res.me && res.me.name ? `: ${res.me.name}` : ''}`, 'success');
     } else if (key === 'spotify') {
-      const clientId = (localStorage.getItem(SP_CLIENT_KEY) || '').trim();
+      // sign in on Spotify's own page (Android and iPhone windows); the session cookie goes to the in-app server
       const nat = window.EclipseNative;
-      if (!clientId) {
-        // default: just sign in (web session, like the desktop app); the Client ID way stays as a fallback
-        if (!nat || typeof nat.openSpotifyLogin !== 'function') { renderSpotifySetup(); return; }
-        const w = await nat.openSpotifyLogin({});
-        if (!w || !w.success) throw new Error((w && w.error) || (w && w.cancelled ? 'Sign-in cancelled' : 'Sign-in failed'));
-        const res = await accountsApi('/api/sp-account/web-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cookie: w.cookie }) });
-        if (!res.success) { renderSpotifySetup(`Signing in without a Client ID did not work (${res.error || 'unknown error'}). Use a Client ID instead:`); return; }
-        eclipseShowToast(`Spotify connected${res.me && res.me.name ? `: ${res.me.name}` : ''}`, 'success');
-        await refreshAccountsOverview();
-        if (accountsStatus(key).connected) openAccountsPicker(key);
-        return;
-      }
-      if (!nat || typeof nat.openSpotifyLogin !== 'function') throw new Error('Spotify sign-in needs the Android app');
-      const start = await accountsApi(`/api/sp-account/start?clientId=${encodeURIComponent(clientId)}`);
-      if (!start.success) { renderSpotifySetup(start.error); return; }
-      const r = await nat.openSpotifyLogin({ authUrl: start.authUrl, redirect: start.redirect });
-      if (!r || !r.success) throw new Error((r && r.error) || (r && r.cancelled ? 'Sign-in cancelled' : 'Sign-in failed'));
-      const res = await accountsApi('/api/sp-account/finish', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: r.url }) });
-      if (!res.success) { renderSpotifySetup(res.error); return; }
+      if (!nat || typeof nat.openSpotifyLogin !== 'function') throw new Error('Spotify sign-in needs the phone app');
+      const w = await nat.openSpotifyLogin({});
+      if (!w || !w.success) throw new Error((w && w.error) || (w && w.cancelled ? 'Sign-in cancelled' : 'Sign-in failed'));
+      const res = await accountsApi('/api/sp-account/web-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cookie: w.cookie }) });
+      if (!res.success) throw new Error(res.error || 'Spotify did not accept the sign-in');
       eclipseShowToast(`Spotify connected${res.me && res.me.name ? `: ${res.me.name}` : ''}`, 'success');
     }
     await refreshAccountsOverview();
@@ -793,48 +779,6 @@ function scheduleAccountSync() {
   });
 }
 
-// ---------- Spotify setup: the user's own free Client ID (Spotify requires one) ----------
-const SP_CLIENT_KEY = 'eclipse_sp_client_id';
-const SP_REDIRECT_URI = 'http://127.0.0.1:43019/spotify-callback';
-
-function renderSpotifySetup(error) {
-  const sheet = ensureAccountsSheet();
-  accountsPicker = null;
-  sheet.querySelector('.accounts-title').textContent = 'Spotify';
-  sheet.querySelector('.accounts-foot').classList.add('hidden');
-  const body = sheet.querySelector('.accounts-body');
-  body.innerHTML = `<div class="sp-setup">
-    <p class="accounts-lead">Spotify asks each person for a free Client ID. You make it once, in about two minutes:</p>
-    <ol class="sp-steps">
-      <li>Open <b>developer.spotify.com/dashboard</b> and sign in with your Spotify account.</li>
-      <li>Tap <b>Create app</b>. Any name and description. Tick <b>Web API</b>.</li>
-      <li>Under <b>Redirect URIs</b> add exactly:<div class="sp-copy-row"><code class="sp-redirect"></code><button type="button" class="btn-outline-pill sp-copy">Copy</button></div></li>
-      <li>Save, open the app's <b>Settings</b> and copy the <b>Client ID</b> here.</li>
-    </ol>
-    <label class="sp-field"><span>Client ID</span><input type="text" class="sp-client" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="40" placeholder="32 letters and digits"></label>
-    <p class="sp-error" hidden></p>
-    <div class="sp-actions"><button type="button" class="btn-outline-pill sp-open">Open the dashboard</button><button type="button" class="btn-pill-primary sp-go">Continue</button></div>
-  </div>`;
-  body.querySelector('.sp-redirect').textContent = SP_REDIRECT_URI;
-  const input = body.querySelector('.sp-client');
-  input.value = localStorage.getItem(SP_CLIENT_KEY) || '';
-  const err = body.querySelector('.sp-error');
-  if (error) { err.textContent = error; err.hidden = false; }
-  body.querySelector('.sp-copy').addEventListener('click', async (ev) => {
-    try { await navigator.clipboard.writeText(SP_REDIRECT_URI); ev.currentTarget.textContent = 'Copied'; } catch (_) { eclipseShowToast(SP_REDIRECT_URI, 'info'); }
-  });
-  body.querySelector('.sp-open').addEventListener('click', () => {
-    const url = 'https://developer.spotify.com/dashboard';
-    if (window.electronAPI && typeof window.electronAPI.openExternal === 'function') window.electronAPI.openExternal(url);
-    else window.open(url, '_blank');
-  });
-  body.querySelector('.sp-go').addEventListener('click', (ev) => {
-    const id = input.value.trim().replace(/\s+/g, '');
-    if (!/^[a-f0-9]{32}$/i.test(id)) { err.textContent = 'A Client ID is 32 letters and digits (0-9, a-f)'; err.hidden = false; return; }
-    localStorage.setItem(SP_CLIENT_KEY, id);
-    connectAccount('spotify', ev.currentTarget);
-  });
-}
 
 // what each service gives the picker
 function pickerItemsFromSoundcloud(lib) {

@@ -6,12 +6,14 @@ const { Capacitor, registerPlugin } = require('@capacitor/core');
 const { decideOverlay } = require('./overlay-policy');
 
 module.exports = function mediaControls() {
-  // iOS: only YouTube sign-in and cookie requests live natively (AppDelegate.swift, plugin "MediaControls").
+  // iOS: YouTube / Spotify / SoundCloud sign-in and cookie requests live natively (AppDelegate.swift, plugin "MediaControls").
   // Without this the YouTube button on iPhone did nothing: app.js found no native sign-in.
   if (Capacitor.getPlatform() === 'ios') {
     const ios = registerPlugin('MediaControls');
     window.EclipseNative = {
       openGoogleLogin: (opts) => ios.openGoogleLogin(opts || {}).catch((err) => ({ success: false, error: err?.message || String(err) })),
+      openSpotifyLogin: (opts) => ios.openSpotifyLogin(opts || {}).catch((err) => ({ success: false, error: err?.message || String(err) })),
+      openSoundcloudLogin: () => ios.openSoundcloudLogin({}).catch((err) => ({ success: false, error: err?.message || String(err) })),
       fetchWithCookie: (opts) => ios.fetchWithCookie(opts),
     };
     return;

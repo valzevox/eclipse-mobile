@@ -1557,17 +1557,6 @@ body.theme-light .accounts-panel { background: rgb(246, 246, 248); background: c
 .platform-switch-container.replaced-by-accounts { display: none !important; }
 
 /* Spotify setup (Accounts page): Client ID steps */
-.sp-setup { display: flex; flex-direction: column; gap: 12px; padding: 4px 2px 24px; }
-.sp-steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; color: rgba(var(--ink-rgb), 0.86); font-size: 14px; line-height: 1.45; }
-.sp-steps b { color: rgb(var(--ink-rgb)); }
-.sp-copy-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
-.sp-copy-row code { padding: 6px 10px; border-radius: 10px; background: rgba(var(--ink-rgb), 0.08); border: 1px solid rgba(var(--ink-rgb), 0.12); font-size: 12.5px; word-break: break-all; }
-.sp-copy-row .btn-outline-pill { min-height: 36px; }
-.sp-field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: rgba(var(--ink-rgb), 0.7); }
-.sp-field input { min-height: 46px; padding: 0 14px; border-radius: 14px; background: rgba(var(--ink-rgb), 0.06); border: 1px solid rgba(var(--ink-rgb), 0.14); color: rgb(var(--ink-rgb)); font: 15px/1 ui-monospace, monospace; }
-.sp-error { margin: 0; color: #ff6b6b; font-size: 13px; }
-.sp-actions { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
-.sp-actions button { min-height: 44px; }
 
 /* Accounts page: saved accounts of a service (tap to switch, x to remove) */
 .accounts-list { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 4px; }

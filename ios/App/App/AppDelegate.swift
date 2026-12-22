@@ -130,8 +130,39 @@ public class EclipseMediaControlsPlugin: CAPPlugin, CAPBridgedPlugin {
     public let jsName = "MediaControls"
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "openGoogleLogin", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "openSpotifyLogin", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "openSoundcloudLogin", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "fetchWithCookie", returnType: CAPPluginReturnPromise)
     ]
+
+    // Same answers as Android (MediaControlsPlugin): Spotify { success, cookie: <sp_dc> }, SoundCloud { success, token }.
+    // The sign-in page runs in its own throw-away web view store, so nothing of it stays on the phone.
+    @objc func openSpotifyLogin(_ call: CAPPluginCall) {
+        presentCookieLogin(call, title: "Spotify",
+                           start: "https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2F",
+                           domain: "spotify.com", cookie: "sp_dc", key: "cookie")
+    }
+
+    @objc func openSoundcloudLogin(_ call: CAPPluginCall) {
+        presentCookieLogin(call, title: "SoundCloud", start: "https://soundcloud.com/signin",
+                           domain: "soundcloud.com", cookie: "oauth_token", key: "token")
+    }
+
+    private func presentCookieLogin(_ call: CAPPluginCall, title: String, start: String, domain: String, cookie: String, key: String) {
+        DispatchQueue.main.async {
+            guard var top = self.bridge?.viewController else {
+                call.resolve(["success": false, "error": "No root view controller"])
+                return
+            }
+            while let p = top.presentedViewController { top = p }
+            let vc = CookieLoginViewController(title: title, start: start, domain: domain, cookie: cookie, key: key) { result in
+                call.resolve(result)
+            }
+            let nav = UINavigationController(rootViewController: vc)
+            nav.modalPresentationStyle = .fullScreen
+            top.present(nav, animated: true)
+        }
+    }
 
     // Same contract as Android (MediaControlsPlugin.fetchWithCookie): method, headers and body as given,
     // answer { status, body, url, headers, setCookies }. It used to send every request as a POST.
@@ -293,4 +324,86 @@ private final class GoogleLoginViewController: UIViewController, WKNavigationDel
     }
 }
 
+// A sign-in page that is done once the site has set one cookie (Spotify's sp_dc, SoundCloud's oauth_token).
+private final class CookieLoginViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
+    private var webView: WKWebView!
+    private let startURL: String
+    private let domain: String
+    private let cookieName: String
+    private let resultKey: String
+    private let completion: ([String: Any]) -> Void
+    private var completed = false
+    private var timer: Timer?
 
+    init(title: String, start: String, domain: String, cookie: String, key: String, completion: @escaping ([String: Any]) -> Void) {
+        self.startURL = start
+        self.domain = domain
+        self.cookieName = cookie
+        self.resultKey = key
+        self.completion = completion
+        super.init(nibName: nil, bundle: nil)
+        self.title = title
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
+        navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .cancel, target: self, action: #selector(cancelTapped))
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.preferences.javaScriptCanOpenWindowsAutomatically = true
+        webView = WKWebView(frame: .zero, configuration: config)
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"
+        webView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(webView)
+        NSLayoutConstraint.activate([
+            webView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            webView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            webView.trailingAnchor.constraint(equalTo: view.trailingAnchor)
+        ])
+        if let url = URL(string: startURL) { webView.load(URLRequest(url: url)) }
+        // some sign-ins finish without a page load the delegate sees (scripted redirects): look every second too
+        timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in self?.checkCookie() }
+    }
+
+    // "Continue with Google / Apple" opens a new window: load it here instead
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if navigationAction.targetFrame == nil { webView.load(navigationAction.request) }
+        return nil
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        checkCookie()
+    }
+
+    private func checkCookie() {
+        guard !completed, let store = webView?.configuration.websiteDataStore.httpCookieStore else { return }
+        store.getAllCookies { [weak self] cookies in
+            guard let self = self, !self.completed else { return }
+            let hit = cookies.first { $0.name == self.cookieName && $0.domain.lowercased().hasSuffix(self.domain) && $0.value.count >= 20 }
+            guard let value = hit?.value else { return }
+            self.finish(with: ["success": true, self.resultKey: value])
+        }
+    }
+
+    @objc private func cancelTapped() {
+        finish(with: ["success": false, "cancelled": true, "error": "Sign-in cancelled"])
+    }
+
+    private func finish(with result: [String: Any]) {
+        guard !completed else { return }
+        completed = true
+        timer?.invalidate()
+        timer = nil
+        DispatchQueue.main.async {
+            self.dismiss(animated: true) { self.completion(result) }
+        }
+    }
+}
