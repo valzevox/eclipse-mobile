@@ -1,0 +1,68 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+const { SpCanvas, encodeCanvasRequest, decodeCanvasResponse, songName, sameSong } = require('../src/server/sp-canvas');
+
+const fld = (no, bytes) => [((no << 3) | 2), bytes.length, ...bytes];
+const str = (s) => [...Buffer.from(s)];
+
+test('request is EntityCanvazRequest { entities { entity_uri } }', () => {
+  const uri = 'spotify:track:2HRqTpkrJO5ggZyyK6NPWz';
+  assert.deepStrictEqual([...encodeCanvasRequest(uri)], fld(1, fld(1, str(uri))));
+});
+
+test('response: the video url of each canvas, other hosts dropped', () => {
+  const canvas = [...fld(2, str('https://canvaz.scdn.co/upload/a.cnvs.mp4')), 0x20, 1, ...fld(5, str('spotify:track:x'))];
+  const evil = fld(2, str('https://evil.example/a.mp4'));
+  const out = decodeCanvasResponse(Uint8Array.from([...fld(1, canvas), ...fld(1, evil)]));
+  assert.deepStrictEqual(out, [{ url: 'https://canvaz.scdn.co/upload/a.cnvs.mp4', type: 1, uri: 'spotify:track:x' }]);
+});
+
+test('YouTube-style titles become the song name; only the same song matches', () => {
+  assert.strictEqual(songName('SƠN TÙNG M-TP | CHÚNG TA CỦA HIỆN TẠI | OFFICIAL MV', 'Sơn Tùng M-TP Official'), 'CHÚNG TA CỦA HIỆN TẠI');
+  assert.strictEqual(songName('Đen - Bài Này Chill Phết (Official MV)', 'Đen'), 'Bài Này Chill Phết');
+  assert.ok(sameSong({ title: 'Chúng Ta Của Hiện Tại', artist: 'Sơn Tùng M-TP' }, { title: 'Chúng Ta Của Hiện Tại', artists: ['Sơn Tùng M-TP'] }));
+  assert.ok(!sameSong({ title: 'Lạc Trôi', artist: 'Sơn Tùng M-TP' }, { title: 'Lạc Trôi', artists: ['Hương Ly'] }), 'a cover by someone else is not it');
+  assert.ok(!sameSong({ title: 'Hoa Hải Đường', artist: 'Jack' }, { title: 'Hoa Trong Đá', artists: ['Jack'] }));
+});
+
+test('sp_ tracks skip the search; failures are "none, try later" and never throw', async () => {
+  const calls = [];
+  const sc = new SpCanvas({
+    client: { connect: async () => ({ accessToken: 'x', clientToken: 'y', clientVersion: '1' }) },
+    fetch: async (u, init) => { calls.push(u); return { ok: true, arrayBuffer: async () => Uint8Array.from(fld(1, [...fld(2, str('https://canvaz.scdn.co/v.mp4')), 0x20, 3])).buffer }; }
+  });
+  const r = await sc.lookup({ spDc: 'c', id: 'sp_2HRqTpkrJO5ggZyyK6NPWz' });
+  assert.strictEqual(r.url, 'https://canvaz.scdn.co/v.mp4');
+  assert.strictEqual(calls.length, 1, 'no search for a track that already has its id');
+  await sc.lookup({ spDc: 'c', id: 'sp_2HRqTpkrJO5ggZyyK6NPWz' });
+  assert.strictEqual(calls.length, 1, 'cached');
+  const bad = new SpCanvas({ client: { connect: async () => { throw new Error('offline'); } }, fetch: async () => ({}) });
+  assert.deepStrictEqual(await bad.lookup({ spDc: 'c', id: 'sp_2HRqTpkrJO5ggZyyK6NPWz' }), { url: null, failed: true });
+  assert.deepStrictEqual(await bad.lookup({ id: 'sp_2HRqTpkrJO5ggZyyK6NPWz' }), { url: null }, 'no Spotify sign-in: nothing asked');
+});
+
+test('page asks Spotify first (lightest clip), then iTunes, then the YouTube music video', () => {
+  const src = fs.readFileSync(path.join(__dirname, '../src/renderer/features/canvas-bg.js'), 'utf8');
+  const sp = src.indexOf('/api/canvas-sp?');
+  const itunes = src.indexOf('/api/canvas?');
+  assert.ok(sp > 0 && itunes > sp, 'Spotify before iTunes');
+  assert.match(src, /if \(j && j\.url\) \{ videoUrl = j\.url; videoKind = 'file'; sync\(\); return; \}/, 'found: iTunes and the music video are not asked');
+});
+
+test('artist is matched by whole names: "Son" is not inside "Jason"', () => {
+  assert.ok(!sameSong({ title: 'Stay', artist: 'Sơn Tùng M-TP' }, { title: 'Stay', artists: ['Jason Derulo'] }));
+  assert.ok(sameSong({ title: 'Seven', artist: 'Jung Kook, Latto' }, { title: 'Seven (feat. Latto)', artists: ['Jung Kook', 'Latto'] }));
+  assert.ok(sameSong({ title: 'Bạc Phận', artist: 'Jack, K-ICM' }, { title: 'Bạc Phận', artists: ['K-ICM', 'Jack - J97'] }));
+  assert.ok(sameSong({ title: 'Lạc Trôi', artist: 'Sơn Tùng M-TP Official' }, { title: 'Lạc Trôi', artists: ['Sơn Tùng M-TP'] }));
+});
+
+test('a failed search-hash scan is shared by songs asked at once and rests afterwards', async () => {
+  let scans = 0;
+  const sc = new SpCanvas({ client: { _fetchWebPlayerBootstrap: async () => { scans++; return { bundleUrl: 'x' }; } }, fetch: async () => ({ ok: true, text: async () => '' }) });
+  await Promise.allSettled([sc._searchHash(), sc._searchHash(), sc._searchHash()]);
+  await sc._searchHash().catch(() => {});
+  assert.strictEqual(scans, 1);
+});

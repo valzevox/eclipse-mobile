@@ -1,5 +1,6 @@
 // Canvas: a short moving video behind Now Playing (the desktop's canvas-video-bg, ported to phones).
-// The server's /api/canvas (src/server/canvas-lookup.js) finds a music-video preview on iTunes; without one the
+// Order (lightest first): Spotify's Canvas (/api/canvas-sp, sp-canvas.js, needs a Spotify sign-in), then the iTunes
+// preview (/api/canvas), then the YouTube music video. The server's /api/canvas (src/server/canvas-lookup.js) finds a music-video preview on iTunes; without one the
 // cover itself drifts slowly. Phones pay for every moving pixel, so:
 //  - ONE <video> for the whole app, muted, looping only its first 8 s (previews are 30 s at 1080p, ~20 MB);
 //  - it moves only while the full player is open (body.np-open), the app is visible, not in Performance mode,
@@ -13,7 +14,7 @@
   const KEY_ON = 'riff_canvas_enabled';    // '0' = off, anything else = on
   const KEY_WIFI = 'eclipse_canvas_wifi_only'; // '0' = also on mobile data
   const LOOP_S = 8;
-  const RELEASE_MS = 5000;
+  const RELEASE_MS = 2000;  // a paused video still holds its decoder and buffer: let it go soon after the sheet closes
 
   const isOn = (v) => v !== '0' && v !== 'false';
   const wifiOnly = (v) => v !== '0' && v !== 'false';
@@ -264,6 +265,15 @@
     const c = root.EclipseCore;
     if (!c || typeof c.base !== 'function') { sync(); return; }
     const mine = ++asked;
+    // Spotify's Canvas first: a 720p clip of a few seconds (~7 MB of RAM while it plays) where the iTunes preview is
+    // a 30 s 1080p file (~40 MB, measured on MuMu). The server answers at once with no url when this profile has no
+    // Spotify web session, so asking costs nothing then
+    try {
+      const r = await fetch(`${c.base()}/api/canvas-sp?id=${encodeURIComponent(t.id || '')}&title=${encodeURIComponent(t.title || '')}&artist=${encodeURIComponent(t.artist || '')}`);
+      const j = r.ok ? await r.json() : null;
+      if (mine !== asked) return;
+      if (j && j.url) { videoUrl = j.url; videoKind = 'file'; sync(); return; }
+    } catch (e) {}
     try {
       const r = await fetch(`${c.base()}/api/canvas?${canvasQuery(t)}`);
       const j = r.ok ? await r.json() : null;

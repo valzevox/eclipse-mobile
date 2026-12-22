@@ -23,6 +23,7 @@ const { searchSoundcloudApi } = require('./soundcloud-search');
 const { ScAccount, tokenFrom: scTokenFrom } = require('./sc-account');
 const { SpAccount, tokenFrom: spTokenFrom } = require('./sp-account');
 const { AccountStore } = require('./account-store');
+const { SpCanvas } = require('./sp-canvas');
 const { ExternalWebClient: SpWebClient } = require('./sp-web-client');
 const { copyStreamToCache } = require('./cache-copy');
 const streamSource = require('./stream-source');
@@ -6270,6 +6271,20 @@ async function handleSpAccountRoute(req, res, parsedUrl) {
 }
 
 // Which services are connected, for the Accounts page (each asked on its own; one failing does not hide the others)
+// Spotify's looping video for a song (sp-canvas.js), asked by the page when iTunes had none; needs the open
+// profile's Spotify web session. Answers { success, url } (url null = none; failed = try again later)
+const spCanvas = new SpCanvas({ fetch: (u, init) => fetch(u, init), client: spWeb, hashFile: path.join(DATA_DIR, 'sp-search-hash.json') });
+let spCanvasJar = '';
+async function handleSpCanvas(res, q) {
+  const send = (obj) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
+  await loadSpSession();
+  if (!spSession || spSession.mode !== 'web' || spSession.expired) return send({ success: true, url: null, reason: 'not connected' });
+  // the cookie jar only needs it once per account (two native calls per song otherwise)
+  if (spCanvasJar !== spSession.spDc) { await spWebJar(spSession.spDc); spCanvasJar = spSession.spDc; }
+  const r = await spCanvas.lookup({ spDc: spSession.spDc, id: q.get('id'), title: q.get('title'), artist: q.get('artist') });
+  return send({ success: !r.failed, url: r.url || null });
+}
+
 // the Eclipse profile open in the page (POST /api/accounts/profile { id, yt }): SoundCloud / Spotify then see only
 // that profile's accounts, and YouTube only the accounts in `yt` (the profile's own, decided by the page, which
 // knows which profile owns which YouTube account)
@@ -8368,6 +8383,7 @@ const server = http.createServer(guardHandler(async (req, res) => {
     return handleSpAccountRoute(req, res, parsedUrl);
   }
 
+  if (parsedUrl.pathname === '/api/canvas-sp') return handleSpCanvas(res, new URL(req.url, 'http://x').searchParams);
   if (parsedUrl.pathname === '/api/accounts/profile' && req.method === 'POST') return handleAccountsProfile(req, res);
   if (parsedUrl.pathname === '/api/accounts/overview') {
     return handleAccountsOverview(res);
