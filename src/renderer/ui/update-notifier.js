@@ -110,6 +110,7 @@
               fallbackUrl: entry.fallbackUrl || entry.url,
               assetName: entry.assetName || '',
               sha512: entry.sha512 || '',
+              size: entry.size || 0,
               flavorKey: key
             };
           }
@@ -133,6 +134,7 @@
           fallbackUrl: pkgs.standard.fallbackUrl || pkgs.standard.url,
           assetName: pkgs.standard.assetName || '',
           sha512: pkgs.standard.sha512 || '',
+          size: pkgs.standard.size || 0,
           flavorKey: 'standard'
         };
       }
@@ -414,6 +416,10 @@
     }
 
     const goBtn = modalEl.querySelector('#eclipse-upd-go');
+    if (!isChangelogOnly && !isNoSafeTarget && window.EclipseNative && window.EclipseNative.updater && String(update.url || '').endsWith('.apk')) {
+      nativeUi = { goBtn, laterBtn, progWrap: modalEl.querySelector('#eclipse-upd-progress-wrap'), bar: modalEl.querySelector('#eclipse-upd-bar'), statusTxt: modalEl.querySelector('#eclipse-upd-status-text'), pctTxt: modalEl.querySelector('#eclipse-upd-pct-text') };
+      window.EclipseNative.updater.status().then((st) => { if (st && st.state !== 'idle') paintNative(st); });
+    }
     goBtn.addEventListener('click', async () => {
       if (isChangelogOnly || isNoSafeTarget) {
         modalEl.remove();
@@ -421,56 +427,119 @@
         return;
       }
 
-      // Check if playback is active
-      if (window.EclipseNative && typeof window.EclipseNative.isPlaybackRunning === 'function') {
-        const pb = await window.EclipseNative.isPlaybackRunning();
-        if (pb && pb.running) {
-          const proceed = confirm('Nhạc đang phát. Bạn có muốn tạm dừng nhạc để tiếp tục cài đặt bản cập nhật không?');
-          if (!proceed) return;
-          const audio = document.querySelector('audio');
-          if (audio) audio.pause();
-        }
-      }
-
-      // Persist state before update
-      persistPlaybackState();
-
       const progWrap = modalEl.querySelector('#eclipse-upd-progress-wrap');
       const bar = modalEl.querySelector('#eclipse-upd-bar');
       const statusTxt = modalEl.querySelector('#eclipse-upd-status-text');
       const pctTxt = modalEl.querySelector('#eclipse-upd-pct-text');
+      const upd = window.EclipseNative && window.EclipseNative.updater;
 
-      if (window.EclipseNative && typeof window.EclipseNative.downloadAndInstall === 'function' && String(update.url || '').endsWith('.apk')) {
-        goBtn.disabled = true;
-        goBtn.style.opacity = '0.5';
-        if (laterBtn) laterBtn.style.display = 'none';
-        progWrap.style.display = 'flex';
-
-        window.EclipseNative.downloadAndInstall(update.url, (p) => {
-          const pct = Math.max(0, Math.min(100, (p && p.percent) || 0));
-          if (bar) bar.style.width = pct + '%';
-          if (pctTxt) pctTxt.textContent = pct + '%';
-          if (pct >= 100 && statusTxt) statusTxt.textContent = 'Verifying APK security & launching...';
-        }).catch((err) => {
-          const errMsg = String((err && err.message) || err || '');
-          if (errMsg.includes('PERMISSION_NEEDED')) {
-            if (statusTxt) statusTxt.textContent = 'Cần cấp quyền Cài đặt ứng dụng không rõ nguồn, sau đó bấm Tải lại';
-          } else if (errMsg.includes('PLAYBACK_ACTIVE')) {
-            if (statusTxt) statusTxt.textContent = 'Vui lòng dừng phát nhạc trước khi cài đặt.';
-          } else {
-            openExternal(update.url);
-          }
-          goBtn.disabled = false;
-          goBtn.style.opacity = '1';
-          if (laterBtn) laterBtn.style.display = 'inline-block';
-        });
-      } else {
-        openExternal(update.url);
-        modalEl.remove();
-        modalEl = null;
+      // Android: background download (notification + bar here), installer opened only from a tap.
+      // Music keeps playing; Android replaces the app when the user confirms in the installer.
+      if (upd && String(update.url || '').endsWith('.apk')) {
+        runNativeUpdate(update, { goBtn, laterBtn, progWrap, bar, statusTxt, pctTxt });
+        return;
       }
+      persistPlaybackState();
+      openExternal(update.url);
+      modalEl.remove();
+      modalEl = null;
     });
   }
+
+  // ---- Android native update flow -------------------------------------------------------------------------
+  let nativeUi = null;
+  let nativeWanted = null; // update the user asked for: started again once the permission is granted
+  let nativeSubscribed = false;
+
+  function paintNative(st) {
+    const flow = window.EclipseUpdateFlow;
+    if (!nativeUi || !flow || !document.body.contains(nativeUi.goBtn)) return null;
+    const v = flow.updateStep(st);
+    const u = nativeUi;
+    u.goBtn.textContent = v.button;
+    u.goBtn.disabled = v.busy && v.step === 'verifying';
+    u.goBtn.style.opacity = u.goBtn.disabled ? '0.5' : '1';
+    u.goBtn.dataset.step = v.step;
+    if (u.laterBtn) {
+      u.laterBtn.textContent = v.busy ? 'Ẩn' : 'Later';
+      u.laterBtn.style.display = 'inline-block';
+    }
+    if (v.text || v.busy) {
+      u.progWrap.style.display = 'flex';
+      if (u.statusTxt) u.statusTxt.textContent = v.text;
+      if (u.pctTxt) u.pctTxt.textContent = (v.busy || v.step === 'install') ? v.percent + '%' : '';
+      if (u.bar) u.bar.style.width = v.percent + '%';
+    }
+    return v;
+  }
+
+  function onNativeState(st) {
+    if (st && st.state === 'ready') persistPlaybackState(); // saved (commit) as soon as the file is ready
+    if (st && st.state === 'ready') setStatus('Eclipse v' + (st.version || '') + ' sẵn sàng để cài', current);
+    paintNative(st);
+  }
+
+  async function startNativeDownload(update) {
+    const upd = window.EclipseNative.updater;
+    try {
+      const st = await upd.start({ url: update.url, sha512: update.sha512 || '', version: update.version, size: update.size || 0 });
+      onNativeState(st || { state: 'downloading', canInstall: true });
+    } catch (e) {
+      onNativeState({ state: 'failed', canInstall: true, error: String((e && e.message) || e) });
+    }
+  }
+
+  async function runNativeUpdate(update, ui) {
+    const upd = window.EclipseNative.updater;
+    nativeUi = ui;
+    nativeWanted = update;
+    if (!nativeSubscribed) {
+      nativeSubscribed = true;
+      try { upd.onState(onNativeState); } catch (_) {}
+    }
+    const st = (await upd.status()) || { state: 'idle', canInstall: true };
+    const step = ui.goBtn.dataset.step;
+    if (step === 'install' && st.state === 'ready' && st.canInstall) {
+      persistPlaybackState();
+      try { await upd.install(); }
+      catch (e) {
+        const msg = String((e && e.message) || e);
+        if (msg.includes('PERMISSION_NEEDED')) onNativeState(Object.assign({}, st, { canInstall: false }));
+        else onNativeState({ state: 'failed', canInstall: true, error: msg });
+      }
+      return;
+    }
+    if (!st.canInstall) {
+      if (step === 'permission') {
+        try { await upd.openPermission(); } catch (_) {}
+      } else {
+        paintNative(st); // explain first; the next tap opens Settings
+      }
+      return;
+    }
+    if (st.state === 'downloading' || st.state === 'verifying' || st.state === 'ready') {
+      onNativeState(st);
+      if (st.state === 'downloading' && step === 'downloading') { modalEl && modalEl.remove(); modalEl = null; }
+      return;
+    }
+    startNativeDownload(update);
+  }
+
+  // Back from "Install unknown apps": go on by itself.
+  document.addEventListener('visibilitychange', async () => {
+    if (document.hidden || !nativeWanted) return;
+    const upd = window.EclipseNative && window.EclipseNative.updater;
+    if (!upd) return;
+    const st = await upd.status();
+    if (!st || !st.canInstall) { if (st) paintNative(st); return; }
+    if (st.state === 'idle' || st.state === 'failed') {
+      if (!modalEl) showUpdateModal(nativeWanted);
+      startNativeDownload(nativeWanted);
+    } else if (st.state === 'ready') {
+      if (!modalEl) showUpdateModal(nativeWanted);
+      onNativeState(st);
+    }
+  });
 
   const statusEl = document.getElementById('update-status');
   const checkBtn = document.getElementById('btn-check-updates');
@@ -562,6 +631,7 @@
         packageName: env.packageName,
         assetName: pkg.assetName,
         sha512: pkg.sha512,
+        size: pkg.size || 0,
         notes: manifest.notes || '',
         url: targetUrl,
         fallbackUrl: pkg.fallbackUrl || targetUrl,

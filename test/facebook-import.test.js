@@ -84,7 +84,7 @@ test('a valid link plays as it is; an expired or failed one is asked for again a
 
 test('the dialog button, the import branch and the server route are wired', () => {
   assert.match(read('src/renderer/index.html'), /btn-open-link-import" data-platform="facebook"/);
-  const app = read('src/renderer/app.js');
+  const app = require('./helpers/app-source').readAppSource().replace(/\r\n/g, '\n');
   assert.ok(app.indexOf("isFacebookLink(url) || currentLinkImportPlatform === 'facebook'") < app.indexOf('/tiktok\\.com/i.test(url)'));
   assert.strictEqual((read('src/server/server.js').match(/'\/api\/facebook-import'/g) || []).length, 2);
   // fetch() in the WebView drops Sec-Fetch-*, and Facebook then answers 400

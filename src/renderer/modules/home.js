@@ -27,6 +27,7 @@ function renderHomePlaylists() {
   const lists = state.playlists || [];
   box.innerHTML = `<div class="onrepeat-head"><h3 class="section-title" data-i18n>Your playlists</h3></div><div class="home-pl-row"></div>`;
   const row = box.querySelector('.home-pl-row');
+  if (typeof enableDragScroll === 'function') enableDragScroll(row);
   const card = (cls, onClick) => {
     const b = document.createElement('button');
     b.type = 'button';
@@ -45,6 +46,7 @@ function renderHomePlaylists() {
     const n = (pl.tracks || []).length;
     b.append(cover);
     b.insertAdjacentHTML('beforeend', `<b>${escapeHtml(pl.name || 'Untitled')}</b><span data-i18n>${n} song${n === 1 ? '' : 's'}</span>`);
+    if (typeof sourceBadgeHtml === 'function') cover.insertAdjacentHTML('beforeend', sourceBadgeHtml(pl));
   });
 }
 
@@ -890,11 +892,69 @@ function precacheTrending(tracks) {
   trendingPrecacheTimer = setTimeout(() => step(0), 2500);
 }
 
+// which service Home's trending row comes from (picked in the avatar menu); saved per profile
+const HOME_SOURCE_KEY = 'eclipse_home_source';
+function homeSource() {
+  const v = localStorage.getItem(HOME_SOURCE_KEY);
+  return v === 'spotify' || v === 'soundcloud' ? v : 'youtube';
+}
+let sourceTrendLoaded = { key: '', at: 0 };
+
+// Spotify / SoundCloud chart; false when it could not be read (the YouTube row is drawn instead)
+async function renderSourceTrending(sec, row, src) {
+  const label = sec.querySelector('h2 span');
+  const cacheKey = `eclipse_trending_${src}`;
+  const cached = safeJson(cacheKey, null);
+  const draw = (data) => {
+    sec.hidden = false;
+    if (label) label.textContent = data.title || 'Trending now';
+    renderTrendingCards(row, data.tracks);
+    row.dataset.source = src;
+  };
+  if (sourceTrendLoaded.key === src && Date.now() - sourceTrendLoaded.at < 3600e3 && cached) return true;
+  sourceTrendLoaded = { key: src, at: Date.now() };
+  try {
+    const data = await fetch(`http://127.0.0.1:${state.serverPort}/api/trending?source=${src}`).then((r) => r.json());
+    if (data && data.success && Array.isArray(data.tracks) && data.tracks.length) {
+      try { localStorage.setItem(cacheKey, JSON.stringify({ at: Date.now(), tracks: data.tracks, title: data.title })); } catch (e) {}
+      draw(data);
+      return true;
+    }
+    // the source answered but this profile is not connected to it: the saved copy is not this profile's
+    if (data && data.success === false) {
+      try { localStorage.removeItem(cacheKey); } catch (e) {}
+      sourceTrendLoaded = { key: '', at: 0 };
+      return false;
+    }
+  } catch (e) {}
+  sourceTrendLoaded = { key: '', at: 0 };
+  // no answer (offline): the saved copy
+  if (cached && Array.isArray(cached.tracks) && cached.tracks.length) { if (row.dataset.source !== src) draw(cached); return true; }
+  return false;
+}
+
+function setHomeSource(src) {
+  try { localStorage.setItem(HOME_SOURCE_KEY, src); } catch (e) {}
+  const row = document.getElementById('sp-trend');
+  if (row) { row.innerHTML = ''; delete row.dataset.source; }
+  trendingLoadedAt = 0;
+  sourceTrendLoaded = { key: '', at: 0 };
+  renderTrending();
+  window.dispatchEvent(new Event('eclipse:home-source'));
+  if (typeof refreshAccountsOverview === 'function') refreshAccountsOverview();
+}
+
 async function renderTrending() {
   const sec = document.getElementById('sp-trend-sec');
   const row = document.getElementById('sp-trend');
   if (!sec || !row) return;
   if (!getAdv('my_wave', true)) { sec.hidden = true; return; }
+  const src = homeSource();
+  if (src !== 'youtube' && typeof profileReady === 'function') await profileReady();
+  if (src !== 'youtube' && await renderSourceTrending(sec, row, src)) return;
+  if (row.dataset.source) { row.innerHTML = ''; delete row.dataset.source; }
+  const label = sec.querySelector('h2 span');
+  if (label) label.textContent = window.EclipseI18n && window.EclipseI18n.T ? window.EclipseI18n.T('Trending now') : 'Trending now';
   const cached = safeJson(TRENDING_CACHE_KEY, null);
   const hasCached = !!(cached && Array.isArray(cached.tracks) && cached.tracks.length);
   if (hasCached) {

@@ -420,6 +420,7 @@ async function openAlbum(album) {
 
     album._tracks = tracks;
     if (!album.trackCount) album.trackCount = tracks.length;
+    if (!isMix) noteRecentAlbum(album, tracks);
 
     // a mix's songs play as they are; an album's are found on YouTube (playAlbumFrom)
     const items = tracks.map((t, idx) => (isMix ? { ...t, albumArtist } : {
@@ -1750,6 +1751,7 @@ function openPlaylistDetail(playlistId) {
   // the page shares its scroll with the view it was opened from: opened from "Your playlists" low on the
   // home screen, it showed up halfway down its song list with the header out of sight
   const opening = state.currentView !== 'playlist-detail' || state.currentPlaylistId !== playlistId;
+  if (opening) noteRecentPlaylist(playlistId);
   state.currentPlaylistId = playlistId;
   if (el.playlistDetailTitle) el.playlistDetailTitle.textContent = pl.name;
   const query = el.playlistSearchInput ? normalizeSearch(el.playlistSearchInput.value) : '';
@@ -1764,6 +1766,7 @@ function openPlaylistDetail(playlistId) {
   const totalSec = (pl.tracks || []).reduce((acc, t) => acc + (t.duration || 0), 0);
   const durStr = totalSec > 0 ? ` • ${formatDuration(totalSec)}` : '';
   if (el.playlistDetailCount) el.playlistDetailCount.textContent = (query ? `${filtered.length} of ${pl.tracks.length} tracks` : `${pl.tracks.length} tracks`) + durStr;
+  if (el.playlistDetailCount && typeof sourceBadgeHtml === 'function') el.playlistDetailCount.insertAdjacentHTML('afterbegin', sourceBadgeHtml(pl));
   const detailCover = document.getElementById('playlist-detail-cover');
   if (detailCover) renderPlaylistCover(detailCover, pl, 160);
   const coverSrc = (pl && pl.cover) ? pl.cover : ((pl.tracks && pl.tracks[0]) ? getTrackThumbUrl(pl.tracks[0]) : '');

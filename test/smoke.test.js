@@ -177,8 +177,8 @@ test('Spotify library reports skipped playlists and rejects malformed pages', as
 
 test('renderer requires consent before importing a partial Spotify library', async () => {
   const source = require('./helpers/app-source').readAppSource();
-  const start = source.indexOf('  async function handleSpotifyLoginImport()');
-  const end = source.indexOf('  async function handleSpotifyImportAction()', start);
+  const start = source.search(/^ *async function handleSpotifyLoginImport\(\)/m);
+  const end = source.indexOf('async function handleSpotifyImportAction()', start);
   assert.ok(start > 0 && end > start);
   let approved = false;
   let imported = null;

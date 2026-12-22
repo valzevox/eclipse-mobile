@@ -16,7 +16,12 @@
     const n = parseInt(String(hex).slice(1), 16) || 0;
     return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 > 0.6 ? '#1D1B20' : '#FFFFFF';
   };
-  const avatar = (p, size = '') => `<span class="profile-avatar${size ? ` ${size}` : ''}${p.emoji ? ' emoji' : ''}" style="background:${p.color};color:${inkOn(p.color)}" aria-hidden="true">${esc(p.emoji || initial(p.name))}</span>`;
+  // the open profile shows the picture of its account (modules/accounts.js keeps it in eclipse_profile_photo)
+  const photoOf = (p) => { try { return p.id === P.id ? (localStorage.getItem('eclipse_profile_photo') || '') : ''; } catch (e) { return ''; } };
+  const avatar = (p, size = '') => (photoOf(p) && /^https:\/\//.test(photoOf(p))
+    ? `<span class="profile-avatar has-photo${size ? ` ${size}` : ''}" aria-hidden="true"><img alt="" src="${esc(photoOf(p))}" onerror="this.remove()"></span>`
+    : avatarPlain(p, size));
+  const avatarPlain = (p, size = '') => `<span class="profile-avatar${size ? ` ${size}` : ''}${p.emoji ? ' emoji' : ''}" style="background:${p.color};color:${inkOn(p.color)}" aria-hidden="true">${esc(p.emoji || initial(p.name))}</span>`;
   // '1 playlist' / '{0} playlists', each translated as a whole
   const plural = (n, one, many) => (n === 1 ? I18n.T(`1 ${one}`) : I18n.Tf(`{0} ${many}`, n));
 
@@ -55,8 +60,11 @@
     const btn = document.getElementById('profile-switch');
     if (!btn) return;
     const me = P.current();
-    const many = P.list().length > 1;
-    btn.innerHTML = `${avatar(me)}${many ? `<span class="profile-switch-name">${esc(me.name)}</span>` : ''}`;
+    // the name of the Home source's account when one is shown (modules/accounts.js), else the profile's name
+    let shown = me.name;
+    try { shown = localStorage.getItem('eclipse_profile_display_name') || me.name; } catch (e) {}
+    const many = P.list().length > 1 || shown !== me.name;
+    btn.innerHTML = `${avatar(me)}${many ? `<span class="profile-switch-name">${esc(shown)}</span>` : ''}`;
     btn.classList.toggle('named', many);
     btn.title = many ? I18n.Tf('{0} · switch profile', me.name) : I18n.T('Profiles');
     btn.setAttribute('aria-label', I18n.Tf('Profile: {0}. Switch profile', me.name));
@@ -85,6 +93,9 @@
     menu.innerHTML = `<div class="profile-menu-head">${I18n.Th('Profiles')}</div>${rows.join('')}<div class="profile-menu-sep"></div>
       <button type="button" class="profile-menu-item" role="menuitem" data-act="add"><span class="profile-menu-icon">${PLUS}</span><span class="profile-menu-name">${I18n.Th('Add profile')}</span></button>
       <button type="button" class="profile-menu-item" role="menuitem" data-act="manage"><span class="profile-menu-icon">${ICON}</span><span class="profile-menu-name">${I18n.Th('Manage profiles')}</span></button>`;
+    if (typeof window.EclipseAccountsMenu === 'function') {
+      try { menu.insertBefore(window.EclipseAccountsMenu(closeMenu), menu.querySelector('.profile-menu-sep')); } catch (e) {}
+    }
     document.body.appendChild(menu);
     const r = btn.getBoundingClientRect();
     menu.style.top = `${Math.round(r.bottom + 6)}px`;
@@ -93,7 +104,7 @@
     menu.addEventListener('click', (e) => {
       e.stopPropagation();
       const b = e.target.closest('.profile-menu-item');
-      if (!b) return;
+      if (!b || b.closest('.acc-menu')) return;
       if (b.dataset.id) { if (b.dataset.id === P.id) closeMenu(); else switchTo(b.dataset.id); }
       else { closeMenu(); openSettings(b.dataset.act === 'add'); }
     });
@@ -274,5 +285,10 @@
   mount();
   // another language, or its words just came in: names and counts are put together here
   window.addEventListener('eclipse:i18n', () => { if (!editing && !adding) render(); });
-  window.addEventListener('eclipse:profiles', () => { renderSwitcher(); });
+  window.addEventListener('eclipse:profiles', () => {
+    renderSwitcher();
+    // an open menu shows the new picture of the open profile too
+    const cur = menu && menu.querySelector('.profile-menu-item.current .profile-avatar');
+    if (cur) cur.outerHTML = avatar(P.current());
+  });
 })();

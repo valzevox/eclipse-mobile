@@ -167,7 +167,7 @@
     sync();
   }
 
-  const covered = () => document.hidden || !!document.getElementById('splash') || !!document.querySelector('.modal-backdrop.visible, #eclipse-update-modal');
+  const covered = () => document.hidden || !!document.getElementById('splash') || !!document.querySelector('.modal-backdrop.visible, #eclipse-update-modal, #eclipse-perm-intro');
 
   // "Christmas theme is on" [Turn off]; gone after a few seconds
   function popup() {

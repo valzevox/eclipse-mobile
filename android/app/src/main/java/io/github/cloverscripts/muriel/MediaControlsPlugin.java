@@ -461,181 +461,54 @@ public class MediaControlsPlugin extends Plugin {
     }
 
     private void verifyApkSecurity(Context context, java.io.File apkFile) throws Exception {
-        PackageManager pm = context.getPackageManager();
-        PackageInfo archiveInfo = pm.getPackageArchiveInfo(
-            apkFile.getAbsolutePath(),
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES
-        );
-        if (archiveInfo == null) {
-            throw new Exception("corrupt APK: getPackageArchiveInfo returned null");
-        }
+        AppUpdater.verifyApk(context, apkFile);
+    }
 
-        // 1. Package name must strictly match running application ID
-        String currentPackage = context.getPackageName();
-        if (!currentPackage.equals(archiveInfo.packageName)) {
-            throw new SecurityException("packageName mismatch: expected " + currentPackage + " but got " + archiveInfo.packageName);
-        }
+    // ---- App update (AppUpdater does the work; see the note there on background installer launches) ----
 
-        // 2. Strict versionCode upgrade: archiveInfo.versionCode > currentVersionCode
-        long currentVersionCode;
-        PackageInfo currentInfo = pm.getPackageInfo(
-            currentPackage,
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES
-        );
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            currentVersionCode = currentInfo.getLongVersionCode();
-            long newVersionCode = archiveInfo.getLongVersionCode();
-            if (newVersionCode <= currentVersionCode) {
-                throw new IllegalStateException("versionCode must be greater: target=" + newVersionCode + ", current=" + currentVersionCode);
-            }
-        } else {
-            currentVersionCode = currentInfo.versionCode;
-            int newVersionCode = archiveInfo.versionCode;
-            if (newVersionCode <= currentVersionCode) {
-                throw new IllegalStateException("versionCode must be greater: target=" + newVersionCode + ", current=" + currentVersionCode);
-            }
-        }
+    private void bindUpdater() {
+        AppUpdater.setListener(state -> {
+            try { notifyListeners("updateState", JSObject.fromJSONObject(state)); } catch (Exception ignored) {}
+        });
+    }
 
-        // 3. Signature verification: verify certificate identity against current app
-        boolean certMatched = false;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            SigningInfo currentSigning = currentInfo.signingInfo;
-            SigningInfo newSigning = archiveInfo.signingInfo;
-            if (currentSigning != null && newSigning != null) {
-                Signature[] currentSigs = currentSigning.hasMultipleSigners()
-                    ? currentSigning.getApkContentsSigners()
-                    : currentSigning.getSigningCertificateHistory();
-                Signature[] newSigs = newSigning.hasMultipleSigners()
-                    ? newSigning.getApkContentsSigners()
-                    : newSigning.getSigningCertificateHistory();
-                if (currentSigs != null && newSigs != null && currentSigs.length > 0 && newSigs.length > 0) {
-                    for (Signature cur : currentSigs) {
-                        for (Signature nw : newSigs) {
-                            if (cur.equals(nw)) {
-                                certMatched = true;
-                                break;
-                            }
-                        }
-                        if (certMatched) break;
-                    }
-                }
-            }
-        } else {
-            Signature[] currentSigs = currentInfo.signatures;
-            Signature[] newSigs = archiveInfo.signatures;
-            if (currentSigs != null && newSigs != null && currentSigs.length > 0 && newSigs.length > 0) {
-                for (Signature cur : currentSigs) {
-                    for (Signature nw : newSigs) {
-                        if (cur.equals(nw)) {
-                            certMatched = true;
-                            break;
-                        }
-                    }
-                    if (certMatched) break;
-                }
-            }
-        }
-        if (!certMatched) {
-            throw new SecurityException("signature mismatch: APK signing certificate does not match installed app");
+    @PluginMethod
+    public void updateStatus(PluginCall call) {
+        bindUpdater();
+        try { call.resolve(JSObject.fromJSONObject(AppUpdater.status(getContext()))); }
+        catch (Exception e) { call.reject(String.valueOf(e.getMessage())); }
+    }
+
+    @PluginMethod
+    public void openInstallPermission(PluginCall call) {
+        try {
+            AppUpdater.openInstallPermissionSettings(getContext());
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("failed to open settings: " + e.getMessage());
         }
     }
 
     @PluginMethod
-    public void downloadAndInstall(PluginCall call) {
-        String urlString = call.getString("url", "");
-        if (urlString == null || urlString.isEmpty()) {
-            call.reject("no url");
-            return;
+    public void startUpdate(PluginCall call) {
+        String url = call.getString("url", "");
+        if (url == null || !url.startsWith("https://")) { call.reject("no url"); return; }
+        bindUpdater();
+        Double size = call.getDouble("size", 0d);
+        AppUpdater.start(getContext(), url, call.getString("sha512", ""), call.getString("version", "0"),
+            size == null ? 0 : size.longValue());
+        try { call.resolve(JSObject.fromJSONObject(AppUpdater.status(getContext()))); } catch (Exception e) { call.resolve(); }
+    }
+
+    @PluginMethod
+    public void installUpdate(PluginCall call) {
+        try {
+            Context ctx = getActivity() != null ? getActivity() : getContext();
+            AppUpdater.install(ctx);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject(String.valueOf(e.getMessage()));
         }
-
-        Context context = getContext();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            if (!context.getPackageManager().canRequestPackageInstalls()) {
-                Intent permIntent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.getPackageName()));
-                permIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                context.startActivity(permIntent);
-                call.reject("PERMISSION_NEEDED");
-                return;
-            }
-        }
-        new Thread(() -> {
-            java.net.HttpURLConnection conn = null;
-            java.io.InputStream in = null;
-            java.io.FileOutputStream out = null;
-            java.io.File apkFile = null;
-            try {
-                java.net.URL url = new java.net.URL(urlString);
-                conn = (java.net.HttpURLConnection) url.openConnection();
-                conn.setConnectTimeout(15000);
-                conn.setReadTimeout(30000);
-                conn.setInstanceFollowRedirects(true);
-                conn.setRequestProperty("User-Agent", "Mozilla/5.0 Eclipse");
-                int code = conn.getResponseCode();
-                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
-                    String redirectUrl = conn.getHeaderField("Location");
-                    if (redirectUrl != null && !redirectUrl.isEmpty()) {
-                        conn.disconnect();
-                        url = new java.net.URL(redirectUrl);
-                        conn = (java.net.HttpURLConnection) url.openConnection();
-                        conn.setConnectTimeout(15000);
-                        conn.setReadTimeout(30000);
-                        conn.setRequestProperty("User-Agent", "Mozilla/5.0 Eclipse");
-                    }
-                }
-                in = conn.getInputStream();
-                long totalLength = conn.getContentLength();
-                java.io.File cacheDir = context.getCacheDir();
-                apkFile = new java.io.File(cacheDir, "update.apk");
-                if (apkFile.exists()) apkFile.delete();
-                out = new java.io.FileOutputStream(apkFile);
-                byte[] buf = new byte[8192];
-                int read;
-                long downloaded = 0;
-                long lastNotify = 0;
-                while ((read = in.read(buf)) != -1) {
-                    out.write(buf, 0, read);
-                    downloaded += read;
-                    long now = System.currentTimeMillis();
-                    if (now - lastNotify > 300) {
-                        lastNotify = now;
-                        JSObject progress = new JSObject();
-                        progress.put("downloaded", downloaded);
-                        progress.put("total", totalLength);
-                        progress.put("percent", totalLength > 0 ? (int)((downloaded * 100) / totalLength) : 0);
-                        notifyListeners("downloadProgress", progress);
-                    }
-                }
-                out.flush();
-                out.close();
-                out = null;
-
-                // Enterprise verification gate before launching installer
-                verifyApkSecurity(context, apkFile);
-
-                JSObject finish = new JSObject();
-                finish.put("downloaded", downloaded);
-                finish.put("total", totalLength);
-                finish.put("percent", 100);
-                notifyListeners("downloadProgress", finish);
-
-                Uri apkUri = FileProvider.getUriForFile(context, context.getPackageName() + ".fileprovider", apkFile);
-                Intent intent = new Intent(Intent.ACTION_VIEW);
-                intent.setDataAndType(apkUri, "application/vnd.android.package-archive");
-                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                context.startActivity(intent);
-                call.resolve();
-            } catch (Exception e) {
-                if (apkFile != null && apkFile.exists()) {
-                    apkFile.delete();
-                }
-                call.reject("download failed: " + e.getMessage());
-            } finally {
-                try { if (in != null) in.close(); } catch (Exception ignored) {}
-                try { if (out != null) out.close(); } catch (Exception ignored) {}
-                if (conn != null) conn.disconnect();
-            }
-        }).start();
     }
 
     @PluginMethod
@@ -859,6 +732,282 @@ public class MediaControlsPlugin extends Plugin {
                 } else {
                     webView.loadUrl(loginUrl);
                 }
+            } catch (Exception ex) {
+                call.reject("Failed to open login dialog: " + ex.getMessage());
+            }
+        });
+    }
+
+    // SoundCloud sign-in (Accounts page): soundcloud.com's own login page in a WebView; once it leaves the
+    // oauth_token cookie, that token goes back to the page (which hands it to the in-app server) and the
+    // jar is emptied again, like the Google login (see clearLoginCookieJar).
+    @PluginMethod
+    public void openSoundcloudLogin(PluginCall call) {
+        Activity activity = getActivity();
+        if (activity == null || activity.isFinishing()) {
+            call.reject("Activity is not available");
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            try {
+                Dialog loginDialog = new Dialog(activity, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen);
+                FrameLayout layout = new FrameLayout(activity);
+                WebView webView = new WebView(activity);
+                webView.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                WebSettings ws = webView.getSettings();
+                ws.setJavaScriptEnabled(true);
+                ws.setDomStorageEnabled(true);
+                ws.setDatabaseEnabled(true);
+                // "Continue with Google / Facebook / Apple" opens a popup: without its own window it stayed white
+                ws.setSupportMultipleWindows(true);
+                ws.setJavaScriptCanOpenWindowsAutomatically(true);
+                // same clean Chrome agent as the Google login: "Continue with Google" refuses embedded WebViews
+                ws.setUserAgentString(ws.getUserAgentString().replace("; wv", "").replaceAll("Version\\/[0-9.]+\\s", ""));
+                CookieManager cm = CookieManager.getInstance();
+                cm.setAcceptCookie(true);
+                cm.setAcceptThirdPartyCookies(webView, true);
+                final boolean[] resolved = {false};
+                final Handler poll = new Handler(Looper.getMainLooper());
+
+                final Runnable[] check = new Runnable[1];
+                check[0] = () -> {
+                    if (resolved[0]) return;
+                    // the phone site (m.soundcloud.com) may keep its own copy of the cookie
+                    String cookies = cm.getCookie("https://soundcloud.com");
+                    String mobileCookies = cm.getCookie("https://m.soundcloud.com");
+                    if (mobileCookies != null) cookies = (cookies == null ? "" : cookies + "; ") + mobileCookies;
+                    String token = "";
+                    if (cookies != null) {
+                        for (String part : cookies.split(";")) {
+                            String t = part.trim();
+                            if (t.startsWith("oauth_token=")) token = t.substring(12);
+                        }
+                    }
+                    if (token.isEmpty()) {
+                        poll.postDelayed(check[0], 1000);
+                        return;
+                    }
+                    resolved[0] = true;
+                    JSObject ret = new JSObject();
+                    ret.put("success", true);
+                    ret.put("token", token);
+                    if (loginDialog.isShowing()) loginDialog.dismiss();
+                    clearLoginCookieJar();
+                    call.resolve(ret);
+                };
+
+                webView.setWebViewClient(new WebViewClient() {
+                    @Override
+                    public void onPageFinished(WebView view, String url) {
+                        super.onPageFinished(view, url);
+                        poll.removeCallbacks(check[0]);
+                        check[0].run();
+                    }
+                });
+                loginDialog.setOnCancelListener(dialog -> {
+                    poll.removeCallbacks(check[0]);
+                    if (!resolved[0]) {
+                        resolved[0] = true;
+                        clearLoginCookieJar();
+                        JSObject ret = new JSObject();
+                        ret.put("success", false);
+                        ret.put("cancelled", true);
+                        call.resolve(ret);
+                    }
+                });
+                final String popupUa = ws.getUserAgentString();
+                webView.setWebChromeClient(new android.webkit.WebChromeClient() {
+                    @Override
+                    public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, android.os.Message resultMsg) {
+                        WebView popup = new WebView(activity);
+                        popup.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                        WebSettings ps = popup.getSettings();
+                        ps.setJavaScriptEnabled(true);
+                        ps.setDomStorageEnabled(true);
+                        ps.setSupportMultipleWindows(true);
+                        ps.setJavaScriptCanOpenWindowsAutomatically(true);
+                        ps.setUserAgentString(popupUa);
+                        cm.setAcceptThirdPartyCookies(popup, true);
+                        popup.setWebViewClient(new WebViewClient() {
+                            @Override
+                            public void onPageFinished(WebView v, String url) {
+                                super.onPageFinished(v, url);
+                                poll.removeCallbacks(check[0]);
+                                check[0].run();
+                            }
+                        });
+                        popup.setWebChromeClient(new android.webkit.WebChromeClient() {
+                            @Override
+                            public void onCloseWindow(WebView window) {
+                                layout.removeView(window);
+                                window.destroy();
+                            }
+                        });
+                        layout.addView(popup);
+                        WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;
+                        transport.setWebView(popup);
+                        resultMsg.sendToTarget();
+                        return true;
+                    }
+                });
+                // Back closes an open popup first, then the login
+                loginDialog.setOnKeyListener((dlg, keyCode, event) -> {
+                    if (keyCode == android.view.KeyEvent.KEYCODE_BACK && event.getAction() == android.view.KeyEvent.ACTION_UP && layout.getChildCount() > 1) {
+                        android.view.View top = layout.getChildAt(layout.getChildCount() - 1);
+                        layout.removeView(top);
+                        if (top instanceof WebView) ((WebView) top).destroy();
+                        return true;
+                    }
+                    return false;
+                });
+                layout.addView(webView);
+                loginDialog.setContentView(layout);
+                loginDialog.show();
+                // a Google session left from another sign-in must not decide which account this is
+                cm.removeAllCookies(done -> {
+                    cm.flush();
+                    webView.loadUrl("https://soundcloud.com/signin");
+                });
+            } catch (Exception ex) {
+                call.reject("Failed to open login dialog: " + ex.getMessage());
+            }
+        });
+    }
+
+    // Spotify sign-in (Accounts page), the official way: the user's own Client ID, PKCE. Opens the authorize page
+    // in the app; when Spotify sends the browser to the redirect address (http://127.0.0.1:<port>/..., nothing
+    // listens there), that address is caught before it loads and handed back with its ?code=. The in-app server
+    // swaps the code for tokens. The cookie jar is emptied afterwards.
+    @PluginMethod
+    public void openSpotifyLogin(PluginCall call) {
+        // no authUrl = web session: sign in on accounts.spotify.com, then hand back the sp_dc cookie of open.spotify.com
+        final boolean webMode = call.getString("authUrl", "").isEmpty();
+        final String authUrl = webMode ? "https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2F" : call.getString("authUrl", "");
+        final String redirect = webMode ? "http://127.0.0.1:0/none" : call.getString("redirect", "");
+        if (!authUrl.startsWith("https://accounts.spotify.com/") || !redirect.startsWith("http://127.0.0.1:")) {
+            call.reject("Bad Spotify sign-in address");
+            return;
+        }
+        Activity activity = getActivity();
+        if (activity == null || activity.isFinishing()) {
+            call.reject("Activity is not available");
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            try {
+                Dialog loginDialog = new Dialog(activity, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen);
+                FrameLayout layout = new FrameLayout(activity);
+                WebView webView = new WebView(activity);
+                webView.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                WebSettings ws = webView.getSettings();
+                ws.setJavaScriptEnabled(true);
+                ws.setDomStorageEnabled(true);
+                ws.setSupportMultipleWindows(true);
+                ws.setJavaScriptCanOpenWindowsAutomatically(true);
+                ws.setUserAgentString(ws.getUserAgentString().replace("; wv", "").replaceAll("Version\\/[0-9.]+\\s", ""));
+                CookieManager cm = CookieManager.getInstance();
+                cm.setAcceptCookie(true);
+                cm.setAcceptThirdPartyCookies(webView, true);
+                final boolean[] resolved = {false};
+
+                final java.util.function.Function<String, Boolean> catchRedirect = (url) -> {
+                    if (url == null || !url.startsWith(redirect)) return false;
+                    if (!resolved[0]) {
+                        resolved[0] = true;
+                        JSObject ret = new JSObject();
+                        ret.put("success", true);
+                        ret.put("url", url);
+                        if (loginDialog.isShowing()) loginDialog.dismiss();
+                        clearLoginCookieJar();
+                        call.resolve(ret);
+                    }
+                    return true;
+                };
+                WebViewClient client = new WebViewClient() {
+                    @Override
+                    public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest request) {
+                        return catchRedirect.apply(request.getUrl().toString());
+                    }
+                    @Override
+                    public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                        if (catchRedirect.apply(url)) { view.stopLoading(); return; }
+                        super.onPageStarted(view, url, favicon);
+                    }
+                    @Override
+                    public void onPageFinished(WebView view, String url) {
+                        super.onPageFinished(view, url);
+                        if (!webMode || resolved[0] || url == null || !url.startsWith("https://open.spotify.com")) return;
+                        String sp = null;
+                        String all = cm.getCookie("https://open.spotify.com");
+                        if (all != null) for (String part : all.split(";")) {
+                            String kv = part.trim();
+                            if (kv.startsWith("sp_dc=")) sp = kv.substring(6);
+                        }
+                        if (sp == null || sp.length() < 20) return;
+                        resolved[0] = true;
+                        JSObject ret = new JSObject();
+                        ret.put("success", true);
+                        ret.put("cookie", sp);
+                        if (loginDialog.isShowing()) loginDialog.dismiss();
+                        clearLoginCookieJar();
+                        call.resolve(ret);
+                    }
+                };
+                webView.setWebViewClient(client);
+                webView.setWebChromeClient(new android.webkit.WebChromeClient() {
+                    @Override
+                    public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, android.os.Message resultMsg) {
+                        WebView popup = new WebView(activity);
+                        popup.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                        WebSettings ps = popup.getSettings();
+                        ps.setJavaScriptEnabled(true);
+                        ps.setDomStorageEnabled(true);
+                        ps.setSupportMultipleWindows(true);
+                        ps.setJavaScriptCanOpenWindowsAutomatically(true);
+                        ps.setUserAgentString(ws.getUserAgentString());
+                        cm.setAcceptThirdPartyCookies(popup, true);
+                        popup.setWebViewClient(client);
+                        popup.setWebChromeClient(new android.webkit.WebChromeClient() {
+                            @Override
+                            public void onCloseWindow(WebView window) {
+                                layout.removeView(window);
+                                window.destroy();
+                            }
+                        });
+                        layout.addView(popup);
+                        WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;
+                        transport.setWebView(popup);
+                        resultMsg.sendToTarget();
+                        return true;
+                    }
+                });
+                loginDialog.setOnKeyListener((dlg, keyCode, event) -> {
+                    if (keyCode == android.view.KeyEvent.KEYCODE_BACK && event.getAction() == android.view.KeyEvent.ACTION_UP && layout.getChildCount() > 1) {
+                        android.view.View top = layout.getChildAt(layout.getChildCount() - 1);
+                        layout.removeView(top);
+                        if (top instanceof WebView) ((WebView) top).destroy();
+                        return true;
+                    }
+                    return false;
+                });
+                loginDialog.setOnCancelListener(dialog -> {
+                    if (!resolved[0]) {
+                        resolved[0] = true;
+                        clearLoginCookieJar();
+                        JSObject ret = new JSObject();
+                        ret.put("success", false);
+                        ret.put("cancelled", true);
+                        call.resolve(ret);
+                    }
+                });
+                loginDialog.setOnDismissListener(dialog -> { try { webView.destroy(); } catch (Exception ignored) {} });
+                layout.addView(webView);
+                loginDialog.setContentView(layout);
+                loginDialog.show();
+                cm.removeAllCookies(done -> {
+                    cm.flush();
+                    webView.loadUrl(authUrl);
+                });
             } catch (Exception ex) {
                 call.reject("Failed to open login dialog: " + ex.getMessage());
             }

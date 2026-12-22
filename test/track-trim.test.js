@@ -65,9 +65,11 @@ test('the timeupdate handler never starts the next song itself', () => {
   const fs = require('node:fs');
   const path = require('node:path');
   const src = require('./helpers/app-source').readAppSource();
-  const start = src.indexOf("el.nativeAudio.addEventListener('timeupdate'");
-  // ends where the scrubber's pointer handling starts (its `let isDraggingScrubber` now lives in modules/app-state.js)
-  const body = src.slice(start, src.indexOf('// Pointer events (not mouse events) so a finger drag scrubs too', start));
+  // the handler right above the scrubber's pointer handling (its `let isDraggingScrubber` now lives in modules/app-state.js);
+  // other timeupdate listeners (modules/core/downloads.js trimmer, iPhone position) come earlier in the source
+  const end = src.indexOf('// Pointer events (not mouse events) so a finger drag scrubs too');
+  const start = src.lastIndexOf("el.nativeAudio.addEventListener('timeupdate'", end);
+  const body = src.slice(start, end);
   assert.ok(start > 0 && body.includes('endFadeSeconds'));
   assert.ok(!/playNext\(/.test(body), 'only the ended handler (or a trim end) may advance');
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'index.html'), 'utf8'), /id="slider-crossfade"[^>]*value="0"/);

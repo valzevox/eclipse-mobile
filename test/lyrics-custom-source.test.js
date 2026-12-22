@@ -36,7 +36,7 @@ test('a phone left on "Custom" goes back to LRCLIB, every time', () => {
 });
 
 test('"Custom" is neither in the source cycle nor in the Settings list', () => {
-  const m = /const LYRICS_SOURCES = \[([^\]]*)\]/.exec(appSrc);
+  const m = /(?:const )?LYRICS_SOURCES = \[([^\]]*)\]/.exec(appSrc);
   assert.ok(m);
   assert.doesNotMatch(m[1], /custom/);
   const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'index.html'), 'utf8');
@@ -45,8 +45,10 @@ test('"Custom" is neither in the source cycle nor in the Settings list', () => {
 });
 
 test('cycling the source reads it through the fix, so it never starts from "Custom"', () => {
-  const i = appSrc.indexOf('const LYRICS_SOURCES');
-  assert.match(appSrc.slice(i, i + 1500), /const cur = lyricsSourcePref\(\);/);
+  // the cycle button's handler (modules/core/lyrics-core.js since the 2026-12-22 split)
+  const i = appSrc.indexOf('btnCycleSource.addEventListener(');
+  assert.ok(i > 0);
+  assert.match(appSrc.slice(i, i + 400), /const cur = lyricsSourcePref\(\);\s*const idx = LYRICS_SOURCES\.indexOf\(cur\)/);
 });
 
 test('any other source is never touched', () => {

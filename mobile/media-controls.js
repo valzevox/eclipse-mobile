@@ -113,14 +113,18 @@ module.exports = function mediaControls() {
     openUrl: (url) => plugin.openUrl({ url }).catch(() => { location.href = url; }),
     getAppEnvironment: () => plugin.getAppEnvironment().catch(() => ({})),
     openGoogleLogin: (opts) => plugin.openGoogleLogin(opts || {}).catch((err) => ({ success: false, error: err?.message || String(err) })),
+    openSoundcloudLogin: () => plugin.openSoundcloudLogin({}).catch((err) => ({ success: false, error: err?.message || String(err) })),
+    openSpotifyLogin: (opts) => plugin.openSpotifyLogin(opts || {}).catch((err) => ({ success: false, error: err?.message || String(err) })),
     fetchWithCookie: (opts) => plugin.fetchWithCookie(opts),
     isPlaybackRunning: () => plugin.isPlaybackRunning().catch(() => ({ running: false, playing: false })),
     persistPlaybackStateSync: (state) => plugin.persistPlaybackStateSync({ state: typeof state === 'string' ? state : JSON.stringify(state) }).catch(() => ({ ok: false })),
-    downloadAndInstall: (url, onProgress) => {
-      if (onProgress && plugin.addListener) {
-        plugin.addListener('downloadProgress', onProgress);
-      }
-      return plugin.downloadAndInstall({ url });
+    // App update (AppUpdater.java): background download with a notification, installer opened only from a tap.
+    updater: {
+      status: () => plugin.updateStatus().catch(() => null),
+      start: (opts) => plugin.startUpdate(opts),
+      install: () => plugin.installUpdate(),
+      openPermission: () => plugin.openInstallPermission(),
+      onState: (fn) => (plugin.addListener ? plugin.addListener('updateState', fn) : null),
     },
     installApk: (filePath) => plugin.installApk({ filePath }).catch((e) => {
       console.warn('installApk failed', e);

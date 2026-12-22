@@ -1697,6 +1697,7 @@ function switchView(viewName) {
           if (el.navDiscover) el.navDiscover.classList.add('active');
           loadForYou();
           if (isSpotifyHome()) renderSpotifyHome();
+          renderQuickResume();
         } else if (viewName === 'favorites') {
           if (el.viewFavorites) el.viewFavorites.classList.add('active');
           if (el.navFavorites) el.navFavorites.classList.add('active');

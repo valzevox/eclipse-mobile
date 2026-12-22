@@ -20,6 +20,10 @@ const libraryPages = require('../shared/library-pages');
 const recommendCore = require('./recommend-core');
 const { createTaskQueue, lowerPriority } = require('./ytdlp-queue');
 const { searchSoundcloudApi } = require('./soundcloud-search');
+const { ScAccount, tokenFrom: scTokenFrom } = require('./sc-account');
+const { SpAccount, tokenFrom: spTokenFrom } = require('./sp-account');
+const { AccountStore } = require('./account-store');
+const { ExternalWebClient: SpWebClient } = require('./sp-web-client');
 const { copyStreamToCache } = require('./cache-copy');
 const streamSource = require('./stream-source');
 const ytFast = require('./yt-fast');
@@ -5930,6 +5934,382 @@ async function soundcloudCanonicalUrl(link) {
   return `https://soundcloud.com${u.pathname.replace(/\/+$/, '')}`;
 }
 
+// ---- Signed-in SoundCloud account (Accounts page). The token is kept encrypted with the same key as the
+// YouTube accounts (ytm-auth.js: hardware vault on phones), never in the page. ----
+const scAccountPath = path.join(DATA_DIR, 'sc-account.enc');
+const scAccount = new ScAccount({
+  fetch: (u, init) => fetchWithTimeout(u, init || {}, 15000),
+  clientId: () => soundcloudClientId(),
+  resetClientId: () => { scClientIdCache = { id: '', at: 0 }; }
+});
+let scSession = null; // { token, me }
+let scSessionLoaded = false;
+
+const scStore = makeAccountStore(path.join(DATA_DIR, 'sc-accounts.enc'), scAccountPath, (a) => !!scTokenFrom(a.token));
+
+async function loadScSession() {
+  if (scSessionLoaded) return scSession;
+  scSessionLoaded = true;
+  try { await ytmAuth.init(); scStore.load(); } catch (_) {}
+  scSession = scStore.active();
+  return scSession;
+}
+
+// scSession is the active account: null = sign that one out, else add / refresh it
+async function saveScSession() {
+  try { await ytmAuth.init(); } catch (_) {}
+  if (!scSession) { const cur = scStore.active(); if (cur) scStore.remove(cur.id); } else scStore.upsert(scSession);
+  const ok = scStore.save();
+  scSession = scStore.active();
+  return ok;
+}
+
+// one encrypted file per service holding every signed-in account (account-store.js); the old one-account file is moved in
+function makeAccountStore(file, legacyFile, valid) {
+  const readIf = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch (_) { return null; } };
+  return new AccountStore({
+    read: () => readIf(file),
+    write: (text) => { fs.mkdirSync(DATA_DIR, { recursive: true }); const tmp = `${file}.tmp`; fs.writeFileSync(tmp, text, { mode: 0o600 }); fs.renameSync(tmp, file); },
+    remove: () => { try { fs.rmSync(file, { force: true }); } catch (_) {} },
+    encrypt: (plain) => ytmAuth._encryptData(plain),
+    decrypt: (obj) => ytmAuth._decryptData(obj),
+    legacyRead: () => readIf(legacyFile),
+    legacyRemove: () => { try { fs.rmSync(legacyFile, { force: true }); } catch (_) {} },
+    valid
+  });
+}
+
+// the routes every account service shares: switch, remove (a 400 for an unknown id)
+async function handleAccountListRoute(what, req, res, store, onChange) {
+  const send = (status, obj) => { if (res.writableEnded) return true; res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); return true; };
+  if ((what === 'switch' || what === 'remove') && req.method === 'POST') {
+    const payload = await readJsonRequest(req, res);
+    if (!payload) return true;
+    const id = String(payload.id || '');
+    const ok = what === 'switch' ? !!store.switchTo(id) : store.remove(id);
+    if (!ok) return send(400, { success: false, error: 'Account not found' });
+    store.save();
+    onChange();
+    return send(200, { success: true, accounts: store.list() });
+  }
+  return false;
+}
+
+function readJsonRequest(req, res) {
+  return new Promise((resolve) => {
+    let body = '';
+    req.on('data', (chunk) => {
+      if (res.writableEnded) return;
+      body += chunk;
+      if (body.length > MAX_BODY_BYTES) { body = ''; req.removeAllListeners('data'); req.removeAllListeners('end'); res.writeHead(413, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ success: false, error: 'payload too large' })); req.resume(); resolve(null); }
+    });
+    req.on('end', () => resolve(safeJsonParse(body, {}) || {}));
+  });
+}
+
+async function handleScAccountRoute(req, res, parsedUrl) {
+  const send = (status, obj) => { if (res.writableEnded) return; res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
+  const what = parsedUrl.pathname.slice('/api/sc-account/'.length);
+  await loadScSession();
+  const authFailed = async (e) => {
+    // the account is kept, marked expired: the page says "sign in again" (signing in again replaces it)
+    if (e && e.code === 'AUTH') { if (scSession) { scSession = { ...scSession, expired: true }; await saveScSession(); } return send(401, { success: false, expired: true, error: 'SoundCloud sign-in expired. Connect again.' }); }
+    return send(502, { success: false, error: (e && e.message) || 'SoundCloud could not be reached' });
+  };
+  if (await handleAccountListRoute(what, req, res, scStore, () => { scSession = scStore.active(); })) return;
+  try {
+    if (what === 'login' && req.method === 'POST') {
+      const payload = await readJsonRequest(req, res);
+      if (!payload) return;
+      const token = scTokenFrom(payload.token || payload.cookie || '');
+      if (!token) return send(400, { success: false, error: 'No SoundCloud sign-in found' });
+      const me = await scAccount.me(token);
+      scSession = { token, me };
+      const saved = await saveScSession();
+      return send(200, { success: true, me, saved });
+    }
+    // ?account=<id> reads a saved account that is not the active one (background sync of lists added from it)
+    const sess = parsedUrl.query.account ? scStore.get(parsedUrl.query.account) : scSession;
+    if (!sess) return send(401, { success: false, error: 'Not connected' });
+    if (sess !== scSession) {
+      try {
+        if (what === 'library') return send(200, { success: true, ...(await scAccount.library(sess.token)) });
+        if (what === 'list' && /^\d{1,20}$/.test(String(parsedUrl.query.id || ''))) return send(200, { success: true, list: await scAccount.listTracks(sess.token, String(parsedUrl.query.id)) });
+        return send(400, { success: false, error: 'Bad request' });
+      } catch (e) {
+        if (e && e.code === 'AUTH') return send(401, { success: false, expired: true, error: 'SoundCloud sign-in expired. Connect again.' });
+        return send(502, { success: false, error: (e && e.message) || 'SoundCloud could not be reached' });
+      }
+    }
+    if (what === 'library') {
+      const lib = await scAccount.library(scSession.token);
+      if (lib.me && JSON.stringify(lib.me) !== JSON.stringify(scSession.me)) { scSession.me = lib.me; saveScSession(); }
+      return send(200, { success: true, ...lib });
+    }
+    if (what === 'list') {
+      const id = String(parsedUrl.query.id || '');
+      if (!/^\d{1,20}$/.test(id)) return send(400, { success: false, error: 'Bad id' });
+      return send(200, { success: true, list: await scAccount.listTracks(scSession.token, id) });
+    }
+    return send(404, { success: false, error: 'Unknown route' });
+  } catch (e) {
+    return authFailed(e);
+  }
+}
+
+// ---- Signed-in Spotify account (Accounts page), the official way: the user's own Client ID + PKCE. The login
+// window (Android openSpotifyLogin) catches the redirect address below before it loads; nothing listens on it.
+// Tokens are kept encrypted like the SoundCloud one and refreshed with the refresh token. ----
+const SP_REDIRECT = 'http://127.0.0.1:43019/spotify-callback';
+const SP_SCOPES = 'user-read-private user-library-read playlist-read-private playlist-read-collaborative user-read-recently-played';
+const spAccountPath = path.join(DATA_DIR, 'sp-account.enc');
+const spAccount = new SpAccount({ fetch: (u, init) => fetchWithTimeout(u, init || {}, 15000) });
+let spSession = null; // official: { clientId, token, refreshToken, expiresAt, me }; web session: { mode: 'web', spDc, me }
+const spWeb = new SpWebClient({ cachePath: path.join(DATA_DIR, 'sp-web-cache.json'), fetchImpl: (u, init) => fetch(u, init) });
+let spSessionLoaded = false;
+let spPending = null; // { clientId, verifier, state, at }
+let spRefreshing = null;
+
+function spSessionLive() {
+  return !!(spSession && !spSession.expired && (spSession.mode === 'web' ? spSession.spDc : (spSession.refreshToken || Date.now() < (spSession.expiresAt || 0))));
+}
+
+const spStore = makeAccountStore(path.join(DATA_DIR, 'sp-accounts.enc'), spAccountPath, (a) => !!((a.mode === 'web' && a.spDc) || (spTokenFrom(a.token) && a.clientId)));
+
+async function loadSpSession() {
+  if (spSessionLoaded) return spSession;
+  spSessionLoaded = true;
+  try { await ytmAuth.init(); spStore.load(); } catch (_) {}
+  spSession = spStore.active();
+  return spSession;
+}
+
+async function saveSpSession() {
+  try { await ytmAuth.init(); } catch (_) {}
+  if (!spSession) { const cur = spStore.active(); if (cur) spStore.remove(cur.id); } else spStore.upsert(spSession);
+  const ok = spStore.save();
+  spSession = spStore.active();
+  return ok;
+}
+
+function spTakeTokens(data, clientId, oldRefresh) {
+  return {
+    clientId,
+    token: data.access_token,
+    refreshToken: data.refresh_token || oldRefresh || '',
+    expiresAt: Date.now() + Math.max(60, Number(data.expires_in) || 3600) * 1000,
+    me: spSession && spSession.clientId === clientId ? spSession.me : null
+  };
+}
+
+// a usable access token, refreshed a minute before it ends; throws AUTH when the sign-in is over
+async function spToken() {
+  if (!spSession) { const e = new Error('Not connected'); e.code = 'AUTH'; throw e; }
+  if (Date.now() < spSession.expiresAt - 60000) return spSession.token;
+  if (!spSession.refreshToken) { const e = new Error('Spotify sign-in expired'); e.code = 'AUTH'; throw e; }
+  if (!spRefreshing) {
+    spRefreshing = (async () => {
+      const r = await requestSpotifyToken({ grant_type: 'refresh_token', refresh_token: spSession.refreshToken, client_id: spSession.clientId });
+      if (r.status === 400 || r.status === 401) { const e = new Error('Spotify sign-in expired'); e.code = 'AUTH'; throw e; }
+      if (r.status !== 200 || !r.data || !r.data.access_token) throw new Error('Spotify could not refresh the sign-in');
+      spSession = spTakeTokens(r.data, spSession.clientId, spSession.refreshToken);
+      await saveSpSession();
+    })().finally(() => { spRefreshing = null; });
+  }
+  await spRefreshing;
+  return spSession.token;
+}
+
+// ---- web session (the same way as the desktop app: sp_dc cookie -> web player token -> the web player's own
+// library queries, src/server/sp-web-client.js is a copy of eclipse-pc's external-web-client.js). ----
+function spWebTrack(t) {
+  if (!t || !t.id || !t.title || t.local) return null;
+  const artist = t.artist || 'unknown artist';
+  const q = `${t.title} ${artist}`;
+  return { id: `sp_${t.id}`, title: t.title, artist, album: t.album || '', duration: Math.round((t.durationMs || 0) / 1000), thumbnail: t.coverUrl || '', url: `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`, searchQuery: q, platform: 'youtube', isCached: false };
+}
+
+function spWebAuth(e) {
+  if (e && (e.code === 'EXPIRED' || e.code === 'SIGNED_OUT')) { const a = new Error('Spotify sign-in expired'); a.code = 'AUTH'; return a; }
+  return e;
+}
+
+// pages by the size asked for, not by what came back: the desktop module drops podcast episodes from a page, so
+// moving on by the songs kept read the same songs again (a playlist with one episode listed its next song twice)
+async function spWebPages(fetchPage, max, pageSize) {
+  const out = [];
+  const seen = new Set();
+  for (let offset = 0, guard = 0; out.length < max && guard < 40; guard++) {
+    const page = await fetchPage(offset, pageSize);
+    for (const it of (page && page.items) || []) {
+      const key = it && it.id ? String(it.id) : '';
+      if (key && seen.has(key)) continue;
+      if (key) seen.add(key);
+      out.push(it);
+    }
+    offset += pageSize;
+    if (offset >= ((page && page.total) || 0)) break;
+  }
+  return out.slice(0, max);
+}
+
+// On phones every request goes through CapacitorHttp, whose cookie jar REPLACES a Cookie header we set, so the
+// sp_dc cookie the desktop module sends by header never arrives (Spotify then answers with a guest token). Put it
+// in the jar for spotify.com only (the login jar is emptied at start-up and after each sign-in, so set it each time).
+async function spWebJar(spDc) {
+  const jar = globalThis.Capacitor && globalThis.Capacitor.Plugins && globalThis.Capacitor.Plugins.CapacitorCookies;
+  if (!jar || typeof jar.setCookie !== 'function') return;
+  for (const url of ['https://open.spotify.com', 'https://spotify.com']) {
+    await jar.setCookie({ url, key: 'sp_dc', value: spDc, path: '/', expires: new Date(Date.now() + 30 * 864e5).toUTCString() }).catch(() => {});
+  }
+}
+
+async function spWebLibrary(spDc, me) {
+  await spWebJar(spDc);
+  try {
+    const [playlists, liked] = await Promise.all([
+      spWebPages((offset, limit) => spWeb.getPlaylists(spDc, { limit, offset }), 200, 50),
+      spWebPages((offset, limit) => spWeb.getLikedTracks(spDc, { limit, offset }), 500, 50).catch((e) => { if (e.code === 'EXPIRED' || e.code === 'SIGNED_OUT') throw e; return []; })
+    ]);
+    return {
+      me: me || null,
+      playlists: playlists.map((p) => ({ remoteId: `sp:playlist:${p.id}`, id: p.id, kind: 'playlist', name: p.name, owner: p.ownerId || '', cover: p.coverUrl || '', count: Number.isFinite(p.totalItems) ? p.totalItems : 0 })),
+      albums: [],
+      likes: liked.map(spWebTrack).filter(Boolean),
+      history: []
+    };
+  } catch (e) { throw spWebAuth(e); }
+}
+
+async function spWebList(spDc, id) {
+  await spWebJar(spDc);
+  try {
+    let name = '';
+    const items = await spWebPages(async (offset, limit) => { const p = await spWeb.getPlaylistTracks(spDc, id, { offset, limit }); name = p.name; return p; }, 5000, 343);
+    return { remoteId: `sp:playlist:${id}`, id, kind: 'playlist', name, owner: '', cover: (items.find((t) => t.coverUrl) || {}).coverUrl || '', count: items.length, tracks: items.map(spWebTrack).filter(Boolean) };
+  } catch (e) { throw spWebAuth(e); }
+}
+
+async function handleSpAccountRoute(req, res, parsedUrl) {
+  const send = (status, obj) => { if (res.writableEnded) return; res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
+  const what = parsedUrl.pathname.slice('/api/sp-account/'.length);
+  await loadSpSession();
+  if (await handleAccountListRoute(what, req, res, spStore, () => { spSession = spStore.active(); spWeb.clearCache(); })) return;
+  try {
+    if (what === 'start') {
+      const clientId = String(parsedUrl.query.clientId || '').trim();
+      if (!/^[a-f0-9]{32}$/i.test(clientId)) return send(400, { success: false, error: 'A Client ID is 32 letters and digits (0-9, a-f)' });
+      const verifier = crypto.randomBytes(48).toString('base64url');
+      const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
+      const stateId = crypto.randomBytes(16).toString('hex');
+      spPending = { clientId, verifier, state: stateId, at: Date.now() };
+      const q = new URLSearchParams({ response_type: 'code', client_id: clientId, scope: SP_SCOPES, redirect_uri: SP_REDIRECT, state: stateId, code_challenge_method: 'S256', code_challenge: challenge, show_dialog: 'true' });
+      return send(200, { success: true, authUrl: `https://accounts.spotify.com/authorize?${q}`, redirect: SP_REDIRECT });
+    }
+    if (what === 'finish' && req.method === 'POST') {
+      const payload = await readJsonRequest(req, res);
+      if (!payload) return;
+      let back;
+      try { back = new URL(String(payload.url || '')); } catch (_) { return send(400, { success: false, error: 'No answer from Spotify' }); }
+      const pend = spPending;
+      spPending = null;
+      if (!pend || Date.now() - pend.at > 15 * 60 * 1000 || back.searchParams.get('state') !== pend.state) return send(400, { success: false, error: 'This sign-in is out of date. Try again.' });
+      const denied = back.searchParams.get('error');
+      if (denied) return send(400, { success: false, error: denied === 'access_denied' ? 'Sign-in cancelled' : `Spotify said: ${denied}` });
+      const code = back.searchParams.get('code');
+      if (!code) return send(400, { success: false, error: 'No answer from Spotify' });
+      const r = await requestSpotifyToken({ grant_type: 'authorization_code', code, redirect_uri: SP_REDIRECT, client_id: pend.clientId, code_verifier: pend.verifier });
+      if (r.status !== 200 || !r.data || !r.data.access_token) {
+        const why = (r.data && (r.data.error_description || r.data.error)) || `HTTP ${r.status}`;
+        return send(400, { success: false, error: /redirect/i.test(why) ? `Add ${SP_REDIRECT} as a Redirect URI in your Spotify app` : `Spotify refused the sign-in: ${why}` });
+      }
+      spSession = spTakeTokens(r.data, pend.clientId, '');
+      try {
+        spSession.me = await spAccount.me(spSession.token);
+      } catch (e) {
+        spSession = null;
+        return send(403, { success: false, error: /403/.test(e.message) ? 'Add your Spotify account under "User Management" in your Spotify app, then try again' : e.message });
+      }
+      const saved = await saveSpSession();
+      return send(200, { success: true, me: spSession.me, saved });
+    }
+    if (what === 'web-login' && req.method === 'POST') {
+      const payload = await readJsonRequest(req, res);
+      if (!payload) return;
+      const spDc = String(payload.cookie || '').trim();
+      if (!/^[A-Za-z0-9_\-]{20,1000}$/.test(spDc)) return send(400, { success: false, error: 'No Spotify sign-in found' });
+      let prof;
+      spWeb.clearCache(spDc);
+      await spWebJar(spDc);
+      try { prof = await spWeb.getProfile(spDc); } catch (e) { throw spWebAuth(e); }
+      spSession = { mode: 'web', spDc, me: { id: prof.id, name: prof.displayName, avatar: prof.avatarUrl || '' } };
+      const saved = await saveSpSession();
+      return send(200, { success: true, me: spSession.me, saved });
+    }
+    // ?account=<id>: a saved account that is not the active one (background sync); only web sessions can be read
+    // that way, an official one refreshes its token as the active account
+    const sess = parsedUrl.query.account ? spStore.get(parsedUrl.query.account) : spSession;
+    if ((what === 'library' || what === 'list') && sess && sess !== spSession && sess.mode !== 'web') return send(409, { success: false, error: 'Switch to this account to read it' });
+    if ((what === 'library' || what === 'list') && !sess) return send(401, { success: false, error: 'Not connected' });
+    if (what === 'library') return send(200, { success: true, ...(sess.mode === 'web' ? await spWebLibrary(sess.spDc, sess.me) : await spAccount.library(await spToken())) });
+    if (what === 'list') {
+      const id = String(parsedUrl.query.id || '');
+      const kind = parsedUrl.query.kind === 'album' ? 'album' : 'playlist';
+      if (!/^[A-Za-z0-9]{10,40}$/.test(id)) return send(400, { success: false, error: 'Bad id' });
+      return send(200, { success: true, list: sess.mode === 'web' ? await spWebList(sess.spDc, id) : await spAccount.listTracks(await spToken(), kind, id) });
+    }
+    return send(404, { success: false, error: 'Unknown route' });
+  } catch (e) {
+    if (e && e.code === 'AUTH') {
+      const other = parsedUrl.query.account && spSession && String(parsedUrl.query.account) !== spSession.id;
+      if (spSession && !other) { spSession = { ...spSession, expired: true }; await saveSpSession(); }
+      return send(401, { success: false, expired: true, error: 'Spotify sign-in expired. Connect again.' });
+    }
+    return send(502, { success: false, error: (e && e.message) || 'Spotify could not be reached' });
+  }
+}
+
+// Which services are connected, for the Accounts page (each asked on its own; one failing does not hide the others)
+// the Eclipse profile open in the page (POST /api/accounts/profile { id, yt }): SoundCloud / Spotify then see only
+// that profile's accounts, and YouTube only the accounts in `yt` (the profile's own, decided by the page, which
+// knows which profile owns which YouTube account)
+let accountsProfileYt = null; // null = not told yet: every YouTube account
+async function handleAccountsProfile(req, res) {
+  const payload = await readJsonRequest(req, res);
+  if (!payload) return;
+  await Promise.all([loadScSession(), loadSpSession()]);
+  scSession = scStore.setProfile(payload.id);
+  spSession = spStore.setProfile(payload.id);
+  try { spWeb.clearCache(); } catch (_) {}
+  accountsProfileYt = Array.isArray(payload.yt) ? payload.yt.map(String).slice(0, 20) : null;
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ success: true, profile: scStore.profile }));
+}
+
+async function handleAccountsOverview(res) {
+  const out = { youtube: { connected: false }, spotify: { connected: false }, soundcloud: { connected: false } };
+  await Promise.all([
+    (async () => {
+      await ytmAuth.init();
+      const all = ytmAuth.getAccounts() || [];
+      const accs = accountsProfileYt ? all.filter((a) => accountsProfileYt.includes(String(a.id))) : all;
+      const def = ytmAuth.getDefaultAccount ? ytmAuth.getDefaultAccount() : null;
+      const act = (def && accs.some((a) => a.id === def.id)) ? def : accs[0];
+      if (act) out.youtube = { connected: true, name: act.name || act.handle || 'YouTube', avatar: act.avatarUrl || '', accountId: act.id, accounts: accs.map((a) => ({ id: a.id, name: a.name || a.handle || 'YouTube', avatar: a.avatarUrl || '', active: a.id === act.id })) };
+    })().catch(() => {}),
+    (async () => {
+      await loadSpSession();
+      if (spSession) out.spotify = { expired: !!spSession.expired, accountId: spSession.id, accounts: spStore.list(), connected: spSessionLive(), name: (spSession.me && spSession.me.name) || 'Spotify', avatar: (spSession.me && spSession.me.avatar) || '' };
+    })().catch(() => {}),
+    (async () => {
+      await loadScSession();
+      if (scSession) out.soundcloud = { connected: !scSession.expired, expired: !!scSession.expired, name: (scSession.me && scSession.me.name) || 'SoundCloud', avatar: (scSession.me && scSession.me.avatar) || '', accountId: scSession.id, accounts: scStore.list() };
+    })().catch(() => {})
+  ]);
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ success: true, ...out }));
+}
+
 async function soundcloudApi(pathAndQuery) {
   for (const fresh of [false, true]) {
     if (fresh) scClientIdCache = { id: '', at: 0 };
@@ -7246,7 +7626,45 @@ function parseAppleTopSongs(json) {
   }).filter(Boolean);
 }
 
+// Home's trending row from another source (the user picks it): Spotify's Top 50 playlists through the signed-in
+// web session, SoundCloud's public chart. Kept an hour per source; any failure answers success:false and the
+// page falls back to the usual row.
+const SP_TOP50 = { vn: '37i9dQZEVXbLdGSmz6xilI', global: '37i9dQZEVXbMDoHDwVN2tF' };
+const sourceTrendCache = new Map();
+async function handleSourceTrending(res, source, region) {
+  const send = (obj) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
+  // the Spotify chart is read with the open profile's account: one copy per profile
+  const key = `${source}|${region}|${source === 'spotify' ? spStore.profile : ''}`;
+  const hit = sourceTrendCache.get(key);
+  if (hit && Date.now() - hit.at < 3600e3) return send({ success: true, source, tracks: hit.tracks, title: hit.title });
+  try {
+    let tracks = [];
+    let title = '';
+    if (source === 'spotify') {
+      await loadSpSession();
+      if (!spSession || spSession.mode !== 'web') return send({ success: false, error: 'Connect Spotify first' });
+      const list = await spWebList(spSession.spDc, region === 'global' ? SP_TOP50.global : SP_TOP50.vn);
+      tracks = list.tracks.slice(0, 50);
+      title = list.name || 'Top 50';
+    } else if (source === 'soundcloud') {
+      await loadScSession();
+      // region doubles as the genre for SoundCloud (hip-hop, pop, ...); anything else = all genres
+      const genre = /^[a-z-]{2,20}$/.test(region) && region !== 'vn' && region !== 'global' ? region : 'all-genres';
+      tracks = await scAccount.charts(genre, '');
+      title = genre === 'all-genres' ? 'SoundCloud Trending' : `Trending ${genre.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())}`;
+    } else return send({ success: false, error: 'Unknown source' });
+    if (!tracks.length) return send({ success: false, error: 'Nothing on the chart' });
+    sourceTrendCache.set(key, { at: Date.now(), tracks, title });
+    return send({ success: true, source, tracks, title });
+  } catch (e) {
+    return send({ success: false, error: (e && e.message) || 'Could not read the chart' });
+  }
+}
+
 async function handleTrending(req, res) {
+  const q = new URL(req.url, 'http://x').searchParams;
+  const src = q.get('source');
+  if (src && src !== 'youtube') return handleSourceTrending(res, src, q.get('region') || 'vn');
   if (trendingCache.tracks.length && Date.now() - trendingCache.at < TRENDING_TTL) {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ success: true, tracks: trendingCache.tracks }));
@@ -7940,6 +8358,19 @@ const server = http.createServer(guardHandler(async (req, res) => {
       }
     });
     return;
+  }
+
+  if (parsedUrl.pathname.startsWith('/api/sc-account/')) {
+    return handleScAccountRoute(req, res, parsedUrl);
+  }
+
+  if (parsedUrl.pathname.startsWith('/api/sp-account/')) {
+    return handleSpAccountRoute(req, res, parsedUrl);
+  }
+
+  if (parsedUrl.pathname === '/api/accounts/profile' && req.method === 'POST') return handleAccountsProfile(req, res);
+  if (parsedUrl.pathname === '/api/accounts/overview') {
+    return handleAccountsOverview(res);
   }
 
   if (parsedUrl.pathname === '/api/ytm/library') {

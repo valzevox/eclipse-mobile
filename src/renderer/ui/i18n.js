@@ -41,6 +41,7 @@
       'Unblock artist': 'Bỏ chặn nghệ sĩ', 'Unblock song': 'Bỏ chặn bài hát', 'Unblock track': 'Bỏ chặn bài hát',
       'Blocked "{0}": it is skipped': 'Đã chặn "{0}": sẽ được bỏ qua', 'Unblocked "{0}"': 'Đã bỏ chặn "{0}"', 'Unblocked {0}': 'Đã bỏ chặn {0}',
       'Blocked artists and songs': 'Nghệ sĩ và bài hát đã chặn',
+      'Connect accounts': 'Kết nối tài khoản', 'Add account': 'Thêm tài khoản', 'Add lists': 'Thêm danh sách', 'Sign in again': 'Đăng nhập lại', 'Liked songs': 'Bài đã thích', 'Your likes': 'Bài đã thích', 'Home from': 'Trang chủ lấy từ', 'Accounts': 'Tài khoản', 'Sync lists now': 'Đồng bộ danh sách ngay', 'Connect this account first': 'Hãy kết nối tài khoản này trước', 'Your lists are up to date': 'Danh sách đã mới nhất', 'In use': 'Đang dùng', 'Switch': 'Chuyển', 'Choose lists': 'Chọn danh sách', 'Jump back in': 'Nghe tiếp',
     },
   };
   const fixedFor = (code, key) => { const t = FIXED[String(code || '').split('-')[0]]; return t && Object.prototype.hasOwnProperty.call(t, key) ? t[key] : undefined; };
