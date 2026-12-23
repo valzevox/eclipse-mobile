@@ -250,7 +250,12 @@ function updateSaveAlbumButton() {
 function showAlbumExtras(album) {
   albumOnPage = album;
   const isMix = album.type === 'Daily Mix';
-  if (btnSaveAlbum) btnSaveAlbum.hidden = isMix;
+  if (btnSaveAlbum) btnSaveAlbum.hidden = isMix || !!album.ready;
+  const page = document.getElementById('view-album');
+  if (page) {
+    page.classList.toggle('song-list', !!album.ready); // small header: the songs are what it is opened for
+    page.classList.toggle('mixed-songs', isMix || !!album.ready);
+  }
   updateSaveAlbumButton();
   const box = document.getElementById('daily-mix-feedback');
   if (!box) return;
@@ -303,11 +308,13 @@ function resetAlbumDownload() {
 }
 
 // An album from iTunes (its songs are found on YouTube when played), or a Daily Mix (album.type 'Daily Mix',
-// its songs already in album.tracks, playable as they are)
+// its songs already in album.tracks, playable as they are), or a list from Home (album.ready, its songs come from
+// album.load(); see modules/home-lists.js)
 async function openAlbum(album) {
   if (!album || !album.id) return;
   const runId = ++currentAlbumRunId;
-  const isMix = album.type === 'Daily Mix';
+  // songs that play as they are, not an album whose songs are looked up
+  const isMix = album.type === 'Daily Mix' || !!album.ready;
   const kind = album.type || 'Album';
 
   state.previousView = state.currentView;
@@ -316,7 +323,8 @@ async function openAlbum(album) {
   resetAlbumDownload();
 
   const coverEl = document.getElementById('album-detail-cover');
-  if (coverEl) {
+  const drawCover = () => {
+    if (!coverEl) return;
     if (Array.isArray(album.gridCovers) && album.gridCovers.length >= 4) {
       coverEl.innerHTML = `<div class="sp-grid-cover album-grid-cover">${album.gridCovers.slice(0, 4).map(c => `<img loading="lazy" decoding="async" src="${escapeHtml(c)}" alt="" />`).join('')}</div>`;
     } else {
@@ -324,7 +332,8 @@ async function openAlbum(album) {
         ? `<img loading="lazy" decoding="async" src="${escapeHtml(album.cover)}" alt="${escapeHtml(album.title)}" style="width:100%;height:100%;aspect-ratio:1;border-radius:20px;object-fit:cover;box-shadow:none;" />`
         : '<div style="width:100%;height:100%;aspect-ratio:1;border-radius:20px;background:var(--md-sys-color-surface-container);"></div>';
     }
-  }
+  };
+  drawCover();
 
   const titleEl = document.getElementById('album-detail-title');
   if (titleEl) titleEl.textContent = album.title || 'Untitled album';
@@ -349,6 +358,7 @@ async function openAlbum(album) {
 
   const albumView = document.getElementById('view-album');
   const albumHeroFx = document.getElementById('album-hero-fx');
+  const drawColors = () => {
   const colorCover = album.cover || (album.gridCovers && album.gridCovers[0]) || '';
   if (albumHeroFx) {
     albumHeroFx.style.backgroundImage = colorCover ? `url("${colorCover}")` : '';
@@ -366,6 +376,8 @@ async function openAlbum(album) {
     if (albumHeroFx) albumHeroFx.style.removeProperty('--playlist-accent-color');
     document.documentElement.style.removeProperty('--playlist-accent-color');
   }
+  };
+  drawColors();
 
   const playAlbumBtnInit = document.getElementById('btn-play-album');
   if (playAlbumBtnInit) {
@@ -384,6 +396,12 @@ async function openAlbum(album) {
     let tracks = isMix && Array.isArray(album.tracks) && album.tracks.length ? album.tracks : null;
     let albumArtist = album.artist || '';
     let albumYear = album.year || '';
+    if (album.ready) {
+      tracks = ((await album.load()) || []).filter((t) => t && t.title && !isBlocked(t));
+      if (currentAlbumRunId !== runId) return;
+      if (!tracks.length) throw new Error(T('Nothing to play here yet'));
+      if (!album.cover) { Object.assign(album, songListCovers(tracks)); drawCover(); drawColors(); }
+    }
     if (!tracks) {
       // the id first; the title and artist find the album when the id doesn't (iTunes gives it another id in
       // another country, and saved albums come along from linked devices)
@@ -449,7 +467,7 @@ async function openAlbum(album) {
     if (listEl) {
       listEl.innerHTML = '';
       const currentCanonicalId = state.currentTrack ? getTrackCanonicalId(state.currentTrack) : '';
-      items.forEach((trackItem, idx) => {
+      const addRow = (trackItem, idx) => {
         const row = createTrackRow(trackItem, idx, currentCanonicalId, 'album', isMix ? items : tracks, listEl);
         row.addEventListener('click', (e) => {
           if (e.target.closest('.track-row-actions')) return;
@@ -462,7 +480,15 @@ async function openAlbum(album) {
           playFrom(idx);
         }, true);
         listEl.appendChild(row);
-      });
+      };
+      // liked songs can be thousands: the first screens now, the rest a slice at a time
+      const ROWS_AT_ONCE = 100;
+      const addRows = (from) => {
+        if (currentAlbumRunId !== runId) return;
+        items.slice(from, from + ROWS_AT_ONCE).forEach((trackItem, i) => addRow(trackItem, from + i));
+        if (from + ROWS_AT_ONCE < items.length) setTimeout(() => { addRows(from + ROWS_AT_ONCE); highlightPlayingRow(); }, 30);
+      };
+      addRows(0);
       highlightPlayingRow();
       const albumTracksCol = document.querySelector('#view-album .album-tracks-col');
       if (albumTracksCol) {
@@ -477,7 +503,7 @@ async function openAlbum(album) {
   } catch (err) {
     if (currentAlbumRunId !== runId) return;
     if (listEl) {
-      listEl.innerHTML = `<div class="empty-hint" style="color: var(--md-sys-color-error, #ba1a1a);"><span data-i18n>Failed to load album:</span> ${escapeHtml(err.message)}</div>`;
+      listEl.innerHTML = `<div class="empty-hint" style="color: var(--md-sys-color-error, #ba1a1a);">${album.ready ? '' : '<span data-i18n>Failed to load album:</span> '}${escapeHtml(err.message)}</div>`;
     }
   }
 }
@@ -657,7 +683,8 @@ function createTrackRow(track, idx, currentCanonicalId, context, tracks, contain
 
     const isFav = state.favorites.some(f => isSameSong(f, track));
     const rowThumb = getTrackThumbUrl(track);
-    const isAlbum = context === 'album';
+    // a mix or a list from Home has songs of many artists: its rows show the cover and the artist
+    const isAlbum = context === 'album' && !(albumOnPage && (albumOnPage.ready || albumOnPage.type === 'Daily Mix'));
     const albumArtist = (track.albumArtist || '').trim().toLowerCase();
     const trackArtist = (track.artist || '').trim().toLowerCase();
     const showArtist = isAlbum ? (Boolean(trackArtist) && Boolean(albumArtist) && trackArtist !== albumArtist) : true;

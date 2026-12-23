@@ -7775,7 +7775,7 @@ body.no-clip-fx .sidebar { background: color-mix(in srgb, var(--md-sys-color-sur
 #album-tracks-list .track-row:hover {
   background: var(--md-sys-color-surface-container-high);
 }
-#album-tracks-list .track-row .track-row-thumb {
+#view-album:not(.mixed-songs) #album-tracks-list .track-row .track-row-thumb {
   display: none !important;
 }
 @media (max-width: 900px) {

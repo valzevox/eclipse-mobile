@@ -87,6 +87,17 @@ html.is-mobile .main-content {
 }
 /* the album page scrolls by itself (styles.css); the mini player is already below this area */
 html.is-mobile #view-album.active { padding-bottom: 24px; }
+/* a list opened from Home (chart, mood): a small cover beside the title, so its songs are on the first screen */
+html.is-mobile #view-album.song-list .album-side {
+  display: grid; grid-template-columns: 120px minmax(0, 1fr); grid-template-rows: auto auto 1fr;
+  column-gap: 16px; align-items: start; width: 100%; max-width: none; padding: 0;
+}
+html.is-mobile #view-album.song-list #album-detail-cover { grid-row: 1 / 4; width: 120px; height: 120px; margin: 0; }
+html.is-mobile #view-album.song-list #album-detail-title { margin: 0; font-size: 21px; line-height: 1.2; }
+html.is-mobile #view-album.song-list #album-detail-count { margin: 4px 0 0; }
+html.is-mobile #view-album.song-list #album-detail-artist { display: none; }
+html.is-mobile #view-album.song-list .album-actions { margin: 0; align-self: end; align-items: center; }
+html.is-mobile #view-album.song-list #btn-play-album { margin-top: 0 !important; width: 48px !important; height: 48px !important; min-width: 48px !important; min-height: 48px; }
 
 /* ---------- tab bar (the rail) ---------- */
 html.is-mobile .sidebar {

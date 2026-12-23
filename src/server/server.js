@@ -7701,6 +7701,24 @@ async function handleTrending(req, res) {
   return res.end(JSON.stringify({ success: tracks.length > 0, tracks }));
 }
 
+// Home's mood chips and big cards: up to 50 songs each (home-lists.js), kept two hours; when YouTube Music gives
+// no answer the last list is used again. Only the names in HOME_LISTS are ever kept, so the map stays small.
+const homeListCache = new Map();
+async function handleHomeList(res, name) {
+  const send = (status, obj) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
+  const hit = homeListCache.get(name);
+  if (hit && Date.now() - hit.at < TRENDING_TTL) return send(200, { success: true, title: hit.title, tracks: hit.tracks });
+  try {
+    const list = await require('./home-lists').buildHomeList(name, async (id) => ytmArtist.parseSongRows(await ytmRequest('browse', { browseId: `VL${id}` })));
+    if (!list) return send(404, { success: false, error: 'Unknown list' });
+    homeListCache.set(name, { at: Date.now(), ...list });
+    return send(200, { success: true, title: list.title, tracks: list.tracks });
+  } catch (e) {
+    if (hit) return send(200, { success: true, title: hit.title, tracks: hit.tracks });
+    return send(200, { success: false, error: 'Could not load this list. Check your connection and try again.' });
+  }
+}
+
 let hotPicksCache = { data: null, expires: 0 };
 
 async function handleHotPicks(req, res, parsedUrl) {
@@ -8555,6 +8573,10 @@ const server = http.createServer(guardHandler(async (req, res) => {
 
   if (parsedUrl.pathname === '/api/trending') {
     return handleTrending(req, res);
+  }
+
+  if (parsedUrl.pathname === '/api/home-list') {
+    return handleHomeList(res, String(parsedUrl.query.name || ''));
   }
 
   if (parsedUrl.pathname === '/api/hot') {

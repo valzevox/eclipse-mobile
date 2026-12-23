@@ -499,22 +499,22 @@ async function sourceLibrary(src, ov) {
   return lib;
 }
 
-function playSourceList(tracks, title) {
-  const list = (tracks || []).filter((t) => t && t.title);
-  if (!list.length) { eclipseShowToast('Nothing to play here yet', 'info'); return; }
-  state.myWaveActive = false;
-  playTrack(list[0], list, 0);
-  eclipseShowToast(`Playing ${title}`, 'success');
-}
-
-async function playSourceSlide(src, slide, ov) {
-  if (slide.likes) {
-    const lib = await sourceLibrary(src, ov);
-    return playSourceList(lib && lib.likes, slide.title);
-  }
-  const r = await accountsApi(`/api/trending?source=${src}&region=${slide.chart}`).catch(() => null);
-  if (!r || !r.success) { eclipseShowToast((r && r.error) || 'Could not load this chart', 'error'); return; }
-  playSourceList(r.tracks, r.title || slide.title);
+// the card's whole list on a page of its own (it used to start the first song and show nothing)
+function openSourceSlide(src, slide, ov) {
+  return openSongList({
+    id: `${src}:${slide.chart || 'likes'}`,
+    title: slide.title,
+    load: async () => {
+      if (slide.likes) {
+        const lib = await sourceLibrary(src, ov);
+        if (!lib) throw new Error('Could not load this list');
+        return lib.likes;
+      }
+      const r = await accountsApi(`/api/trending?source=${src}&region=${slide.chart}`).catch(() => null);
+      if (!r || !r.success) throw new Error((r && r.error) || 'Could not load this chart');
+      return r.tracks;
+    }
+  });
 }
 
 function renderSourceHome(ov) {
@@ -538,7 +538,7 @@ function renderSourceHome(ov) {
         card.querySelector('.hero-tag').textContent = slide.tag;
         card.querySelector('.hero-title').textContent = slide.title;
         card.querySelector('.hero-subtitle').textContent = slide.sub;
-        card.addEventListener('click', () => playSourceSlide(src, slide, ov));
+        card.addEventListener('click', () => openSourceSlide(src, slide, ov));
         carousel.appendChild(card);
         // the picture: the chart's first cover (the server keeps the chart an hour)
         if (slide.chart) {
@@ -575,19 +575,24 @@ async function renderSourceLibraryRow(src, ov) {
   sec.hidden = false;
   row.innerHTML = '';
   if (lib.likes && lib.likes.length) {
-    row.appendChild(spCard({ cover: ((t) => t.thumbnail || t.coverUrl || '')(lib.likes.find((t) => t.coverUrl || t.thumbnail) || {}), title: src === 'spotify' ? 'Liked songs' : 'Your likes', sub: `${lib.likes.length} songs`, onClick: () => playSourceList(lib.likes, 'your liked songs') }));
+    row.appendChild(spCard({ cover: ((t) => t.thumbnail || t.coverUrl || '')(lib.likes.find((t) => t.coverUrl || t.thumbnail) || {}), title: src === 'spotify' ? 'Liked songs' : 'Your likes', sub: `${lib.likes.length} songs`, onClick: () => openSongList({ id: `${src}:likes`, title: src === 'spotify' ? 'Liked songs' : 'Your likes', load: async () => lib.likes }) }));
   }
   for (const l of lists.slice(0, 30)) {
     row.appendChild(spCard({
       cover: l.cover || '',
       title: l.name || 'Playlist',
       sub: l.owner || (l.count ? `${l.count} songs` : 'Playlist'),
-      onClick: async () => {
-        const kind = src === 'spotify' ? `&kind=${l.kind}` : '';
-        const r = await accountsApi(`/api/${src === 'soundcloud' ? 'sc' : 'sp'}-account/list?id=${encodeURIComponent(l.id)}${kind}`).catch(() => null);
-        if (!r || !r.success) { eclipseShowToast((r && r.error) || 'Could not open this list', 'error'); return; }
-        playSourceList(r.list && r.list.tracks, l.name || 'playlist');
-      }
+      onClick: () => openSongList({
+        id: `${src}:${l.kind}:${l.id}`,
+        title: l.name || 'Playlist',
+        cover: l.cover,
+        load: async () => {
+          const kind = src === 'spotify' ? `&kind=${l.kind}` : '';
+          const r = await accountsApi(`/api/${src === 'soundcloud' ? 'sc' : 'sp'}-account/list?id=${encodeURIComponent(l.id)}${kind}`).catch(() => null);
+          if (!r || !r.success) throw new Error((r && r.error) || 'Could not open this list');
+          return r.list && r.list.tracks;
+        }
+      })
     }));
   }
   if (typeof finishRow === 'function') finishRow(row);

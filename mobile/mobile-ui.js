@@ -634,27 +634,27 @@
 
       <!-- Hero Carousel -->
       <div class="home-hero-carousel" id="home-hero-carousel">
-        <div class="hero-slide-card" data-action="explore-trending">
+        <div class="hero-slide-card" data-list="trending">
           <img class="hero-slide-bg" src="https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=800&auto=format&fit=crop&q=80" alt="Trending">
           <div class="hero-slide-scrim"></div>
           <div class="hero-slide-content">
             <span class="hero-tag">Trending Now</span>
             <h3 class="hero-title">Global Hot 50</h3>
-            <span class="hero-subtitle">The most played tracks worldwide today</span>
+            <span class="hero-subtitle">The 50 most played songs worldwide</span>
           </div>
         </div>
 
-        <div class="hero-slide-card" data-action="explore-new">
-          <img class="hero-slide-bg" src="https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=800&auto=format&fit=crop&q=80" alt="New Releases">
+        <div class="hero-slide-card" data-list="hits">
+          <img class="hero-slide-bg" src="https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=800&auto=format&fit=crop&q=80" alt="Today's Hits">
           <div class="hero-slide-scrim"></div>
           <div class="hero-slide-content">
             <span class="hero-tag">Fresh Picks</span>
-            <h3 class="hero-title">New Releases</h3>
-            <span class="hero-subtitle">Latest singles, EPs & albums from top artists</span>
+            <h3 class="hero-title">Today's Hits</h3>
+            <span class="hero-subtitle">The new pop songs everyone is playing</span>
           </div>
         </div>
 
-        <div class="hero-slide-card" data-action="explore-chill">
+        <div class="hero-slide-card" data-list="lofi">
           <img class="hero-slide-bg" src="https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=800&auto=format&fit=crop&q=80" alt="Chill & Lo-Fi">
           <div class="hero-slide-scrim"></div>
           <div class="hero-slide-content">
@@ -680,14 +680,10 @@
         if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Haptics) {
           window.Capacitor.Plugins.Haptics.impact({ style: 'light' }).catch(() => {});
         }
-        chips.forEach(c => c.classList.remove('active'));
-        chip.classList.add('active');
+        // a mood opens its own page of songs, so "All" (this page) stays the marked one
         const mood = chip.dataset.mood;
-        const searchInput = document.getElementById('search-input');
-        if (searchInput && mood !== 'all') {
-          searchInput.value = mood + ' music';
-          searchInput.dispatchEvent(new Event('input', { bubbles: true }));
-        }
+        if (mood === 'all') chip.scrollIntoView({ block: 'nearest', inline: 'start', behavior: 'smooth' });
+        else window.openHomeList(mood, chip.textContent.trim());
       });
     });
 
@@ -698,14 +694,7 @@
         if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Haptics) {
           window.Capacitor.Plugins.Haptics.impact({ style: 'medium' }).catch(() => {});
         }
-        const action = slide.dataset.action;
-        const searchInput = document.getElementById('search-input');
-        if (searchInput) {
-          if (action === 'explore-trending') searchInput.value = 'trending';
-          else if (action === 'explore-new') searchInput.value = 'new releases';
-          else if (action === 'explore-chill') searchInput.value = 'lofi chill';
-          searchInput.dispatchEvent(new Event('input', { bubbles: true }));
-        }
+        window.openHomeList(slide.dataset.list, slide.querySelector('.hero-title').textContent.trim());
       });
     });
   }
