@@ -299,6 +299,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (el.trackLoadingOverlay) el.trackLoadingOverlay.classList.add('hidden');
       // only an error on the song that is actually loaded counts (unloading one between songs is not a failure)
       if (!state.currentTrack || (!el.nativeAudio.src && !hlsInstance)) return;
+      if (preparedSongFailed()) return; // the last song, loaded ahead at start-up (modules/last-session.js)
       logPlaybackIssue('Audio element error', null);
       state.isPlaying = false;
       document.body.classList.remove('is-playing');
@@ -1536,6 +1537,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   // ======================= end of Eclipse 43: player & look =======================
 
   restoreQueueState();
+  wireLastSession();
 
   emitPluginEvent('ready');
 

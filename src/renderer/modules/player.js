@@ -661,6 +661,8 @@ async function playTrack(track, queueList = null, startIndex = -1, context = nul
     el.nativeAudio.pause();
     el.nativeAudio.removeAttribute('src');
     el.nativeAudio.load();
+    // the start position of a restored song must not carry over to this one
+    el.nativeAudio.currentTime = 0;
   } catch (e) {}
 
   if (hlsInstance) {
@@ -1118,7 +1120,7 @@ function togglePlayPause() {
     else if (el.nativeAudio && el.nativeAudio.src) {
       if (state.isPlaying) pauseSmooth();
       else playSmooth();
-    }
+    } else playSomethingListened();
     return;
   }
   if (state.isPlaying) {
@@ -1128,20 +1130,22 @@ function togglePlayPause() {
     queueEndedToken = -1;
     playNext();
   } else if (el.nativeAudio && !el.nativeAudio.src && state.currentTrack) {
-    const resumeAt = state.queueRestorePosition || 0;
-    state.queueRestorePosition = 0;
+    // a restored song: the element holds the second it stopped at (modules/last-session.js)
+    const resumeAt = playbackPosition();
     playTrack(state.currentTrack, state.queue, state.queueIndex);
     // playTrack bumps loadToken before its first await: a skip before the song loads must not seek the next one
     const resumeToken = state.loadToken;
     if (resumeAt > 3) {
+      resumePending = { token: resumeToken, at: resumeAt };
       const seekOnce = () => {
         el.nativeAudio.removeEventListener('loadedmetadata', seekOnce);
         if (resumeToken !== state.loadToken) return;
+        resumePending = null;
         if (!el.nativeAudio.duration || resumeAt < el.nativeAudio.duration - 5) el.nativeAudio.currentTime = resumeAt;
       };
       el.nativeAudio.addEventListener('loadedmetadata', seekOnce);
     }
-  } else {
+  } else if (!startPreparedSong()) {
     playSmooth();
   }
 }
@@ -2732,51 +2736,6 @@ function fadeOutAndPause() {
     // pauseSmooth pauses a moment later: louder only once it is silent
     setTimeout(() => fade.stop(), 600);
   }, 50);
-}
-
-function saveQueueState() {
-  if (!state._queueRestored) return;
-  try {
-    const position = el.nativeAudio && Number.isFinite(el.nativeAudio.currentTime) ? el.nativeAudio.currentTime : 0;
-    localStorage.setItem('eclipse_queue_state', JSON.stringify({
-      queue: state.queue,
-      queueIndex: state.queueIndex,
-      currentTrack: state.currentTrack,
-      position
-    }));
-  } catch (e) {}
-}
-
-function scheduleQueueSave() {
-  clearTimeout(queueSaveTimer);
-  queueSaveTimer = setTimeout(saveQueueState, 600);
-}
-
-function restoreQueueState() {
-  state._queueRestored = true;
-  let saved = null;
-  try {
-    saved = JSON.parse(localStorage.getItem('eclipse_queue_state') || 'null');
-  } catch (e) {}
-  if (!saved || !Array.isArray(saved.queue) || saved.queue.length === 0) return;
-  if (state.currentTrack) return;
-  state.queue = saved.queue;
-  state.queueIndex = Number.isInteger(saved.queueIndex) && saved.queueIndex >= 0 && saved.queueIndex < saved.queue.length
-    ? saved.queueIndex
-    : 0;
-  state.queueHistory = [state.queueIndex];
-  const track = saved.currentTrack && typeof saved.currentTrack === 'object' ? saved.currentTrack : state.queue[state.queueIndex];
-  state.queueRestorePosition = Number(saved.position) || 0;
-  state.currentTrack = track || null;
-  if (state.currentTrack) updateNowPlayingUI(state.currentTrack);
-  onTrackAudioTrackChange();
-  updateQueueBadge();
-  if (el.queueCount) {
-    el.queueCount.classList.remove('restored');
-    void el.queueCount.offsetWidth;
-    el.queueCount.classList.add('restored');
-  }
-  renderQueueView();
 }
 
 function paletteActions() {
