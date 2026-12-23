@@ -86,7 +86,7 @@ test('server and page use the in-app Spotify sign-in, not the old import', () =>
   assert.match(server, /sp-account\.enc/);
   assert.match(server, /sp-accounts\.enc/);
   const page = fs.readFileSync(path.join(__dirname, '../src/renderer/modules/accounts.js'), 'utf8');
-  assert.match(page, /openSpotifyLogin\(\{\}\)/);
+  assert.match(page, /openSpotifyLogin\(signInWindowTexts\('Spotify'\)\)/);
   assert.match(page, /\/api\/sp-account\/web-login/);
   // the Client ID screen is gone (user request 2026-12-22): one way to sign in, on Spotify's own page
   assert.doesNotMatch(page, /renderSpotifySetup|eclipse_sp_client_id|\/api\/sp-account\/start/);
@@ -107,7 +107,7 @@ test('web session (no Client ID) is the desktop module, and Connect tries it fir
   assert.match(server, /what === 'web-login'/);
   assert.match(server, /mode: 'web', spDc/);
   const page = fs.readFileSync(path.join(__dirname, '../src/renderer/modules/accounts.js'), 'utf8');
-  assert.match(page, /openSpotifyLogin\(\{\}\)[\s\S]{0,400}\/api\/sp-account\/web-login/);
+  assert.match(page, /openSpotifyLogin\(signInWindowTexts\('Spotify'\)\)[\s\S]{0,500}\/api\/sp-account\/web-login/);
   const plugin = fs.readFileSync(path.join(__dirname, '../android/app/src/main/java/io/github/cloverscripts/muriel/MediaControlsPlugin.java'), 'utf8');
   assert.match(plugin, /startsWith\("sp_dc="\)/);
 });
@@ -141,7 +141,7 @@ test('iPhone has its own Spotify and SoundCloud sign-in windows (else Connect fe
   const bridge = fs.readFileSync(path.join(__dirname, '../mobile/media-controls.js'), 'utf8');
   const ios = bridge.slice(bridge.indexOf("getPlatform() === 'ios'"), bridge.indexOf("getPlatform() !== 'android'"));
   assert.match(ios, /openSpotifyLogin: \(opts\) => ios\.openSpotifyLogin/);
-  assert.match(ios, /openSoundcloudLogin: \(\) => ios\.openSoundcloudLogin/);
+  assert.match(ios, /openSoundcloudLogin: \(opts\) => ios\.openSoundcloudLogin/);
 });
 
 test('iPhone sign-in: Google / Facebook windows get their own web view (loading them in the page left it white)', () => {

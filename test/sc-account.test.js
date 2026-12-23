@@ -89,5 +89,5 @@ test('server keeps the token protected and encrypted', () => {
 test('SoundCloud Connect never asks to paste a token (the iPhone showed that prompt)', () => {
   const page = require('fs').readFileSync(require('path').join(__dirname, '../src/renderer/modules/accounts.js'), 'utf8');
   assert.doesNotMatch(page, /window\.prompt\(/);
-  assert.match(page, /nat\.openSoundcloudLogin\(\)/);
+  assert.match(page, /nat\.openSoundcloudLogin\(texts\)/);
 });

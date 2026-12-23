@@ -149,13 +149,15 @@ public class EclipseMediaControlsPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     private func presentCookieLogin(_ call: CAPPluginCall, title: String, start: String, domain: String, cookie: String, key: String) {
+        let blocked = call.getString("blocked") ?? "\(title) can't be reached on this network. Some internet providers block it. Switch to another network or turn on a VPN, then try again."
+        let retry = call.getString("retry") ?? "Try again"
         DispatchQueue.main.async {
             guard var top = self.bridge?.viewController else {
                 call.resolve(["success": false, "error": "No root view controller"])
                 return
             }
             while let p = top.presentedViewController { top = p }
-            let vc = CookieLoginViewController(title: title, start: start, domain: domain, cookie: cookie, key: key) { result in
+            let vc = CookieLoginViewController(title: title, start: start, domain: domain, cookie: cookie, key: key, blocked: blocked, retry: retry) { result in
                 call.resolve(result)
             }
             let nav = UINavigationController(rootViewController: vc)
@@ -334,12 +336,24 @@ private final class CookieLoginViewController: UIViewController, WKNavigationDel
     private let completion: ([String: Any]) -> Void
     private var completed = false
     private var timer: Timer?
+    // What covers the page while it is not there: a spinner, then the reason and "Try again" when the network
+    // blocks the site (a failed load leaves WKWebView white, with nothing to press).
+    private let blockedText: String
+    private let retryText: String
+    private let cover = UIView()
+    private let spinner = UIActivityIndicatorView(style: .large)
+    private let problem = UIStackView()
+    private var unreachable = false
+    private var slowTimer: Timer?
+    private var emptyTimer: Timer?
 
-    init(title: String, start: String, domain: String, cookie: String, key: String, completion: @escaping ([String: Any]) -> Void) {
+    init(title: String, start: String, domain: String, cookie: String, key: String, blocked: String, retry: String, completion: @escaping ([String: Any]) -> Void) {
         self.startURL = start
         self.domain = domain
         self.cookieName = cookie
         self.resultKey = key
+        self.blockedText = blocked
+        self.retryText = retry
         self.completion = completion
         super.init(nibName: nil, bundle: nil)
         self.title = title
@@ -368,9 +382,112 @@ private final class CookieLoginViewController: UIViewController, WKNavigationDel
             webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             webView.trailingAnchor.constraint(equalTo: view.trailingAnchor)
         ])
-        if let url = URL(string: startURL) { webView.load(URLRequest(url: url)) }
+        buildCover()
+        openStart()
         // some sign-ins finish without a page load the delegate sees (scripted redirects): look every second too
         timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in self?.checkCookie() }
+    }
+
+    private func buildCover() {
+        cover.backgroundColor = UIColor(red: 0x12 / 255.0, green: 0x12 / 255.0, blue: 0x14 / 255.0, alpha: 1)
+        cover.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(cover)
+        spinner.color = .white
+        spinner.translatesAutoresizingMaskIntoConstraints = false
+        cover.addSubview(spinner)
+
+        let label = UILabel()
+        label.text = blockedText
+        label.textColor = .white
+        label.font = .systemFont(ofSize: 16)
+        label.numberOfLines = 0
+        label.textAlignment = .center
+        let again = UIButton(type: .system)
+        again.setTitle(retryText, for: .normal)
+        again.setTitleColor(.white, for: .normal)
+        again.titleLabel?.font = .systemFont(ofSize: 16, weight: .semibold)
+        again.backgroundColor = UIColor(red: 0xa8 / 255.0, green: 0x55 / 255.0, blue: 0xf7 / 255.0, alpha: 1)
+        again.layer.cornerRadius = 24
+        again.heightAnchor.constraint(equalToConstant: 48).isActive = true
+        again.addTarget(self, action: #selector(retryTapped), for: .touchUpInside)
+        problem.axis = .vertical
+        problem.isHidden = true
+        problem.spacing = 24
+        problem.translatesAutoresizingMaskIntoConstraints = false
+        problem.addArrangedSubview(label)
+        problem.addArrangedSubview(again)
+        cover.addSubview(problem)
+
+        NSLayoutConstraint.activate([
+            cover.topAnchor.constraint(equalTo: view.topAnchor),
+            cover.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            cover.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            cover.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            spinner.centerXAnchor.constraint(equalTo: cover.centerXAnchor),
+            spinner.centerYAnchor.constraint(equalTo: cover.centerYAnchor),
+            problem.centerYAnchor.constraint(equalTo: cover.centerYAnchor),
+            problem.leadingAnchor.constraint(equalTo: cover.leadingAnchor, constant: 28),
+            problem.trailingAnchor.constraint(equalTo: cover.trailingAnchor, constant: -28)
+        ])
+    }
+
+    @objc private func retryTapped() { openStart() }
+
+    private func openStart() {
+        guard let url = URL(string: startURL) else { return }
+        unreachable = false
+        problem.isHidden = true
+        spinner.startAnimating()
+        cover.isHidden = false
+        emptyTimer?.invalidate()
+        slowTimer?.invalidate()
+        // some networks drop the connection silently instead of resetting it
+        slowTimer = Timer.scheduledTimer(withTimeInterval: 20.0, repeats: false) { [weak self] _ in self?.showUnreachable() }
+        webView.load(URLRequest(url: url))
+    }
+
+    private func showUnreachable() {
+        guard !completed else { return }
+        unreachable = true
+        slowTimer?.invalidate()
+        emptyTimer?.invalidate()
+        webView.stopLoading()
+        spinner.stopAnimating()
+        problem.isHidden = false
+        cover.isHidden = false
+        view.bringSubviewToFront(cover)
+    }
+
+    private func loadFailed(_ failedView: WKWebView, _ error: Error) {
+        let e = error as NSError
+        // a redirect or a new load cancels the one before it: not a failure
+        if e.domain == NSURLErrorDomain && e.code == NSURLErrorCancelled { return }
+        if e.domain == "WebKitErrorDomain" && e.code == 102 { return }
+        if failedView === webView { showUnreachable() }
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        loadFailed(webView, error)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        loadFailed(webView, error)
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        guard webView === self.webView, !unreachable else { return }
+        slowTimer?.invalidate()
+        spinner.stopAnimating()
+        cover.isHidden = true
+    }
+
+    // the page came but draws nothing (its scripts are blocked)
+    private func checkEmpty() {
+        guard !completed, !unreachable else { return }
+        let js = "(function(){var b=document.body;if(!b)return 'empty';return (b.innerText||'').trim()||b.querySelector('iframe,input,button')?'ok':'empty'})()"
+        webView.evaluateJavaScript(js) { [weak self] answer, _ in
+            if (answer as? String) == "empty" { self?.showUnreachable() }
+        }
     }
 
     // "Continue with Google / Facebook / Apple" opens a new window that reports back to this page (window.opener).
@@ -405,6 +522,9 @@ private final class CookieLoginViewController: UIViewController, WKNavigationDel
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         checkCookie()
+        guard webView === self.webView, !unreachable else { return }
+        emptyTimer?.invalidate()
+        emptyTimer = Timer.scheduledTimer(withTimeInterval: 12.0, repeats: false) { [weak self] _ in self?.checkEmpty() }
     }
 
     private func checkCookie() {
@@ -420,7 +540,7 @@ private final class CookieLoginViewController: UIViewController, WKNavigationDel
     @objc private func cancelTapped() {
         // a Google / Facebook window on top: close only that one, like Back on Android
         if let top = popups.last { webViewDidClose(top); return }
-        finish(with: ["success": false, "cancelled": true, "error": "Sign-in cancelled"])
+        finish(with: ["success": false, "cancelled": true, "unreachable": unreachable, "error": "Sign-in cancelled"])
     }
 
     private func finish(with result: [String: Any]) {
@@ -430,6 +550,8 @@ private final class CookieLoginViewController: UIViewController, WKNavigationDel
         popups.removeAll()
         timer?.invalidate()
         timer = nil
+        slowTimer?.invalidate()
+        emptyTimer?.invalidate()
         DispatchQueue.main.async {
             self.dismiss(animated: true) { self.completion(result) }
         }

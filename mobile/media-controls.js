@@ -13,7 +13,7 @@ module.exports = function mediaControls() {
     window.EclipseNative = {
       openGoogleLogin: (opts) => ios.openGoogleLogin(opts || {}).catch((err) => ({ success: false, error: err?.message || String(err) })),
       openSpotifyLogin: (opts) => ios.openSpotifyLogin(opts || {}).catch((err) => ({ success: false, error: err?.message || String(err) })),
-      openSoundcloudLogin: () => ios.openSoundcloudLogin({}).catch((err) => ({ success: false, error: err?.message || String(err) })),
+      openSoundcloudLogin: (opts) => ios.openSoundcloudLogin(opts || {}).catch((err) => ({ success: false, error: err?.message || String(err) })),
       fetchWithCookie: (opts) => ios.fetchWithCookie(opts),
     };
     return;
@@ -115,7 +115,7 @@ module.exports = function mediaControls() {
     openUrl: (url) => plugin.openUrl({ url }).catch(() => { location.href = url; }),
     getAppEnvironment: () => plugin.getAppEnvironment().catch(() => ({})),
     openGoogleLogin: (opts) => plugin.openGoogleLogin(opts || {}).catch((err) => ({ success: false, error: err?.message || String(err) })),
-    openSoundcloudLogin: () => plugin.openSoundcloudLogin({}).catch((err) => ({ success: false, error: err?.message || String(err) })),
+    openSoundcloudLogin: (opts) => plugin.openSoundcloudLogin(opts || {}).catch((err) => ({ success: false, error: err?.message || String(err) })),
     openSpotifyLogin: (opts) => plugin.openSpotifyLogin(opts || {}).catch((err) => ({ success: false, error: err?.message || String(err) })),
     fetchWithCookie: (opts) => plugin.fetchWithCookie(opts),
     isPlaybackRunning: () => plugin.isPlaybackRunning().catch(() => ({ running: false, playing: false })),

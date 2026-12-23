@@ -300,6 +300,17 @@ function renderAccountsHome() {
   }
 }
 
+// The words the sign-in window itself shows when its page cannot be reached (some providers block SoundCloud).
+function signInWindowTexts(service) {
+  const i18n = window.EclipseI18n;
+  const tr = (s, ...args) => (i18n && i18n.Tf ? i18n.Tf(s, ...args) : s.replace('{0}', args[0]));
+  return {
+    blocked: tr("{0} can't be reached on this network. Some internet providers block it. Switch to another network or turn on a VPN, then try again.", service),
+    retry: tr('Try again'),
+    close: tr('Close')
+  };
+}
+
 async function connectAccount(key, button) {
   if (button) { button.disabled = true; button.textContent = 'Opening…'; }
   try {
@@ -313,7 +324,9 @@ async function connectAccount(key, button) {
       // sign in on SoundCloud's own page (Android and iPhone windows); never ask the user to paste a token
       const nat = window.EclipseNative;
       if (!nat || typeof nat.openSoundcloudLogin !== 'function') throw new Error('SoundCloud sign-in needs the phone app');
-      const r = await nat.openSoundcloudLogin();
+      const texts = signInWindowTexts('SoundCloud');
+      const r = await nat.openSoundcloudLogin(texts);
+      if (r && r.unreachable) throw new Error(texts.blocked);
       if (!r || !r.success) throw new Error((r && r.error) || (r && r.cancelled ? 'Sign-in cancelled' : 'Sign-in failed'));
       const token = r.token;
       const res = await accountsApi('/api/sc-account/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
@@ -323,7 +336,8 @@ async function connectAccount(key, button) {
       // sign in on Spotify's own page (Android and iPhone windows); the session cookie goes to the in-app server
       const nat = window.EclipseNative;
       if (!nat || typeof nat.openSpotifyLogin !== 'function') throw new Error('Spotify sign-in needs the phone app');
-      const w = await nat.openSpotifyLogin({});
+      const w = await nat.openSpotifyLogin(signInWindowTexts('Spotify'));
+      if (w && w.unreachable) throw new Error(signInWindowTexts('Spotify').blocked);
       if (!w || !w.success) throw new Error((w && w.error) || (w && w.cancelled ? 'Sign-in cancelled' : 'Sign-in failed'));
       const res = await accountsApi('/api/sp-account/web-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cookie: w.cookie }) });
       if (!res.success) throw new Error(res.error || 'Spotify did not accept the sign-in');

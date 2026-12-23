@@ -769,6 +769,14 @@ public class MediaControlsPlugin extends Plugin {
                 final boolean[] resolved = {false};
                 final Handler poll = new Handler(Looper.getMainLooper());
 
+                // a spinner while the page loads, and a reason with "Try again" when the network blocks SoundCloud
+                final LoginNotice notice = new LoginNotice(activity, webView,
+                        call.getString("blocked", "SoundCloud can't be reached on this network. Some internet providers block it. Switch to another network or turn on a VPN, then try again."),
+                        call.getString("retry", "Try again"),
+                        call.getString("close", "Close"),
+                        () -> webView.loadUrl("https://soundcloud.com/signin"),
+                        loginDialog::cancel);
+
                 final Runnable[] check = new Runnable[1];
                 check[0] = () -> {
                     if (resolved[0]) return;
@@ -800,8 +808,21 @@ public class MediaControlsPlugin extends Plugin {
                     @Override
                     public void onPageFinished(WebView view, String url) {
                         super.onPageFinished(view, url);
+                        notice.pageFinished();
                         poll.removeCallbacks(check[0]);
                         check[0].run();
+                    }
+
+                    @Override
+                    public void onPageCommitVisible(WebView view, String url) {
+                        super.onPageCommitVisible(view, url);
+                        notice.pageVisible();
+                    }
+
+                    @Override
+                    public void onReceivedError(WebView view, WebResourceRequest request, android.webkit.WebResourceError error) {
+                        super.onReceivedError(view, request, error);
+                        if (request.isForMainFrame()) notice.unreachable();
                     }
                 });
                 loginDialog.setOnCancelListener(dialog -> {
@@ -812,8 +833,14 @@ public class MediaControlsPlugin extends Plugin {
                         JSObject ret = new JSObject();
                         ret.put("success", false);
                         ret.put("cancelled", true);
+                        ret.put("unreachable", notice.isFailed());
                         call.resolve(ret);
                     }
+                });
+                loginDialog.setOnDismissListener(dialog -> {
+                    poll.removeCallbacks(check[0]);
+                    notice.close();
+                    try { webView.destroy(); } catch (Exception ignored) {}
                 });
                 final String popupUa = ws.getUserAgentString();
                 webView.setWebChromeClient(new android.webkit.WebChromeClient() {
@@ -861,12 +888,16 @@ public class MediaControlsPlugin extends Plugin {
                     return false;
                 });
                 layout.addView(webView);
-                loginDialog.setContentView(layout);
+                // above the page and its popups, and not one of layout's children: Back counts those as popups
+                FrameLayout root = new FrameLayout(activity);
+                root.addView(layout);
+                root.addView(notice.view());
+                loginDialog.setContentView(root);
                 loginDialog.show();
                 // a Google session left from another sign-in must not decide which account this is
                 cm.removeAllCookies(done -> {
                     cm.flush();
-                    webView.loadUrl("https://soundcloud.com/signin");
+                    notice.open();
                 });
             } catch (Exception ex) {
                 call.reject("Failed to open login dialog: " + ex.getMessage());
