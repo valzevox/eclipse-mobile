@@ -8,6 +8,7 @@ const { enforceCacheLimit } = require('./cache-limit');
 const electronAPI = require('./electron-api');
 const scRoute = require('./sc-route');
 const { createFetchBytes } = require('./fetch-bytes');
+const { createLazyImages } = require('./lazy-images');
 
 // ---- error log ("Fehlerlog teilen" in Settings): last 300 warnings/errors, kept across restarts ----
 const LOG_KEY = 'eclipse_debug_log';
@@ -201,9 +202,12 @@ HTMLMediaElement.prototype.play = function () {
   return this.__eclipsePending ? this.__eclipsePending.then(() => realPlay.call(this)) : realPlay.call(this);
 };
 
+const lazyImages = createLazyImages();
+
 // <img src="..."> written as HTML strings never hit the setter above.
 new MutationObserver((muts) => {
   for (const m of muts) {
+    if (m.type === 'childList') { m.removedNodes.forEach(lazyImages.removed); m.addedNodes.forEach(lazyImages.added); }
     const nodes = m.type === 'attributes' ? [m.target] : [...m.addedNodes].flatMap((n) => (n.querySelectorAll ? [n, ...n.querySelectorAll('img')] : []));
     for (const n of nodes) {
       if (n.tagName === 'IMG' && n.__eclipseSrc === undefined) {

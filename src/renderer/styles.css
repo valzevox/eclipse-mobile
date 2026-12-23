@@ -880,7 +880,8 @@ body.is-window-resizing .platform-switch-container {
   display: block;
   opacity: 1;
   transform: none;
-  animation: m3ContainerOpen 400ms cubic-bezier(0.2, 0.0, 0, 1.0) both;
+  /* backwards, not both: an animation that holds its end keeps the whole page in a picture of its own */
+  animation: m3ContainerOpen 400ms cubic-bezier(0.2, 0.0, 0, 1.0) backwards;
 }
 .content-view.leaving {
   display: block;
@@ -1303,7 +1304,7 @@ body.perf .my-wave-ambient-light {
   gap: 16px;
 }
 .mix-card {
-  animation: m3FadeUp 400ms cubic-bezier(0.2, 0, 0, 1) both;
+  animation: m3FadeUp 400ms cubic-bezier(0.2, 0, 0, 1) backwards;
 }
 .mix-card:nth-child(1) { animation-delay: 0ms; }
 .mix-card:nth-child(2) { animation-delay: 80ms; }
@@ -2876,6 +2877,10 @@ html:not(.is-mobile) body:not(.mini) #btn-next { margin-right: 8px; }
   transform: translateZ(0);
   will-change: opacity;
   transition: opacity 250ms cubic-bezier(0.2, 0, 0, 1), visibility 0s 250ms;
+}
+/* closed: 20-odd dialogs must not each hold layers ready for an animation that is not coming */
+.modal-backdrop:not(.visible), .modal-backdrop:not(.visible) :is(.settings-card, .dialog-card, .modal-card) {
+  will-change: auto; -webkit-backdrop-filter: none; backdrop-filter: none;
 }
 .modal-backdrop.visible {
   opacity: 1;
@@ -8459,7 +8464,7 @@ body.glass.glass-lite :is(.sidebar, .main-content, #right-panel, .playbar, .sear
 }
 
 /* ---- For you (recommendations) ---- */
-.fy-section { animation: m3FadeUp 350ms cubic-bezier(0.2, 0, 0, 1) both; }
+.fy-section { animation: m3FadeUp 350ms cubic-bezier(0.2, 0, 0, 1) backwards; }
 .fy-genres { flex-wrap: wrap; }
 .fy-row { display: flex; gap: 14px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: none; scroll-snap-type: x proximity; }
 .fy-row::-webkit-scrollbar { display: none; }
