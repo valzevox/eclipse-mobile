@@ -991,6 +991,17 @@ function bigCoverUrl(url) {
     .replace(/^(https:\/\/(?:yt3|lh3)\.[^=]+)=w\d+-h\d+/, '$1=w720-h720');
 }
 
+// a cover that did not load: the picture of the video, else no picture instead of a broken one
+function fullscreenCoverFailed(img) {
+  const t = state.currentTrack;
+  const id = t && (t._playingAudio && t._playingAudio.id || t.id);
+  const spare = [t && t.thumbnail, /^[\w-]{11}$/.test(String(id || '')) ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : ''];
+  const tried = img._tried || (img._tried = new Set());
+  tried.add(img.src);
+  const next = spare.find((u) => u && !tried.has(u));
+  if (next) img.src = next; else img.style.display = 'none';
+}
+
 function updateTvKaraokeMeta() {
   const curTrack = state.currentTrack;
   const trackKey = curTrack ? `${curTrack.id || ''}:${curTrack.title || ''}:${curTrack.artist || ''}` : '';
@@ -1040,6 +1051,8 @@ function updateTvKaraokeMeta() {
           coverEl.style.transform = 'scale(0.96)';
           setTimeout(() => {
             if (coverEl.dataset.currentThumb !== thumb) return;
+            coverEl._tried = null;
+            coverEl.onerror = () => { if (coverEl.getAttribute('src')) fullscreenCoverFailed(coverEl); };
             coverEl.src = url;
             coverEl.style.display = 'block';
             coverEl.style.opacity = '1';

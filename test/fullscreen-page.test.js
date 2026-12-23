@@ -58,4 +58,16 @@ test('every button of the page is there once, below the phone\'s status bar', ()
 test('a playing clip is opaque: the cover behind it must not show through as a haze', () => {
   const m = read('mobile/mobile.css').match(/\.np-canvas\.has-video \.canvas-video-bg \{ opacity: ([\d.]+); \}/g);
   assert.deepEqual(m, ['.np-canvas.has-video .canvas-video-bg { opacity: 1; }']);
+  assert.match(read('mobile/mobile.css'), /#tv-karaoke > \.np-canvas\.has-video::after \{ content: none; \}/, 'no shade over a playing clip');
+});
+
+test('a cover that does not load is replaced, then hidden, never shown broken', () => {
+  const src = read('src/renderer/modules/lyrics.js').replace(/\r\n/g, '\n');
+  const fn = /function fullscreenCoverFailed[\s\S]*?\n}\n/.exec(src)[0];
+  const failed = new Function('state', fn + 'return fullscreenCoverFailed;')({ currentTrack: { id: 'abcdefghijk', thumbnail: 'https://a/dead.jpg' } });
+  const img = { src: 'https://a/dead.jpg', style: {} };
+  failed(img);
+  assert.equal(img.src, 'https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg');
+  failed(img);
+  assert.equal(img.style.display, 'none');
 });
