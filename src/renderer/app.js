@@ -747,6 +747,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   wireSearchIconBtn();
 
   wireSearchClearBtn();
+  wireSearchSuggest();
   const savedPlatform = localStorage.getItem('eclipse_platform') || 'all';
   setPlatform(savedPlatform, false);
 

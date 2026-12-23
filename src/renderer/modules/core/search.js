@@ -330,8 +330,9 @@ function wireSearchInput() {
     el.searchInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         const val = el.searchInput.value.trim();
-        if (val) performSearch(val);
+        if (val) { rememberSearch(val); performSearch(val); }
       } else if (e.key === 'Escape') {
+        closeSearchSuggest();
         el.searchInput.value = '';
         if (el.searchClearBtn) el.searchClearBtn.classList.add('hidden');
         if (el.discoverEmpty) el.discoverEmpty.classList.remove('hidden');
@@ -347,6 +348,8 @@ function wireSearchInput() {
 function wireSearchClearBtn() {
   if (el.searchClearBtn) {
     el.searchClearBtn.addEventListener('click', () => {
+      // with words in the box: take them out and show the suggestions again; empty: leave them
+      const suggest = searchSuggestOpen() && el.searchInput && el.searchInput.value;
       if (el.searchInput) el.searchInput.value = '';
       el.searchClearBtn.classList.add('hidden');
       if (el.discoverEmpty) el.discoverEmpty.classList.remove('hidden');
@@ -354,6 +357,11 @@ function wireSearchClearBtn() {
       const artistCardContainer = document.getElementById('search-artist-card-container');
       if (artistCardContainer) artistCardContainer.innerHTML = '';
       if (typeof syncHomeAmbientVisibility === 'function') syncHomeAmbientVisibility();
+      if (suggest) {
+        el.searchClearBtn.classList.remove('hidden');
+        renderSearchSuggest();
+        el.searchInput.focus();
+      } else closeSearchSuggest();
     });
   }
 

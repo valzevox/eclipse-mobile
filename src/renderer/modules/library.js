@@ -772,6 +772,7 @@ function createTrackRow(track, idx, currentCanonicalId, context, tracks, contain
           currentList = state.queue;
           clickIndex = indexIn(currentList);
         }
+        if (context === 'search') rememberSearch(track);
         playTrack(track, currentList, clickIndex >= 0 ? clickIndex : idx, context);
       });
 

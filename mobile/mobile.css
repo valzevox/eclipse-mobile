@@ -1606,3 +1606,28 @@ html.is-mobile .profile-menu { max-width: min(340px, calc(100vw - 16px)); }
 
 /* Home from another service: the big cards before their chart cover loads */
 .src-slide-bg { position: absolute; inset: 0; background: radial-gradient(circle at 20% 20%, var(--svc, #a855f7), #121214 75%); }
+
+/* ---------- under the search box: recent searches and hot songs (modules/search-suggest.js) ---------- */
+#search-suggest {
+  position: fixed; inset: calc(var(--safe-top) + 108px) 0 var(--chrome-bottom) 0; z-index: 3000;
+  overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  padding: 4px 16px 24px; background: var(--md-sys-color-surface-solid); color: var(--md-sys-color-on-surface);
+}
+#search-suggest[hidden] { display: none; }
+.ss-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; margin-top: 8px; }
+.ss-head h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: calc(17px * var(--font-scale, 1)); font-weight: 600; }
+.ss-link { min-height: 44px; padding: 0 8px; border: 0; background: none; color: var(--md-sys-color-primary); font: inherit; font-size: calc(14px * var(--font-scale, 1)); font-weight: 600; }
+.ss-more { display: block; margin: 0 auto; padding: 0 20px; }
+.ss-row { display: flex; align-items: center; }
+.ss-pick { display: flex; align-items: center; gap: 12px; flex: 1 1 auto; min-width: 0; min-height: 60px; padding: 6px 4px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: start; }
+.ss-pick:active { background: rgba(var(--ink-rgb), 0.08); }
+.ss-art { display: flex; align-items: center; justify-content: center; flex: 0 0 46px; height: 46px; border-radius: 8px; overflow: hidden; background: rgba(var(--ink-rgb), 0.07); color: rgba(var(--ink-rgb), 0.65); }
+.ss-art img { width: 100%; height: 100%; object-fit: cover; }
+.ss-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ss-title, .ss-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss-title { font-size: calc(15px * var(--font-scale, 1)); font-weight: 500; }
+.ss-sub { font-size: calc(13px * var(--font-scale, 1)); color: rgba(var(--ink-rgb), 0.6); }
+.ss-remove { display: flex; align-items: center; justify-content: center; flex: 0 0 44px; height: 44px; border: 0; background: none; color: rgba(var(--ink-rgb), 0.55); }
+.ss-remove svg { width: 18px; height: 18px; }
+.ss-typed { font-weight: 400; color: rgba(var(--ink-rgb), 0.6); }
+.ss-note { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 20px 0; color: rgba(var(--ink-rgb), 0.6); font-size: calc(14px * var(--font-scale, 1)); text-align: center; }

@@ -1420,6 +1420,7 @@ async function addLateSearchResults(searchUrl, searchToken) {
 
 async function performSearch(query) {
   if (!query || !query.trim()) return;
+  closeSearchSuggest();
   // a shared playlist link pasted into the search bar adds the playlist
   if (window.EclipseShare && window.EclipseShare.payloadFrom(query)) {
     if (el.searchInput) { el.searchInput.value = ''; el.searchInput.blur(); }

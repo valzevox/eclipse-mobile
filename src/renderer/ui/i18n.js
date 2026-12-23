@@ -45,6 +45,7 @@
       "{0} can't be reached on this network. Some internet providers block it. Switch to another network or turn on a VPN, then try again.": 'Mạng này không vào được {0}. Một số nhà mạng chặn dịch vụ này. Hãy đổi sang mạng khác hoặc bật VPN rồi thử lại.',
       'Spotify sign-in expired. Sign in again to get its moving backgrounds.': 'Phiên đăng nhập Spotify đã hết hạn. Đăng nhập lại để có nền động của Spotify.',
       'Try again': 'Thử lại', 'Close': 'Đóng',
+      'Recent searches': 'Tìm kiếm gần đây', 'Hot right now': 'Đang hot', 'Suggestions': 'Gợi ý', 'Songs': 'Bài hát', 'Put in the search box': 'Đưa vào ô tìm kiếm', 'Clear all': 'Xóa tất cả', 'Show all': 'Hiện tất cả', 'Search for "{0}"': 'Tìm "{0}"',
     },
   };
   const fixedFor = (code, key) => { const t = FIXED[String(code || '').split('-')[0]]; return t && Object.prototype.hasOwnProperty.call(t, key) ? t[key] : undefined; };

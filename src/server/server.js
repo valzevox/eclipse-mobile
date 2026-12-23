@@ -7636,7 +7636,7 @@ async function handleAlbumTracks(req, res, parsedUrl) {
 
 // ---- Trending now (the Spotify-style home): Apple Music's most played songs in your country, or else Deezer's
 // chart. Played by YouTube search (searchQuery), like the Deezer songs of Discover.
-let trendingCache = { at: 0, tracks: [] };
+const trendingCache = new CappedMap(6); // country -> { at, tracks }
 const TRENDING_TTL = 2 * 3600 * 1000;
 
 function parseAppleTopSongs(json) {
@@ -7697,13 +7697,15 @@ async function handleTrending(req, res) {
   const q = new URL(req.url, 'http://x').searchParams;
   const src = q.get('source');
   if (src && src !== 'youtube') return handleSourceTrending(res, src, q.get('region') || 'vn');
-  if (trendingCache.tracks.length && Date.now() - trendingCache.at < TRENDING_TTL) {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ success: true, tracks: trendingCache.tracks }));
-  }
   // the computer's region; on phones (no Electron) the language's region: "de-AT" is at
   const lang = (typeof navigator !== 'undefined' && navigator.language) || '';
-  const region = itunesCountryCode() || ((/-([A-Za-z]{2})$/.exec(lang) || [])[1] || 'us').toLowerCase();
+  const asked = /^[a-z]{2}$/i.test(q.get('region') || '') ? q.get('region') : '';
+  const region = (asked || itunesCountryCode() || (/-([A-Za-z]{2})$/.exec(lang) || [])[1] || 'us').toLowerCase();
+  const hit = trendingCache.get(region);
+  if (hit && Date.now() - hit.at < TRENDING_TTL) {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ success: true, tracks: hit.tracks }));
+  }
   let tracks = parseAppleTopSongs(await httpsJson(`https://rss.marketingtools.apple.com/api/v2/${region}/music/most-played/25/songs.json`, 6000));
   if (!tracks.length) {
     const chart = await httpsJson('https://api.deezer.com/chart/0/tracks?limit=24', 6000);
@@ -7713,7 +7715,7 @@ async function handleTrending(req, res) {
       return track;
     });
   }
-  if (tracks.length) trendingCache = { at: Date.now(), tracks };
+  if (tracks.length) trendingCache.set(region, { at: Date.now(), tracks });
   res.writeHead(200, { 'Content-Type': 'application/json' });
   return res.end(JSON.stringify({ success: tracks.length > 0, tracks }));
 }
@@ -7733,6 +7735,26 @@ async function handleHomeList(res, name) {
   } catch (e) {
     if (hit) return send(200, { success: true, title: hit.title, tracks: hit.tracks });
     return send(200, { success: false, error: 'Could not load this list. Check your connection and try again.' });
+  }
+}
+
+// Suggestions while typing (search-suggest.js). Asked on almost every key, so answers are kept an hour; a failed
+// one is not, and says so, or the page would take it for "no suggestions".
+const searchSuggestCache = new CappedMap(300);
+async function handleSearchSuggest(res, raw) {
+  const send = (obj) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
+  const suggest = require('./search-suggest');
+  const q = suggest.suggestQuery(raw);
+  if (!q) return send({ success: true, words: [], songs: [] });
+  const key = q.toLowerCase();
+  const hit = searchSuggestCache.get(key);
+  if (hit && Date.now() - hit.at < 3600e3) return send({ success: true, ...hit.data });
+  try {
+    const data = await suggest.askSuggestions(() => ytmRequest('music/get_search_suggestions', { input: q }, 4000));
+    searchSuggestCache.set(key, { at: Date.now(), data });
+    return send({ success: true, ...data });
+  } catch (e) {
+    return send({ success: false, error: 'No answer' });
   }
 }
 
@@ -8590,6 +8612,10 @@ const server = http.createServer(guardHandler(async (req, res) => {
 
   if (parsedUrl.pathname === '/api/trending') {
     return handleTrending(req, res);
+  }
+
+  if (parsedUrl.pathname === '/api/search-suggest') {
+    return handleSearchSuggest(res, parsedUrl.query.q);
   }
 
   if (parsedUrl.pathname === '/api/home-list') {

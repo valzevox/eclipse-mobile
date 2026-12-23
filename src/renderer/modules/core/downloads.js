@@ -148,7 +148,7 @@ function wireSearchIconBtn() {
   if (el.searchIconBtn) {
     el.searchIconBtn.addEventListener('click', () => {
       const val = el.searchInput ? el.searchInput.value.trim() : '';
-      if (val) performSearch(val);
+      if (val) { rememberSearch(val); performSearch(val); } else if (el.searchInput) el.searchInput.focus();
     });
   }
 }
