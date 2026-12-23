@@ -78,6 +78,8 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation "com.squareup.okhttp3:okhttp:4.12.0"
+    // the version Capacitor already ships; named here for ProxyController (RouteProxy, the SoundCloud sign-in)
+    implementation "androidx.webkit:webkit:$androidxWebkitVersion"
     // media session + media-style notification for the "now playing" controls (MediaControlsPlugin)
     implementation "androidx.media:media:1.7.0"
     implementation "androidx.media3:media3-exoplayer:1.5.1"

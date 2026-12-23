@@ -1,6 +1,7 @@
 ﻿import UIKit
 import AVFoundation
 import WebKit
+import Network
 import Capacitor
 
 @UIApplicationMain
@@ -145,10 +146,21 @@ public class EclipseMediaControlsPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func openSoundcloudLogin(_ call: CAPPluginCall) {
         presentCookieLogin(call, title: "SoundCloud", start: "https://soundcloud.com/signin",
-                           domain: "soundcloud.com", cookie: "oauth_token", key: "token")
+                           domain: "soundcloud.com", cookie: "oauth_token", key: "token", routed: true)
     }
 
-    private func presentCookieLogin(_ call: CAPPluginCall, title: String, start: String, domain: String, cookie: String, key: String) {
+    // routed: the page goes through RouteProxy, which finds a server the network does not block
+    private func presentCookieLogin(_ call: CAPPluginCall, title: String, start: String, domain: String, cookie: String, key: String, routed: Bool = false) {
+        guard routed, #available(iOS 17.0, *) else {
+            showCookieLogin(call, title: title, start: start, domain: domain, cookie: cookie, key: key, proxyPort: nil)
+            return
+        }
+        RouteProxy.shared.start { port in
+            self.showCookieLogin(call, title: title, start: start, domain: domain, cookie: cookie, key: key, proxyPort: port)
+        }
+    }
+
+    private func showCookieLogin(_ call: CAPPluginCall, title: String, start: String, domain: String, cookie: String, key: String, proxyPort: NWEndpoint.Port?) {
         let blocked = call.getString("blocked") ?? "\(title) can't be reached on this network. Some internet providers block it. Switch to another network or turn on a VPN, then try again."
         let retry = call.getString("retry") ?? "Try again"
         DispatchQueue.main.async {
@@ -160,8 +172,16 @@ public class EclipseMediaControlsPlugin: CAPPlugin, CAPBridgedPlugin {
             let vc = CookieLoginViewController(title: title, start: start, domain: domain, cookie: cookie, key: key, blocked: blocked, retry: retry) { result in
                 call.resolve(result)
             }
+            vc.proxyPort = proxyPort
             let nav = UINavigationController(rootViewController: vc)
             nav.modalPresentationStyle = .fullScreen
+            // the title was black on the window's dark background
+            let bar = UINavigationBarAppearance()
+            bar.configureWithOpaqueBackground()
+            bar.backgroundColor = UIColor(red: 0x12 / 255.0, green: 0x12 / 255.0, blue: 0x14 / 255.0, alpha: 1)
+            bar.titleTextAttributes = [.foregroundColor: UIColor.white]
+            nav.navigationBar.standardAppearance = bar
+            nav.navigationBar.scrollEdgeAppearance = bar
             top.present(nav, animated: true)
         }
     }
@@ -184,7 +204,31 @@ public class EclipseMediaControlsPlugin: CAPPlugin, CAPBridgedPlugin {
         if method != "GET" && method != "HEAD" {
             req.httpBody = (call.getString("body") ?? "").data(using: .utf8)
         }
-        EclipseMediaControlsPlugin.session.dataTask(with: req) { data, resp, err in
+        // route: through RouteProxy (SoundCloud where its nearest servers are blocked); the body comes back as base64
+        guard call.getBool("route") ?? false else {
+            send(req, EclipseMediaControlsPlugin.session, call, base64: false)
+            return
+        }
+        guard #available(iOS 17.0, *) else { call.reject("Needs iOS 17"); return }
+        RouteProxy.shared.start { port in
+            guard let port = port else { call.reject("The route could not start"); return }
+            // one session, so its connections are used again: a song is dozens of requests (this always runs on
+            // RouteProxy's queue)
+            if self.routedSession == nil || self.routedPort != port {
+                let cfg = URLSessionConfiguration.ephemeral
+                cfg.httpShouldSetCookies = false
+                cfg.httpCookieAcceptPolicy = .never
+                cfg.proxyConfigurations = [RouteProxy.configuration(port: port)]
+                self.routedSession?.finishTasksAndInvalidate()
+                self.routedSession = URLSession(configuration: cfg)
+                self.routedPort = port
+            }
+            if let session = self.routedSession { self.send(req, session, call, base64: true) }
+        }
+    }
+
+    private func send(_ req: URLRequest, _ session: URLSession, _ call: CAPPluginCall, base64: Bool) {
+        session.dataTask(with: req) { data, resp, err in
             if let err = err {
                 call.reject(err.localizedDescription)
                 return
@@ -202,16 +246,19 @@ public class EclipseMediaControlsPlugin: CAPPlugin, CAPBridgedPlugin {
                     setCookies.append("\(c.name)=\(c.value); Domain=\(c.domain)")
                 }
             }
-            let body = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+            let body = base64 ? (data?.base64EncodedString() ?? "") : (data.flatMap { String(data: $0, encoding: .utf8) } ?? "")
             call.resolve([
                 "status": http?.statusCode ?? 0,
-                "body": body,
-                "url": http?.url?.absoluteString ?? urlStr,
+                (base64 ? "bodyBase64" : "body"): body,
+                "url": http?.url?.absoluteString ?? req.url?.absoluteString ?? "",
                 "headers": headers,
                 "setCookies": setCookies
             ])
         }.resume()
     }
+
+    private var routedSession: URLSession?
+    private var routedPort: NWEndpoint.Port?
 
     private static let session: URLSession = {
         let cfg = URLSessionConfiguration.ephemeral
@@ -329,6 +376,8 @@ private final class GoogleLoginViewController: UIViewController, WKNavigationDel
 // A sign-in page that is done once the site has set one cookie (Spotify's sp_dc, SoundCloud's oauth_token).
 private final class CookieLoginViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private var webView: WKWebView!
+    // set before the window is shown: the page's connections go through RouteProxy
+    var proxyPort: NWEndpoint.Port?
     private let startURL: String
     private let domain: String
     private let cookieName: String
@@ -369,6 +418,9 @@ private final class CookieLoginViewController: UIViewController, WKNavigationDel
         navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .cancel, target: self, action: #selector(cancelTapped))
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
+        if #available(iOS 17.0, *), let port = proxyPort {
+            config.websiteDataStore.proxyConfigurations = [RouteProxy.configuration(port: port)]
+        }
         config.preferences.javaScriptCanOpenWindowsAutomatically = true
         webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self

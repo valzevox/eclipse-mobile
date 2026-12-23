@@ -565,13 +565,15 @@ public class MediaControlsPlugin extends Plugin {
         String method = call.getString("method", "POST");
         String bodyStr = call.getString("body", "{}");
         JSObject headersObj = call.getObject("headers", new JSObject());
+        // route: through RouteProxy (SoundCloud where its nearest servers are blocked); the body comes back as base64
+        final boolean route = Boolean.TRUE.equals(call.getBoolean("route", false));
         if (urlStr == null || urlStr.isEmpty()) {
             call.reject("Missing url");
             return;
         }
         new Thread(() -> {
             try {
-                okhttp3.OkHttpClient client = new okhttp3.OkHttpClient.Builder()
+                okhttp3.OkHttpClient client = route ? routedClient() : new okhttp3.OkHttpClient.Builder()
                         .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
                         .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
                         .build();
@@ -593,10 +595,10 @@ public class MediaControlsPlugin extends Plugin {
                 }
                 try (okhttp3.Response response = client.newCall(reqBuilder.build()).execute()) {
                     int status = response.code();
-                    String resp = response.body() != null ? response.body().string() : "";
                     JSObject ret = new JSObject();
                     ret.put("status", status);
-                    ret.put("body", resp);
+                    if (route) ret.put("bodyBase64", response.body() != null ? android.util.Base64.encodeToString(response.body().bytes(), android.util.Base64.NO_WRAP) : "");
+                    else ret.put("body", response.body() != null ? response.body().string() : "");
                     ret.put("url", response.request().url().toString());
                     JSObject respHeaders = new JSObject();
                     for (String name : response.headers().names()) {
@@ -613,6 +615,59 @@ public class MediaControlsPlugin extends Plugin {
                 call.reject(e.getMessage(), e);
             }
         }).start();
+    }
+
+    private static okhttp3.OkHttpClient routedHttp;
+    private static int routedPort = 0;
+
+    // one client, so its connections are used again (a new one for every piece of a song took over a second each,
+    // and a client with another ProxySelector does not share them); redirects out of SoundCloud's own names do not go through the proxy
+    private static synchronized okhttp3.OkHttpClient routedClient() throws java.io.IOException {
+        final int port = RouteProxy.start();
+        if (routedHttp != null && routedPort == port) return routedHttp;
+        routedPort = port;
+        routedHttp = new okhttp3.OkHttpClient.Builder()
+                .connectTimeout(25, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(25, java.util.concurrent.TimeUnit.SECONDS)
+                .proxySelector(new java.net.ProxySelector() {
+            @Override
+            public java.util.List<java.net.Proxy> select(java.net.URI uri) {
+                boolean ours = "https".equals(uri.getScheme()) && RouteProxy.handles(uri.getHost());
+                return java.util.Collections.singletonList(ours
+                        ? new java.net.Proxy(java.net.Proxy.Type.HTTP, new java.net.InetSocketAddress("127.0.0.1", port))
+                        : java.net.Proxy.NO_PROXY);
+            }
+
+            @Override
+            public void connectFailed(java.net.URI uri, java.net.SocketAddress address, java.io.IOException e) {}
+        }).build();
+        return routedHttp;
+    }
+
+    // The sign-in page through RouteProxy: only SoundCloud's own names, only while the window is open.
+    private static void routeWebView(Runnable then) {
+        try {
+            if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.PROXY_OVERRIDE)
+                    && androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.PROXY_OVERRIDE_REVERSE_BYPASS)) {
+                androidx.webkit.ProxyConfig.Builder rules = new androidx.webkit.ProxyConfig.Builder()
+                        .addProxyRule("127.0.0.1:" + RouteProxy.start())
+                        .setReverseBypassEnabled(true); // the names below use the proxy, everything else does not
+                for (String d : RouteProxy.DOMAINS) rules.addBypassRule(d).addBypassRule("*." + d);
+                androidx.webkit.ProxyController.getInstance().setProxyOverride(rules.build(), Runnable::run, then);
+                return;
+            }
+        } catch (Exception ignored) {
+            // the ordinary way, with LoginNotice when it fails
+        }
+        then.run();
+    }
+
+    private static void unrouteWebView() {
+        try {
+            if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.PROXY_OVERRIDE)) {
+                androidx.webkit.ProxyController.getInstance().clearProxyOverride(Runnable::run, () -> {});
+            }
+        } catch (Exception ignored) {}
     }
 
     @PluginMethod
@@ -840,6 +895,7 @@ public class MediaControlsPlugin extends Plugin {
                 loginDialog.setOnDismissListener(dialog -> {
                     poll.removeCallbacks(check[0]);
                     notice.close();
+                    unrouteWebView();
                     try { webView.destroy(); } catch (Exception ignored) {}
                 });
                 final String popupUa = ws.getUserAgentString();
@@ -897,7 +953,7 @@ public class MediaControlsPlugin extends Plugin {
                 // a Google session left from another sign-in must not decide which account this is
                 cm.removeAllCookies(done -> {
                     cm.flush();
-                    notice.open();
+                    routeWebView(() -> { if (loginDialog.isShowing()) notice.open(); });
                 });
             } catch (Exception ex) {
                 call.reject("Failed to open login dialog: " + ex.getMessage());

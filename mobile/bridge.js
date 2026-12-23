@@ -6,6 +6,7 @@ const http = require('./shims/http');
 const fs = require('./shims/fs');
 const { enforceCacheLimit } = require('./cache-limit');
 const electronAPI = require('./electron-api');
+const scRoute = require('./sc-route');
 
 // ---- error log ("Fehlerlog teilen" in Settings): last 300 warnings/errors, kept across restarts ----
 const LOG_KEY = 'eclipse_debug_log';
@@ -55,12 +56,14 @@ async function toPlain(input, init = {}) {
 // Every outside request gets a deadline. Android's native HTTP has none and iOS waits up to 10 minutes, so one
 // stalled request (network switch, captive portal) kept a song "loading" until the app was restarted.
 const REQUEST_DEADLINE_MS = 30000;
+// SoundCloud requests that a network blocks are asked again through one of its other servers (sc-route.js)
+const scFetch = scRoute.createRoute({ direct: (url, opts) => pageFetch(url, opts), native: (o) => window.EclipseNative.fetchWithCookie(o) });
 globalThis.__eclipseFetch = async (input, init) => {
   const [url, opts] = await toPlain(input, init);
   const timeout = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(REQUEST_DEADLINE_MS) : null;
   if (timeout) opts.signal = opts.signal && AbortSignal.any ? AbortSignal.any([opts.signal, timeout]) : (opts.signal || timeout);
   let request;
-  if (Capacitor.isNativePlatform()) request = pageFetch(url, opts);
+  if (Capacitor.isNativePlatform()) request = scRoute.handles(url) && window.EclipseNative ? scFetch(url, opts) : pageFetch(url, opts);
   else {
     const { headers, ...rest } = opts;
     request = pageFetch(`/__proxy?url=${encodeURIComponent(url)}`, { ...rest, headers: { 'x-fwd-headers': JSON.stringify(headers || {}) } });
@@ -143,6 +146,8 @@ async function resolveLocalUrl(u) {
 
 window.fetch = async (input, init = {}) => {
   const url = typeof input === 'string' ? input : input && input.url;
+  // server.js uses fetch() for some of its SoundCloud requests (the account's library, the client id)
+  if (url && Capacitor.isNativePlatform() && scRoute.handles(url)) return globalThis.__eclipseFetch(input, init);
   if (!url || !url.startsWith(BASE)) return pageFetch(input, init);
   const started = Date.now();
   // app.js aborts the previous song's lookup on every skip; that now also stops its download (see http shim)

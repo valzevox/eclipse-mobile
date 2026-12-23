@@ -20,6 +20,7 @@
 		A997AFBB5970785F493C1A80 /* LyricsActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = D85F4C7D3DDC42408885FA46 /* LyricsActivityAttributes.swift */; };
 		B64C727F885970350D2752F1 /* LyricsActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = D85F4C7D3DDC42408885FA46 /* LyricsActivityAttributes.swift */; };
 		B9078194C135DCAC0FCA7FE9 /* LyricsLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1599FB3093C916750E30C2D3 /* LyricsLiveActivity.swift */; };
+		E1C0A5E2B7D94F3A8C610002 /* RouteProxy.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1C0A5E2B7D94F3A8C610001 /* RouteProxy.swift */; };
 		D5C24490A8B454CAFEA5B9D0 /* EclipseWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = D5F37E1A43908CC48D04191F /* EclipseWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
@@ -50,6 +51,7 @@
 /* Begin PBXFileReference section */
 		15128E4A829ACA7359ADBDF1 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		1599FB3093C916750E30C2D3 /* LyricsLiveActivity.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LyricsLiveActivity.swift; sourceTree = "<group>"; };
+		E1C0A5E2B7D94F3A8C610001 /* RouteProxy.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RouteProxy.swift; sourceTree = "<group>"; };
 		2FAD9762203C412B000D30F8 /* config.xml */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = config.xml; sourceTree = "<group>"; };
 		50379B222058CBB4000EE86E /* capacitor.config.json */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.json; path = capacitor.config.json; sourceTree = "<group>"; };
 		504EC3041FED79650016851F /* App.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = App.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -128,6 +130,7 @@
 				50B271D01FEDC1A000F3C39B /* public */,
 				D85F4C7D3DDC42408885FA46 /* LyricsActivityAttributes.swift */,
 				1599FB3093C916750E30C2D3 /* LyricsLiveActivity.swift */,
+				E1C0A5E2B7D94F3A8C610001 /* RouteProxy.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -244,6 +247,7 @@
 				9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */,
 				A997AFBB5970785F493C1A80 /* LyricsActivityAttributes.swift in Sources */,
 				B9078194C135DCAC0FCA7FE9 /* LyricsLiveActivity.swift in Sources */,
+				E1C0A5E2B7D94F3A8C610002 /* RouteProxy.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
