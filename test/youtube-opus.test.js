@@ -9,10 +9,12 @@ const Module = require('node:module');
 const path = require('node:path');
 
 const written = new Map();
+const aborted = [];
 const fakes = {
   [path.join(__dirname, '../mobile/shims/fs.js')]: { _register: () => {} },
   [path.join(__dirname, '../mobile/shims/store.js')]: {
     writeBytes: async (out, bytes) => { written.set(out, bytes); },
+    openWriter: (out) => { const got = []; return { write: async (b) => { got.push(Buffer.from(b)); }, close: async () => { const all = new Uint8Array(Buffer.concat(got)); written.set(out, all); return all.length; }, abort: async () => { aborted.push(out); } }; },
     download: async (url, out) => { written.set(out, { direct: url }); return 1000; },
   },
   [path.join(__dirname, '../mobile/cache-limit.js')]: { enforceCacheLimit: () => {} },
@@ -140,4 +142,42 @@ test('a song fetched ahead (-f bestaudio[abr<=130]) takes the 128 kbps AAC strea
   assert.ok(!requested.some((u) => u.startsWith(OPUS)), 'Opus not requested');
   assert.ok(requested.includes(AAC), 'AAC itag 234 used');
   assert.ok(![...written.keys()].some((k) => k.endsWith('.webm')));
+});
+
+test('a song going to the cache is written as it arrives, never held whole', async () => {
+  opusSize = (12 << 20) + 5;
+  const real = globalThis.__eclipseFetch;
+  const store = fakes[path.join(__dirname, '../mobile/shims/store.js')];
+  const openWriter = store.openWriter;
+  let held = 0;
+  let most = 0;
+  let at = 0;
+  store.openWriter = () => ({
+    write: async (b) => { assert.equal(b[0], at % 251, 'in order'); at += b.length; await new Promise((r) => setTimeout(r, 2)); held--; },
+    close: async () => at,
+    abort: async () => assert.fail('not given up'),
+  });
+  globalThis.__eclipseFetch = async (u) => {
+    if (!String(u).includes('&range=')) return real(u);
+    most = Math.max(most, ++held);
+    // the later parts of a group come first
+    await new Promise((r) => setTimeout(r, 8 - (held % 4) * 2));
+    return real(u);
+  };
+  try { await runDownload(); } finally { globalThis.__eclipseFetch = real; store.openWriter = openWriter; }
+  assert.equal(at, opusSize);
+  assert.ok(most <= 4, `${most} parts in memory at once`);
+});
+
+test('a song that fails half-way is given up, a download with its final name is saved in one go', async () => {
+  aborted.length = 0;
+  opusShort = true;
+  await runDownload();
+  assert.deepEqual(aborted, ['/data/cache/abc.temp.webm']);
+  opusShort = false;
+  await new Promise((resolve, reject) => {
+    const p = spawn('yt-dlp', ['-x', '-o', '/data/Downloads/Artist - Song.%(ext)s', '--', 'https://www.youtube.com/watch?v=nac6B__nFl0']);
+    p.on('close', (code) => (code === 0 ? resolve() : reject(new Error('failed'))));
+  });
+  assert.equal(written.get('/data/Downloads/Artist - Song.webm').length, opusSize);
 });

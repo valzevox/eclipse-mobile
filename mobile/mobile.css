@@ -880,7 +880,7 @@ html.is-mobile #right-panel .lyric-line.active {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
   border: 1px solid rgba(255, 255, 255, 0.12);
   cursor: pointer;
-  transform: translateZ(0);
+  transform: translate(0);
   transition: transform 0.25s cubic-bezier(0.25, 1, 0.5, 1);
 }
 
@@ -1456,7 +1456,8 @@ html.is-mobile #right-panel > .np-canvas .canvas-video-bg {
   position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .6s ease;
 }
 html.is-mobile #right-panel > .np-canvas.has-video .canvas-video-bg { opacity: .85; }
-html.is-mobile #right-panel > .np-canvas.has-video .np-canvas-cover { opacity: 0; animation: none; }
+/* hidden, not only see-through: a see-through layer still holds its whole blurred picture */
+html.is-mobile #right-panel > .np-canvas.has-video .np-canvas-cover { opacity: 0; animation: none; visibility: hidden; will-change: auto; }
 @keyframes np-canvas-drift { from { transform: translate(-4%, -3%) scale(1.08); } to { transform: translate(4%, 3%) scale(1.18); } }
 html.is-mobile body.perf #right-panel > .np-canvas .np-canvas-cover,
 html.is-mobile.force-reduced-motion #right-panel > .np-canvas .np-canvas-cover { animation: none !important; }
@@ -1490,6 +1491,56 @@ html.is-mobile #setting-canvas-wifi.is-disabled { opacity: .45; pointer-events: 
   html.is-mobile #right-panel .right-panel-cover-fallback { width: 44px !important; height: 44px !important; }
   html.is-mobile #right-panel .right-panel-title { white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; }
   html.is-mobile body.np-open .toast-container { bottom: calc(var(--safe-bottom) + 12px) !important; }
+  /* the queue takes the lyrics' place: under the tabs it was a strip one and a half songs high */
+  html.is-mobile #right-panel #drawer-queue {
+    position: fixed !important;
+    top: calc(var(--safe-top) + 6px); bottom: 0; left: calc(50vw + 8px); right: var(--side-right);
+    padding: 0 8px calc(var(--safe-bottom) + 12px);
+  }
+}
+
+/* ---------- the other pages turned sideways ----------
+   Top bar, search, player and tabs are four rows: 240 of the ~400px a phone has sideways. Here they are two: search between
+   the logo and the avatar, the player beside the tabs. Tablets are tall enough and keep the four rows. */
+@media (orientation: landscape) {
+  html.is-mobile {
+    --side-left: max(8px, env(safe-area-inset-left, 0px));
+    --side-right: max(8px, env(safe-area-inset-right, 0px));
+  }
+}
+@media (orientation: landscape) and (max-height: 600px) {
+  html.is-mobile { --chrome-bottom: calc(max(var(--tabbar-h), var(--mini-h)) + var(--safe-bottom) + 10px); }
+  html.is-mobile .app-layout { inset: calc(var(--safe-top) + 56px) var(--side-right) var(--chrome-bottom) var(--side-left) !important; }
+  html.is-mobile .main-content { padding: 6px 10px 16px !important; }
+
+  html.is-mobile .titlebar { min-height: calc(var(--safe-top) + 56px); padding: calc(var(--safe-top) + 6px) calc(var(--side-right) + 14px) 6px calc(var(--side-left) + 10px) !important; }
+  html.is-mobile .titlebar .app-logo { left: calc(var(--side-left) + 14px) !important; top: calc(var(--safe-top) + 28px) !important; transform: translateY(-50%); }
+  html.is-mobile .profile-switch { max-width: 150px; overflow: hidden; }
+  html.is-mobile .top-nav {
+    position: absolute !important; z-index: 1; pointer-events: none;
+    top: calc(var(--safe-top) + 7px) !important; left: calc(var(--side-left) + 48px) !important; right: calc(var(--side-right) + 172px) !important;
+    width: auto !important; margin: 0 !important; padding: 0 !important;
+  }
+  html.is-mobile .top-nav > * { pointer-events: auto; }
+  /* the small island sits in the middle of the top bar: the search box ends before it */
+  html.is-mobile.emi-style-island .top-nav { right: calc(50vw + 21vw) !important; }
+  html.is-mobile #search-suggest { inset: calc(var(--safe-top) + 56px) var(--side-right) var(--chrome-bottom) var(--side-left); }
+
+  html.is-mobile body:not(.np-open) .playbar { left: var(--side-left) !important; right: calc(50vw + 4px) !important; width: auto !important; bottom: calc(var(--safe-bottom) + 6px) !important; }
+  html.is-mobile .sidebar {
+    left: calc(50vw + 4px); right: var(--side-right); bottom: calc(var(--safe-bottom) + 6px);
+    height: 64px !important; padding: 0 4px !important; border-radius: 24px !important;
+    border: 1px solid rgba(var(--ink-rgb), .1) !important;
+  }
+  html.is-mobile.emi-style-island .sidebar { left: var(--side-left); height: var(--tabbar-h) !important; }
+  html.is-mobile .sidebar .nav-item, html.is-mobile .sidebar .rail-icon-btn { flex: 0 1 52px; min-width: 44px; width: auto !important; margin-left: 0 !important; margin-right: 0 !important; }
+
+  /* Audio: the tabs stand in a column here, icon beside the name; a 54px tab squeezed to 36 cut every name off */
+  html.is-mobile .audio-menu-card { max-height: 94vh; padding: 14px 20px !important; gap: 8px !important; }
+  html.is-mobile .audio-tabs { overflow-y: auto; scrollbar-width: none; }
+  html.is-mobile .audio-tab { flex: 0 0 44px; flex-direction: row; justify-content: flex-start; gap: 10px; padding: 0 12px; }
+  html.is-mobile .audio-tab span { display: block; font-size: calc(13px * var(--font-scale, 1)); }
+  html.is-mobile .audio-menu-card .settings-footer { padding: 0 12px; }
 }
 
 /* ---- Jump back in (top of Home) + Accounts page (modules/accounts.js) ---- */

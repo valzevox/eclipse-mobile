@@ -69,6 +69,20 @@ test('a write that fails half-way leaves no half file behind', async () => {
   assert.strictEqual(calls[calls.length - 1][0], 'delete');
 });
 
+test('a file that comes in parts is on disk part by part; giving it up removes it', async () => {
+  const { store, disk, calls } = setup();
+  const bytes = flacLike(2 * MB + 7);
+  const w = store.openWriter('/data/cache/abc.temp.webm');
+  for (let at = 0; at < bytes.length; at += 300001) await w.write(bytes.subarray(at, at + 300001));
+  assert.strictEqual(await w.close(), bytes.length);
+  assert.ok(disk.get('Eclipse/cache/abc.temp.webm').equals(bytes));
+  assert.ok(Math.max(...calls.map((c) => c[2])) <= 1.05 * MB);
+  const x = store.openWriter('/data/cache/x.temp.aac');
+  await x.write(bytes.subarray(0, 10));
+  await x.abort();
+  assert.strictEqual(disk.has('Eclipse/cache/x.temp.aac'), false);
+});
+
 // ---- Android: downloads go to Music/Eclipse, where people (and their music apps) find them ----
 
 // a small in-memory phone: "DIRECTORY:path" -> { dir } or { size }

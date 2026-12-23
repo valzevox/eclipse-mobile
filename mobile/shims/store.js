@@ -181,6 +181,28 @@ module.exports = {
     saved(vpath, loc);
   },
 
+  // A file that arrives bit by bit (a song being downloaded): every part goes to disk as it comes, so the song is
+  // never held whole in memory. abort() leaves nothing behind.
+  openWriter(vpath) {
+    const loc = saveTo(vpath);
+    let size = 0;
+    let started = false;
+    const put = async (bytes) => {
+      const data = b64FromBytes(bytes);
+      if (started) return Filesystem.appendFile({ ...loc, data });
+      started = true;
+      return Filesystem.writeFile({ ...loc, data, recursive: true });
+    };
+    return {
+      async write(bytes) {
+        for (let at = 0; at < bytes.length; at += PIECE) await put(bytes.subarray(at, at + PIECE));
+        size += bytes.length;
+      },
+      async close() { if (!started) await put(new Uint8Array(0)); saved(vpath, loc); return size; },
+      async abort() { if (started) await Filesystem.deleteFile(loc).catch(() => {}); },
+    };
+  },
+
   writeBytes: (vpath, bytes) => writeInPieces(vpath, bytes.length, async (from, to) => bytes.subarray(from, to)),
 
   // a picked File: only one piece of it is ever read into memory

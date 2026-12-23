@@ -1,6 +1,6 @@
 ﻿// Builds the iOS web bundle into www/: Eclipse's desktop frontend (src/renderer) + src/server/server.js running in-app.
-import { build } from 'esbuild';
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { build, transformSync } from 'esbuild';
+import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildInfoScript } from '../tools/build-info.mjs';
@@ -81,4 +81,17 @@ html = html
   .replace('<script src="audio/audio.js"></script>', '<script src="mobile-bridge.js"></script>\n  <script src="audio/audio.js"></script>')
   .replace('<script src="app.js"></script>', '<script src="app.js"></script>\n  <script src="mobile-ui.js"></script>\n  <script src="mini-island.js"></script>');
 writeFileSync(join(out, 'index.html'), html);
+
+// The WebView keeps the text of every script in memory, and twice as much for one with a single letter outside Latin-1:
+// no comments, and such letters as \u escapes. Names and lines stay readable for the error log.
+const ascii = (js, name) => {
+  if (/\\[^\x00-\x7f]/.test(js)) throw new Error(`${name}: a backslash in front of a non-ASCII letter`);
+  // esbuild leaves the letters inside regular expressions as they are; \u works there too
+  return js.replace(/[^\x00-\x7f]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+};
+for (const f of readdirSync(out, { recursive: true })) {
+  if (!/\.js$/.test(f) || /^assets/.test(f)) continue;
+  const js = readFileSync(join(out, f), 'utf8');
+  writeFileSync(join(out, f), ascii(f === 'mobile-bridge.js' ? js : transformSync(js, { charset: 'ascii', legalComments: 'none', logLevel: 'warning' }).code, f));
+}
 console.log('www/ ready');

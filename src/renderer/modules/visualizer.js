@@ -154,6 +154,8 @@ function resizeCanvases() {
     const bctx = barBgCanvas.getContext('2d');
     if (bctx) { bctx.resetTransform(); bctx.scale(dpr, dpr); }
   }
+  // a new size wipes the canvas: with the music paused nothing drew the seek bar again (gone after turning the phone)
+  if (isPhoneApp && state.isRightPanelOpen && !animationFrameId) startVisualizers();
 }
 
 function startVisualizers() {
@@ -199,7 +201,7 @@ function startVisualizers() {
     animationFrameId = requestAnimationFrame(renderLoop);
 
     const fpsCap = document.body.classList.contains('perf') ? 30 : isPhoneApp ? 20 : (parseInt(localStorage.getItem('eclipse_fps_cap') || '0', 10) || 0);
-    if (fpsCap && timestamp - lastFrameTime < 1000 / fpsCap - 1) return;
+    if (fpsCap && timestamp - lastFrameTime < 1000 / fpsCap - 1) { hasDrawnPausedFrame = false; return; } // nothing drawn yet
     lastFrameTime = timestamp;
 
     const isVisualizerVisible = miniCanvas && miniCanvas.offsetParent !== null && !document.hidden;

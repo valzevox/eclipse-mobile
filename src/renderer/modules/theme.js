@@ -534,6 +534,67 @@ async function refreshMeshCover() {
   } catch (_) {}
 }
 
+// What blur(sigma) saturate(k) makes of a small picture (RGBA bytes; outside it is transparent, as in CSS)
+function softPixels(src, w, h, sigma, k) {
+  const reach = Math.ceil(sigma * 3);
+  const kernel = [];
+  let sum = 0;
+  for (let d = -reach; d <= reach; d++) { const v = Math.exp(-(d * d) / (2 * sigma * sigma)); kernel.push(v); sum += v; }
+  let from = new Float32Array(w * h * 4);
+  for (let i = 0; i < from.length; i += 4) {
+    const a = src[i + 3] / 255;
+    from[i] = src[i] * a; from[i + 1] = src[i + 1] * a; from[i + 2] = src[i + 2] * a; from[i + 3] = a;
+  }
+  for (const across of [true, false]) {
+    const to = new Float32Array(from.length);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const o = (y * w + x) * 4;
+      for (let d = -reach; d <= reach; d++) {
+        const px = across ? x + d : x;
+        const py = across ? y : y + d;
+        if (px < 0 || py < 0 || px >= w || py >= h) continue;
+        const v = kernel[d + reach] / sum;
+        const p = (py * w + px) * 4;
+        for (let c = 0; c < 4; c++) to[o + c] += from[p + c] * v;
+      }
+    }
+    from = to;
+  }
+  const out = new Uint8ClampedArray(from.length);
+  for (let i = 0; i < from.length; i += 4) {
+    const a = from[i + 3];
+    if (!a) continue;
+    const r = from[i] / a, g = from[i + 1] / a, b = from[i + 2] / a;
+    const lum = 0.213 * r + 0.715 * g + 0.072 * b;
+    out[i] = lum + (r - lum) * k; out[i + 1] = lum + (g - lum) * k; out[i + 2] = lum + (b - lum) * k; out[i + 3] = a * 255;
+  }
+  return out;
+}
+
+// The cover, already blurred, as a small picture that is stretched over the layer. The phone used to blur the
+// whole screen itself, on two layers 2.5 screens wide. '' when the cover's pixels cannot be read.
+function softCover(img, layer) {
+  try {
+    const w = 96; // fewer and the stretched picture shows its squares on dark covers
+    const boxW = layer.offsetWidth || window.innerWidth * 1.3;
+    const boxH = layer.offsetHeight || window.innerHeight * 1.3;
+    const h = Math.max(8, Math.min(160, Math.round((w * boxH) / boxW)));
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const scale = Math.max(w / img.naturalWidth, h / img.naturalHeight); // background-size: cover
+    const dw = img.naturalWidth * scale;
+    const dh = img.naturalHeight * scale;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh);
+    const px = ctx.getImageData(0, 0, w, h);
+    px.data.set(softPixels(px.data, w, h, (90 * w) / boxW, 1.3));
+    ctx.putImageData(px, 0, 0);
+    return canvas.toDataURL('image/png');
+  } catch (e) { return ''; }
+}
+
 function setCoverBg(url) {
   const enabled = getAdv('cover_bg', true);
   const layers = document.querySelectorAll('#cover-bg .cover-bg-layer');
@@ -556,7 +617,10 @@ function setCoverBg(url) {
     const nextLayer = layers[nextIdx];
     const prevLayer = layers[coverBgIdx];
 
-    nextLayer.style.backgroundImage = `url(${JSON.stringify(url)})`;
+    const soft = softCover(img, nextLayer);
+    nextLayer.classList.toggle('live-blur', !soft);
+    nextLayer.style.backgroundSize = soft ? '100% 100%' : '';
+    nextLayer.style.backgroundImage = `url(${JSON.stringify(soft || url)})`;
     nextLayer.classList.add('on');
     prevLayer.classList.remove('on');
     coverBgIdx = nextIdx;
@@ -1627,6 +1691,15 @@ function getCoverDominantColors(url) {
   });
 }
 
+// A round glow that fades like a blurred one (what blur(80px) saturate(1.8) made of a plain gradient)
+function ambientGlow(color, at) {
+  const [r, g, b] = (String(color).match(/\d+/g) || [80, 100, 140]).map(Number);
+  const lum = 0.213 * r + 0.715 * g + 0.072 * b;
+  const rgb = [r, g, b].map((v) => Math.round(Math.max(0, Math.min(255, lum + (v - lum) * 1.8)))).join(', ');
+  const stops = [[0.73, 0], [0.64, 18], [0.42, 36], [0.18, 55], [0.06, 68], [0, 84]].map(([a, p]) => `rgba(${rgb}, ${a}) ${p}%`);
+  return `radial-gradient(circle 550px at ${at}, ${stops.join(', ')})`;
+}
+
 async function setHomeAmbient(url) {
   const box = document.getElementById('home-ambient');
   if (!box) return;
@@ -1645,7 +1718,7 @@ async function setHomeAmbient(url) {
     if (currentAmbientUrl !== url) return;
     const next = layers[ambientIdx ^ 1];
     const prev = layers[ambientIdx];
-    const gradient = `radial-gradient(circle 550px at 28% 35%, ${c1} 0%, transparent 68%), radial-gradient(circle 550px at 72% 65%, ${c2} 0%, transparent 68%)`;
+    const gradient = `${ambientGlow(c1, '28% 35%')}, ${ambientGlow(c2, '72% 65%')}`;
     if (next) {
       next.style.backgroundImage = 'none';
       next.style.background = gradient;

@@ -66,8 +66,35 @@ function concat(pieces) {
   return out;
 }
 
+// Where a song being fetched goes. The song cache downloads to "<id>.temp.<ext>" and renames it when it is whole, so that
+// one is written as the parts arrive; any other name would look like a finished song half-way, so it is saved in one go.
+function songWriter(out) {
+  if (/\.temp\.\w+$/.test(out)) return store.openWriter(out);
+  const parts = [];
+  return {
+    write: async (bytes) => { parts.push(bytes); },
+    close: async () => { const all = concat(parts); await store.writeBytes(out, all); return all.length; },
+    abort: async () => {},
+  };
+}
+
+// Fetches the URLs into one file; `size` (when known) is checked, so a cut-off song is not kept. Returns the file's size.
+async function saveParts(urls, headers, signal, out, { convert = (x) => x, size } = {}) {
+  const file = songWriter(out);
+  try {
+    let got = 0;
+    await fetchInOrder(urls, headers, signal, (part) => { const bytes = convert(part); got += bytes.length; return file.write(bytes); });
+    if (size !== undefined && got !== size) throw new Error(`incomplete download: ${got} of ${size} bytes`);
+    if (signal && signal.aborted) throw new Error('download cancelled');
+    return await file.close();
+  } catch (e) {
+    await file.abort();
+    throw e;
+  }
+}
+
 // Fetches every segment of an HLS media playlist and joins them into one file.
-async function downloadHls(playlistUrl, headers, signal, container) {
+async function downloadHls(playlistUrl, headers, signal, container, out) {
   const m3u = await (await globalThis.__eclipseFetch(playlistUrl, { headers, signal })).text();
   const lines = m3u.split('\n').map((l) => l.trim());
   const key = lines.find((l) => l.startsWith('#EXT-X-KEY') && !/METHOD=NONE/.test(l));
@@ -77,13 +104,15 @@ async function downloadHls(playlistUrl, headers, signal, container) {
   const map = lines.map((l) => l.startsWith('#EXT-X-MAP') && (l.match(/URI="([^"]+)"/) || [])[1]).find(Boolean);
   if (map) urls.unshift(new URL(map, playlistUrl).href);
   if (!urls.length) throw new Error('empty HLS playlist');
-  return joinSegments(await fetchAll(urls, headers, signal), container);
+  return saveParts(urls, headers, signal, out, { convert: (seg) => joinSegments([seg], container) });
 }
 
-// Fetches every URL (4 at a time) and returns their bodies in order.
-async function fetchAll(urls, headers, signal) {
-  const parts = new Array(urls.length);
+// Fetches every URL (4 at a time) and hands their bodies to sink() in order. A worker keeps its part until its turn, so
+// no more than 4 parts are ever in memory (whole songs used to be held, more than once: two or three at a time while
+// the next ones are fetched ahead).
+async function fetchInOrder(urls, headers, signal, sink) {
   let next = 0;
+  let turn = Promise.resolve(); // the parts before the one being handed out are written
   // once one segment has failed for good (or the download was cancelled) the other workers stop too,
   // instead of fetching the rest of a song that can't be finished
   let failed = null;
@@ -91,34 +120,46 @@ async function fetchAll(urls, headers, signal) {
     while (next < urls.length && !failed) {
       if (signal && signal.aborted) throw (failed = new Error('download cancelled'));
       const i = next++;
-      // a flaky segment shouldn't sink the whole song: retry it a couple of times with a short backoff
-      for (let attempt = 0; ; attempt++) {
-        try {
-          const r = await globalThis.__eclipseFetch(urls[i], { headers, signal });
-          if (!r.ok) throw Object.assign(new Error(`segment ${i} failed: ${r.status}`), { status: r.status });
-          parts[i] = new Uint8Array(await r.arrayBuffer());
-          break;
-        } catch (e) {
-          // a 403/404 won't change on retry
-          if (attempt >= 2 || failed || (signal && signal.aborted) || (e.status >= 400 && e.status < 500)) throw (failed = failed || e);
-          await new Promise((res) => setTimeout(res, 600 * (attempt + 1)));
-        }
-      }
+      const before = turn;
+      let written;
+      turn = new Promise((res) => { written = res; });
+      try {
+        const part = await fetchPart(urls[i], i, headers, signal, () => failed);
+        await before;
+        if (failed) return;
+        await sink(part);
+      } catch (e) {
+        throw (failed = failed || e);
+      } finally { written(); }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(4, urls.length) }, worker));
-  return parts;
+  // all of them have stopped before the file is given up: nothing may write to it after that
+  const ends = await Promise.allSettled(Array.from({ length: Math.min(4, urls.length) }, worker));
+  if (failed || ends.some((x) => x.status === 'rejected')) throw failed;
+}
+
+async function fetchPart(url, i, headers, signal, givenUp) {
+  // a flaky segment shouldn't sink the whole song: retry it a couple of times with a short backoff
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const r = await globalThis.__eclipseFetch(url, { headers, signal });
+      if (!r.ok) throw Object.assign(new Error(`segment ${i} failed: ${r.status}`), { status: r.status });
+      return new Uint8Array(await r.arrayBuffer());
+    } catch (e) {
+      // a 403/404 won't change on retry
+      if (attempt >= 2 || givenUp() || (signal && signal.aborted) || (e.status >= 400 && e.status < 500)) throw e;
+      await new Promise((res) => setTimeout(res, 600 * (attempt + 1)));
+    }
+  }
 }
 
 // A googlevideo file in 1 MiB ranges (like yt-dlp: long single requests get throttled or cut off),
 // checked to have arrived whole.
-async function downloadRanges(url, headers, signal, size) {
+function downloadRanges(url, headers, signal, size, out) {
   const step = 1 << 20;
   const urls = [];
   for (let a = 0; a < size; a += step) urls.push(`${url}&range=${a}-${Math.min(size, a + step) - 1}`);
-  const bytes = concat(await fetchAll(urls, headers, signal));
-  if (bytes.length !== size) throw new Error(`incomplete download: ${bytes.length} of ${size} bytes`);
-  return bytes;
+  return saveParts(urls, headers, signal, out, { size });
 }
 
 // Android plays Opus (WebM) natively; set by bridge.js. iOS keeps the AAC stream.
@@ -141,7 +182,7 @@ async function download(args, target, signal) {
   // full-quality Opus when the extractor found it; any failure falls back to the stream below
   // a song fetched ahead asks for ~128 kbps (-f bestaudio[abr<=130]): the AAC stream (itag 234, 128 kbps), not the Opus file
   const capped = /abr<=\d+/.test(opt(args, '-f') || '');
-  const opus = !capped && audio.opus && playsOpus() && !opusRefused() ? await downloadRanges(audio.opus.url, audio.headers, signal, audio.opus.size).catch((e) => {
+  const opus = !capped && audio.opus && playsOpus() && !opusRefused() ? await downloadRanges(audio.opus.url, audio.headers, signal, audio.opus.size, named('webm')).catch((e) => {
     if (signal && signal.aborted) throw e;
     if (e && e.status === 403) opusRefusedAt = Date.now();
     console.warn('[eclipse] Opus download failed, using AAC', e && e.message);
@@ -149,12 +190,9 @@ async function download(args, target, signal) {
   }) : null;
   if (opus) {
     out = named('webm');
-    await store.writeBytes(out, opus);
-    size = opus.length;
+    size = opus;
   } else if (audio.kind === 'hls') {
-    const bytes = await downloadHls(audio.url, audio.headers, signal, audio.container);
-    await store.writeBytes(out, bytes);
-    size = bytes.length;
+    size = await downloadHls(audio.url, audio.headers, signal, audio.container, out);
   } else {
     size = await store.download(audio.url, out, audio.headers || { 'User-Agent': 'Mozilla/5.0' });
   }

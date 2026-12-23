@@ -1,4 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;600;700&display=swap');
 
 @property --md-sys-color-background { syntax: '<color>'; inherits: true; initial-value: #121214; }
 @property --md-sys-color-surface { syntax: '<color>'; inherits: true; initial-value: #121214; }
@@ -136,9 +135,8 @@ button, .chip-btn, .mix-card, .track-row, .rail-icon-btn, .theme-mode-btn,
 .theme-swatch, .nav-item, .titlebar-btn, .format-chip, .quality-chip, .hq-preset-chip {
   touch-action: manipulation;
   transform-origin: center;
-  transform: translateZ(0);
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
+  /* not translateZ(0) / backface-visibility: those gave every button, card and row a picture of its own in graphics memory */
+  transform: translate(0);
   image-rendering: -webkit-optimize-contrast;
   transition: background-color var(--transition-hover-out), color var(--transition-hover-out), transform 0.12s cubic-bezier(0.2, 0, 0, 1), border-radius 0.15s cubic-bezier(0.2, 0, 0, 1), opacity var(--transition-fast), filter var(--transition-fast);
 }
@@ -4485,8 +4483,7 @@ body.perf #sleep-timer-status.active::before {
 .full-width { width: 100%; }
 
 .btn-icon-pill, .pill-btn, button[class*="pill"] {
-  will-change: border-radius, transform;
-  transform: translateZ(0);
+  transform: translate(0);
 }
 
 button:not(select):not(.m3-dropdown-trigger):not(.m3-dropdown-option) {
@@ -4505,8 +4502,6 @@ button:not(select):not(.m3-dropdown-trigger):not(.m3-dropdown-option):active:not
 button svg, button img, button i, .btn-icon-pill svg, .btn-row-fav svg, .action-btn svg, .nav-item svg, .rail-icon-btn svg {
   transform-origin: center;
   transition: transform 0.2s cubic-bezier(0.2, 0, 0, 1) !important;
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
   image-rendering: -webkit-optimize-contrast;
 }
 
@@ -7431,10 +7426,12 @@ body.perf .home-hero-track { transition: none; }
 #view-discover { position: relative; isolation: isolate; overflow: hidden; border-radius: inherit; min-height: 100%; height: 100%; }
 #view-discover > *:not(.home-ambient) { position: relative; z-index: 1; }
 .home-ambient { position: absolute; inset: -60px; z-index: 0; overflow: hidden; pointer-events: none; }
-.home-ambient-layer { position: absolute; inset: -25%; filter: blur(80px) saturate(1.8); opacity: 0; transition: opacity 700ms ease; will-change: opacity; pointer-events: none; }
+/* no blur, no will-change: each made the phone keep a picture 2.5 screens wide, and one more for every row drawn over it.
+   The gradient itself is already soft (ambientGlow() in theme.js). */
+.home-ambient-layer { position: absolute; inset: -25%; opacity: 0; transition: opacity 700ms ease; pointer-events: none; }
 .home-ambient-layer.on { opacity: 0.85; }
 #my-wave-ambient-light { display: none !important; }
-body.perf .home-ambient-layer { filter: none; opacity: 0.3; }
+body.perf .home-ambient-layer { opacity: 0.3; }
 #section-jump-back { display: none !important; }
 
 #view-discover:has(#search-results-container:not(.hidden)) .home-ambient,
@@ -7520,7 +7517,9 @@ html.no-color-mix .lyric-line.gradient-line .lyric-fill {
 #cover-bg { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; display: none; }
 body.cover-bg-on #cover-bg { display: block; }
 body.cover-bg-on #custom-bg, body.cover-bg-on .bg-mesh-layer { display: none; }
-.cover-bg-layer { position: absolute; inset: -15%; background-size: cover; background-position: center; filter: blur(90px) saturate(1.3); opacity: 0; transition: opacity 700ms ease; will-change: opacity; }
+.cover-bg-layer { position: absolute; inset: -15%; background-size: cover; background-position: center; opacity: 0; transition: opacity 700ms ease; }
+/* only when the cover could not be read: blurring a full screen live costs ~60 MB of graphics memory (softCover() in theme.js) */
+.cover-bg-layer.live-blur { filter: blur(90px) saturate(1.3); }
 .cover-bg-layer.on { opacity: var(--cover-bg-brightness, .45); }
 body.perf #cover-bg { display: none; }
 body.perf #artist-hero-backdrop,
@@ -8400,7 +8399,7 @@ body.perf .art-in { animation: none; }
 .drawer-pane { display: flex; flex-direction: column; gap: 16px; min-height: 0; flex: 1; }
 .drawer-pane.hidden { display: none !important; }
 #drawer-now { overflow: hidden; }
-#drawer-queue { overflow-y: auto; display: block; }
+#drawer-queue { overflow-x: hidden; overflow-y: auto; display: block; }
 #drawer-queue .drawer-queue-head { padding-bottom: 8px; }
 .drawer-queue-head { display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; }
 .drawer-queue-title { font-weight: 700; font-size: calc(14px * var(--font-scale, 1)); }

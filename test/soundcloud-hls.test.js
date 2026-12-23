@@ -10,10 +10,12 @@ const path = require('node:path');
 
 // stand-ins for the Capacitor-backed storage the shim writes to
 const written = new Map();
+const aborted = [];
 const fakes = {
   [path.join(__dirname, '../mobile/shims/fs.js')]: { _register: () => {} },
   [path.join(__dirname, '../mobile/shims/store.js')]: {
     writeBytes: async (out, bytes) => { written.set(out, bytes); },
+    openWriter: (out) => { const got = []; return { write: async (b) => { got.push(Buffer.from(b)); }, close: async () => { const all = new Uint8Array(Buffer.concat(got)); written.set(out, all); return all.length; }, abort: async () => { aborted.push(out); } }; },
     download: async (url, out) => { written.set(out, { direct: url }); return 1000; },
   },
   [path.join(__dirname, '../mobile/cache-limit.js')]: { enforceCacheLimit: () => {} },
