@@ -11,6 +11,8 @@
 
 const fs = require('fs');
 const { findQueryHash, extractChunkUrls } = require('./sp-web-client');
+const { songReadings } = require('./canvas-lookup');
+const { toSimplified } = require('../shared/hanzi');
 
 const CANVAS_ENDPOINT = 'https://spclient.wg.spotify.com/canvaz-cache/v0/canvases';
 const PATHFINDER_ENDPOINT = 'https://api-partner.spotify.com/pathfinder/v1/query';
@@ -30,8 +32,8 @@ function field(no, bytes) {
 }
 
 // EntityCanvazRequest { repeated Entity entities = 1 }  Entity { string entity_uri = 1 }
-function encodeCanvasRequest(uri) {
-  return Uint8Array.from(field(1, field(1, [...Buffer.from(uri, 'utf8')])));
+function encodeCanvasRequest(uris) {
+  return Uint8Array.from([].concat(uris).flatMap((uri) => field(1, field(1, [...Buffer.from(uri, 'utf8')]))));
 }
 
 // reads one message into { fieldNo: [values] } (length-delimited values stay bytes, varints become numbers)
@@ -65,7 +67,8 @@ function decodeCanvasResponse(bytes) {
 }
 
 // ---------- matching a song to Spotify ----------
-const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase()
+// NFC again after the accents are gone, or Korean letters stay in pieces and are dropped below
+const norm = (s) => toSimplified(String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC')).replace(/đ/gi, 'd').toLowerCase()
   .replace(/\(.*?\)|\[.*?\]/g, ' ').replace(/\b(official|music|video|mv|audio|lyrics?|visualizer|feat\.?|ft\.?)\b/g, ' ')
   .replace(/[^a-z0-9\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]+/g, ' ').trim();
 
@@ -87,14 +90,18 @@ function sameSong(want, cand) {
   const a = norm(want.title);
   const b = norm(cand.title);
   if (!a || !b) return false;
-  const titleOk = a === b || (a.length >= 4 && (b.startsWith(a) || a.startsWith(b)));
+  // whole words: "Hoa" or "Stay" is not the start of "Hoa Hải Đường" / "Staying"
+  const starts = (long, short) => short.length >= 4 && long.startsWith(short + ' ');
+  const titleOk = a === b || starts(b, a) || starts(a, b);
   if (!titleOk) return false;
   const wa = norm(String(want.artist || '').replace(/\b(official|vevo|topic|channel|music)\b/gi, ' '));
   if (!wa) return true;
   const words = (x) => x.split(' ').filter((w) => w.length > 1);
   const has = (hay, needle) => (' ' + hay + ' ').includes(' ' + needle + ' ');
   // an artist on the Spotify song is named in the wanted artist (whole words), or the other way round
-  return cand.artists.some((x) => { const n = norm(x); return n && words(n).length && (has(wa, n) || has(n, wa)); });
+  // ("Jack" next to a channel's name is still "Jack - J97": each wanted name counts on its own)
+  const names = [wa, ...String(want.artist).split(/,|&/).map(norm).filter((n) => n.length > 2)];
+  return cand.artists.some((x) => { const n = norm(x); return n && (words(n).length || n.length > 2) && (has(wa, n) || names.some((w) => has(n, w))); });
 }
 
 class SpCanvas {
@@ -156,10 +163,31 @@ class SpCanvas {
     return hash;
   }
 
+  // The Spotify ids of this song, best first: one song often has several (single, album), and only one of them may
+  // carry the clip. Found by the title as read, then by all its words; every result is held against every reading.
   async _find(session, title, artist) {
+    const readings = [...songReadings(title, artist), { title: songName(title, artist), artist: String(artist || '') }];
+    const words = (s) => s.replace(/\s+/g, ' ').trim();
+    const last = readings[readings.length - 1];
+    const terms = [readings[0], last].map((r) => words(`${r.title} ${r.artist.split(/,|&| x | ft\.? /i)[0]}`));
+    terms.push(words(`${last.title.replace(/\s[-–|]\s/g, ' ')}`));
+    const parts = readings.find((r, i) => i > 0 && r.artist.includes(','));
+    if (parts) terms.push(words(`${parts.title} ${parts.artist.replace(/,/g, ' ')}`));
+    for (const term of [...new Set(terms.filter(Boolean))].slice(0, 3)) {
+      const found = await this._search(session, term);
+      for (const want of readings) {
+        const same = found.filter((c) => sameSong(want, c));
+        if (!same.length) continue;
+        const exact = same.filter((c) => norm(c.title) === norm(want.title));
+        return [...new Set((exact.length ? exact : same.slice(0, 1)).map((c) => c.uri))].slice(0, 5);
+      }
+    }
+    return [];
+  }
+
+  async _search(session, searchTerm) {
     const hash = await this._searchHash();
-    const name = songName(title, artist);
-    const variables = { searchTerm: `${name} ${String(artist || '').split(/,|&| x | ft\.? /i)[0]}`.trim(), offset: 0, limit: 10, numberOfTopResults: 5, includeAudiobooks: false, includeArtistHasConcertsField: false, includePreReleases: false, includeLocalConcertsField: false, includeAuthors: false };
+    const variables = { searchTerm, offset: 0, limit: 10, numberOfTopResults: 5, includeAudiobooks: false, includeArtistHasConcertsField: false, includePreReleases: false, includeLocalConcertsField: false, includeAuthors: false };
     const u = new URL(PATHFINDER_ENDPOINT);
     u.searchParams.set('operationName', 'searchDesktop');
     u.searchParams.set('variables', JSON.stringify(variables));
@@ -168,12 +196,10 @@ class SpCanvas {
     if (!r.ok) throw Object.assign(new Error(`search ${r.status}`), { status: r.status });
     const j = await r.json();
     const items = (((j.data || {}).searchV2 || {}).tracksV2 || {}).items || [];
-    for (const it of items) {
+    return items.map((it) => {
       const d = (it.item && it.item.data) || {};
-      const cand = { uri: d.uri, title: d.name, artists: (((d.artists || {}).items) || []).map((a) => (a.profile || {}).name) };
-      if (cand.uri && /^spotify:track:[A-Za-z0-9]{22}$/.test(cand.uri) && sameSong({ title: name, artist }, cand)) return cand.uri;
-    }
-    return null;
+      return { uri: d.uri, title: d.name, artists: (((d.artists || {}).items) || []).map((a) => (a.profile || {}).name) };
+    }).filter((c) => /^spotify:track:[A-Za-z0-9]{22}$/.test(c.uri || ''));
   }
 
   // One refusal is not proof that the sign-in ended: a request that left without the cookie gets a guest token, which
@@ -208,13 +234,14 @@ class SpCanvas {
     if (this.rest && this.rest.spDc === spDc && Date.now() < this.rest.until) return { url: null, expired: true };
     try {
       const session = await this._connect(spDc);
-      const uri = spId ? `spotify:track:${spId[1]}` : await this._find(session, title, artist);
-      if (!uri) { const none = { url: null }; this._remember(key, none); return none; }
-      const r = await this.fetch(CANVAS_ENDPOINT, { method: 'POST', headers: { 'User-Agent': UA, Authorization: `Bearer ${session.accessToken}`, 'Client-Token': session.clientToken, 'Content-Type': 'application/x-protobuf', Accept: 'application/protobuf' }, body: encodeCanvasRequest(uri) });
+      const uris = spId ? [`spotify:track:${spId[1]}`] : await this._find(session, title, artist);
+      if (!uris.length) { const none = { url: null }; this._remember(key, none); return none; }
+      const r = await this.fetch(CANVAS_ENDPOINT, { method: 'POST', headers: { 'User-Agent': UA, Authorization: `Bearer ${session.accessToken}`, 'Client-Token': session.clientToken, 'Content-Type': 'application/x-protobuf', Accept: 'application/protobuf' }, body: encodeCanvasRequest(uris) });
       if (!r.ok) throw Object.assign(new Error(`canvas ${r.status}`), { status: r.status });
       const list = decodeCanvasResponse(new Uint8Array(await r.arrayBuffer()));
-      const video = list.find((c) => c.type !== 0 && /\.mp4(\?|$)/.test(c.url));
-      const out = video ? { url: video.url, uri } : { url: null };
+      const videos = list.filter((c) => c.type !== 0 && /\.mp4(\?|$)/.test(c.url));
+      const video = uris.map((u) => videos.find((c) => c.uri === u)).find(Boolean) || videos[0];
+      const out = video ? { url: video.url, uri: video.uri || uris[0] } : { url: null };
       this._remember(key, out);
       return out;
     } catch (e) {

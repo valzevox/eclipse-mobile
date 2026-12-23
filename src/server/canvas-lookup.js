@@ -6,20 +6,25 @@
 'use strict';
 
 const https = require('https');
+const { parseForLyrics } = require('../shared/lyrics-match');
+const { toSimplified } = require('../shared/hanzi');
 
 function upgradeArtwork(url) {
   if (!url || typeof url !== 'string') return null;
   return url.replace(/\/\d+x\d+bb\.(jpg|png)(\?.*)?$/i, '/1000x1000bb.jpg$2');
 }
 
+// Chinese, Japanese and Korean letters stay (Chinese in simplified form): without them "告白氣球" was an empty name that
+// matched nothing. NFC puts back what NFD took apart in Korean and Japanese.
 function normalizeText(str) {
-  return String(str || '')
+  return toSimplified(String(str || '')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
+    .normalize('NFC'))
     .replace(/đ/gi, 'd')
     .toLowerCase()
     .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
-    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/[^a-z0-9\s\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -103,6 +108,36 @@ function searchTitle(title, artist = '') {
   return titleSegments(title, artist).join(' ').replace(/\s+/g, ' ').trim();
 }
 
+// Every sensible way to read a title as { title, artist }, the likeliest first. The same song is "Hoa Hải Đường" by
+// "Jack - J97" on YouTube Music and "Jack | Hoa Hải Đường | Official Music Video | J97" (or a label's / lyric
+// channel's upload) on YouTube: read only one way, iTunes and Spotify missed the second and the background came from
+// YouTube, so the source of the music seemed to decide. A reading is only a question: the answer must still match it.
+function songReadings(title, artist) {
+  const out = [];
+  const seen = new Set();
+  const add = (t, a) => {
+    t = String(t || '').trim();
+    a = String(a || '').trim();
+    const k = `${t.toLowerCase()}|${a.toLowerCase()}`;
+    if (t && !seen.has(k)) { seen.add(k); out.push({ title: t, artist: a }); }
+  };
+  const channel = searchArtist(artist);
+  let p = null;
+  try { p = parseForLyrics(title, artist); } catch (_) {}
+  if (p) {
+    for (const t of (p.titles || []).slice(0, 2)) add(t, (p.artists || []).join(', ') || channel);
+    if (p.alt) add(p.alt[0], p.alt[1]);
+  }
+  // each part as the song, the other parts and the channel as its artists
+  const isTag = (x) => { const n = normalizeText(x); return n ? n.split(' ').every((w) => TAG_WORDS.has(w)) : !/\p{L}/u.test(x); };
+  const parts = String(title || '').split(/\s*[|｜]\s*|\s[-–]\s/).map(cleanSegment).filter((x) => x && !isTag(x));
+  if (parts.length > 1 && parts.length < 6) {
+    parts.forEach((x, i) => add(x, [...parts.filter((_, j) => j !== i), channel].filter(Boolean).join(', ')));
+  }
+  if (!out.length) add(searchTitle(title, artist) || title, channel);
+  return out;
+}
+
 function searchArtist(artist) {
   let a = String(artist || '').replace(/\s*-\s*topic$/i, '').replace(/\s+official$/i, '').trim();
   // "BillieEilishVEVO" -> "Billie Eilish" (only VEVO names are glued; "McCartney" elsewhere stays as it is)
@@ -153,6 +188,10 @@ function createCanvasLookup({ fetchJson = fetchItunesJson, max = 200, now = Date
     return { results: j.results };
   }
 
+  // the American store lists "告白氣球" as "Love Confession": songs written in Chinese or Japanese are asked for in a store
+  // that writes them the same way (the Korean one has no previews)
+  const storeFor = (s) => (/[\u3040-\u30ff]/.test(s) ? '&country=JP' : /[\u3400-\u9fff]/.test(s) ? '&country=TW' : '');
+
   async function lookup(title, artist, videoId) {
     title = String(title || '').trim();
     artist = String(artist || '').trim();
@@ -166,16 +205,28 @@ function createCanvasLookup({ fetchJson = fetchItunesJson, max = 200, now = Date
     if (!t) return fallback;
 
     const term = encodeURIComponent(`${t} ${a}`.trim());
-    const mv = await ask(`https://itunes.apple.com/search?term=${term}&entity=musicVideo&limit=8`);
-    if (mv.failed) return fallback;
-    const matches = mv.results.filter((r) => isMatch(r, t, a));
-    const withVideo = matches.find((r) => isVideoPreview(r.previewUrl));
+    const mv = await ask(`https://itunes.apple.com/search?term=${term}&entity=musicVideo&limit=8${storeFor(t)}`);
+    // failed: iTunes gave no answer, which is not "no video" (the page asks again); busy = it refused, asking again now is no use
+    const noAnswer = () => ({ ...fallback, failed: true, ...(now() < restUntil ? { busy: true } : {}) });
+    if (mv.failed) return noAnswer();
+    let matches = mv.results.filter((r) => isMatch(r, t, a));
+    let withVideo = matches.find((r) => isVideoPreview(r.previewUrl));
+    // nothing under the title as it stands: once more with the song and artist read out of it
+    const read = songReadings(title, artist)[0];
+    const lead = read ? read.artist.split(/\s*,\s*/)[0] : '';
+    if (!withVideo && read && lead && `${normalizeText(read.title)}|${normalizeText(lead)}` !== `${normalizeText(t)}|${normalizeText(a)}`) {
+      const again = await ask(`https://itunes.apple.com/search?term=${encodeURIComponent(`${read.title} ${lead}`)}&entity=musicVideo&limit=8${storeFor(read.title)}`);
+      if (again.failed) return noAnswer();
+      const more = again.results.filter((r) => isMatch(r, read.title, lead));
+      withVideo = more.find((r) => isVideoPreview(r.previewUrl));
+      matches = matches.concat(more);
+    }
     if (withVideo) return remember(key, { success: true, canvasUrl: withVideo.previewUrl, isVideo: true });
     let cover = null;
     const art = matches.find((r) => r.artworkUrl100);
     if (art) cover = upgradeArtwork(art.artworkUrl100);
     if (!cover) {
-      const songs = await ask(`https://itunes.apple.com/search?term=${term}&entity=song&limit=5`);
+      const songs = await ask(`https://itunes.apple.com/search?term=${term}&entity=song&limit=5${storeFor(t)}`);
       if (songs.failed) return fallback;
       const s = songs.results.find((r) => r.artworkUrl100 && isMatch(r, t, a));
       if (s) cover = upgradeArtwork(s.artworkUrl100);
@@ -186,4 +237,4 @@ function createCanvasLookup({ fetchJson = fetchItunesJson, max = 200, now = Date
   return { lookup, size: () => cache.size };
 }
 
-module.exports = { createCanvasLookup, isMatch, normalizeText, upgradeArtwork, isVideoPreview, searchTitle, searchArtist, titleSegments, cleanSegment };
+module.exports = { createCanvasLookup, isMatch, normalizeText, upgradeArtwork, isVideoPreview, searchTitle, searchArtist, songReadings, titleSegments, cleanSegment };

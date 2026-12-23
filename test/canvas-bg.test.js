@@ -36,7 +36,7 @@ test('no video: the big cover of a matching song, then the YouTube picture, neve
 
 test('fail-soft: a throwing network answers success with no video', async () => {
   const r = await createCanvasLookup({ fetchJson: async () => { throw new Error('reset'); } }).lookup('A', 'B', '');
-  assert.deepEqual(r, { success: true, canvasUrl: null, isVideo: false });
+  assert.deepEqual(r, { success: true, canvasUrl: null, isVideo: false, failed: true });
 });
 
 test('the cache keeps at most 200 songs, oldest out, and does not ask twice', async () => {
@@ -133,4 +133,16 @@ test('wired into the app: settings, script, server route, one video, battery rul
   assert.match(js, /removeAttribute\('src'\)/);
   const css = read('mobile', 'mobile.css');
   assert.match(css, /#right-panel > \.np-canvas \{/);
+});
+
+test('Chinese, Japanese and Korean names are names: matched, and asked for in a store that writes them so', async () => {
+  const { normalizeText, isMatch } = require('../src/server/canvas-lookup');
+  assert.equal(normalizeText('강남스타일'), '강남스타일');
+  assert.equal(normalizeText('アイドル'), 'アイドル');
+  assert.ok(isMatch({ trackName: '告白氣球', artistName: '周杰倫' }, '告白气球', '周杰伦'), 'traditional = simplified');
+  assert.ok(!isMatch({ trackName: '一口氣全唸對', artistName: '周杰倫' }, '告白氣球', '周杰倫'));
+  const asked = [];
+  const l = createCanvasLookup({ fetchJson: async (u) => { asked.push(u); return { results: [{ trackName: '告白氣球', artistName: '周杰倫', previewUrl: 'https://v/a.m4v' }] }; } });
+  assert.equal((await l.lookup('告白氣球', '周杰倫', '')).canvasUrl, 'https://v/a.m4v');
+  assert.match(asked[0], /country=TW/);
 });

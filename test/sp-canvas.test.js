@@ -45,7 +45,7 @@ test('sp_ tracks skip the search; failures are "none, try later" and never throw
 });
 
 // runs the page script with a fake server: answers = { itunes, spotify, youtube } (urls or null)
-async function askedFor(answers, { breakItunes = false, spFails = 0, spReason } = {}) {
+async function askedFor(answers, { breakItunes = false, itFails = 0, itBusy = false, spFails = 0, spReason } = {}) {
   const vm = require('vm');
   const src = fs.readFileSync(path.join(__dirname, '../src/renderer/features/canvas-bg.js'), 'utf8');
   const calls = [];
@@ -64,6 +64,7 @@ async function askedFor(answers, { breakItunes = false, spFails = 0, spReason } 
   const fetch = async (u) => {
     const p = new URL(u).pathname;
     calls.push(p);
+    if (p === '/api/canvas' && itFails-- > 0) return reply({ success: true, isVideo: false, canvasUrl: null, failed: true, ...(itBusy ? { busy: true } : {}) });
     if (p === '/api/canvas') return reply({ success: true, isVideo: !!answers.itunes, canvasUrl: answers.itunes || null });
     if (p === '/api/canvas-sp' && spFails-- > 0) return reply({ success: false, url: null });
     if (p === '/api/canvas-sp' && spReason) return reply({ success: true, url: null, reason: spReason });
@@ -72,7 +73,7 @@ async function askedFor(answers, { breakItunes = false, spFails = 0, spReason } 
   };
   vm.runInNewContext(src, { window, fetch, navigator: {}, localStorage: { getItem: () => null, setItem() {} }, setTimeout: (f, ms) => setTimeout(f, ms === 2000 ? 1 : ms), clearTimeout, performance,
     MutationObserver: class { observe() {} }, document: { body, documentElement: node(), hidden: false, addEventListener() {}, getElementById: (id) => (id === 'right-panel' ? panel : null), createElement: () => { const n = node(); made.push(n); return n; } } });
-  const settle = () => new Promise((r) => setTimeout(r, 20));
+  const settle = async () => { for (let n = -1; n !== calls.length;) { n = calls.length; await new Promise((r) => setTimeout(r, 60)); } }; // until nothing more is asked
   await settle();
   if (breakItunes) { made.find((n) => n.l.error).l.error(); await settle(); }
   return { calls, from: window.EclipseCanvas.state().videoFrom, ...(toasts.length ? { toasts: toasts.length } : {}) };
@@ -149,4 +150,49 @@ test('the saved "expired" mark does not keep Spotify out, and goes once the sign
     assert.strictEqual(saves, 1);
     assert.ok(!s.expired);
   });
+});
+
+test('no answer from iTunes is asked again before Spotify gets its turn, but not while iTunes refuses', async () => {
+  const it = '/api/canvas';
+  const all = { itunes: 'https://i/a.m4v', spotify: 'https://s/a.mp4', youtube: '/p' };
+  assert.deepStrictEqual(await askedFor(all, { itFails: 1 }), { calls: [it, it], from: 'itunes' });
+  assert.deepStrictEqual(await askedFor(all, { itFails: 9 }), { calls: [it, it, '/api/canvas-sp'], from: 'spotify' });
+  assert.deepStrictEqual(await askedFor(all, { itFails: 9, itBusy: true }), { calls: [it, '/api/canvas-sp'], from: 'spotify' });
+});
+
+// a client whose search knows `songs` = [[id letter, title, artists, clip?]] and answers with all of them
+function spotifyWith(songs) {
+  const uri = (c) => 'spotify:track:' + c.repeat(22);
+  const sc = new SpCanvas({
+    client: { connect: async () => ({ accessToken: 'x', clientToken: 'y', clientVersion: '1' }) },
+    fetch: async (u, init) => {
+      if (/pathfinder/.test(u)) return { ok: true, json: async () => ({ data: { searchV2: { tracksV2: { items: songs.map(([c, name, artists]) => ({ item: { data: { uri: uri(c), name, artists: { items: artists.map((n) => ({ profile: { name: n } })) } } } })) } } } }) };
+      const asked = Buffer.from(init.body).toString('latin1');
+      const got = songs.filter(([c, , , clip]) => clip && asked.includes(uri(c)));
+      return { ok: true, arrayBuffer: async () => Uint8Array.from(got.flatMap(([c]) => fld(1, [...fld(2, str(`https://canvaz.scdn.co/${c}.mp4`)), 0x20, 3, ...fld(5, str(uri(c)))]))).buffer };
+    }
+  });
+  sc.searchHash = 'h';
+  return async (title, artist) => (await sc.lookup({ spDc: 'c', id: 'x', title, artist })).url;
+}
+
+test('the same song gets the same Spotify clip whatever upload it is played from', async () => {
+  const find = spotifyWith([['a', 'Hoa Trong Đá', ['Jack - J97'], true], ['b', 'Hoa Hải Đường', ['Jack - J97'], true], ['c', 'Waiting For You', ['MONO', 'Onionn.'], true], ['d', 'Ditto', ['NewJeans'], true]]);
+  const url = (c) => `https://canvaz.scdn.co/${c}.mp4`;
+  for (const [t, a] of [['Hoa Hải Đường', 'Jack - J97'], ['Jack | Hoa Hải Đường | Official Music Video | J97', 'J97'], ['Hoa Hải Đường - Jack | Lyrics MV #hoahảiđường', 'NTL MUSIC']]) assert.strictEqual(await find(t, a), url('b'), t);
+  for (const [t, a] of [['Waiting For You', 'MONO & Onionn.'], ['MONO - Waiting For You (Official Music Video)', 'Mono Official'], ['MONO - Waiting For You (Album 22 - Track No.10)', 'Mono Official']]) assert.strictEqual(await find(t, a), url('c'), t);
+  assert.strictEqual(await find("NewJeans (뉴진스) 'Ditto' Official MV (side A)", 'HYBE LABELS'), url('d'));
+  assert.strictEqual(await find('Waiting For You', 'Someone Else'), null, 'another singer: not this song');
+  assert.strictEqual(await find('Hoa', 'Jack - J97'), null, 'half a name is not the song');
+});
+
+test('a song listed twice on Spotify: the release that has the clip is used', async () => {
+  const find = spotifyWith([['a', 'Blinding Lights', ['The Weeknd'], false], ['b', 'Blinding Lights', ['The Weeknd'], true]]);
+  assert.strictEqual(await find('Blinding Lights', 'The Weeknd'), 'https://canvaz.scdn.co/b.mp4');
+});
+
+test('Korean and Chinese names match on Spotify too', () => {
+  assert.ok(sameSong({ title: '좋은 날', artist: '아이유' }, { title: '좋은 날', artists: ['아이유'] }));
+  assert.ok(sameSong({ title: '告白氣球', artist: '周杰倫' }, { title: '告白气球', artists: ['周杰伦'] }));
+  assert.ok(sameSong({ title: '光年之外', artist: 'G.E.M. 鄧紫棋' }, { title: '光年之外', artists: ['G.E.M.'] }));
 });

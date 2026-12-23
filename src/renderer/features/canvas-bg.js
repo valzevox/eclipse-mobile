@@ -82,6 +82,7 @@
   let retryTimer = 0;
   const MAX_FAILS = 2;
   const RETRY_MS = 15000;
+  const IT_TRIES = 2;
   const SP_TRIES = 3;
   const SP_WAIT_MS = 2000;
   let toldExpired = false;
@@ -303,15 +304,21 @@
     if (!isOn(read(KEY_ON)) || !canLookUp(t)) { sync(); return; }
     const c = root.EclipseCore;
     if (!c || typeof c.base !== 'function') { sync(); return; }
-    // iTunes first; no video there, or no answer (busy server, iTunes resting after a refusal): Spotify, then YouTube
-    try {
-      const r = await fetch(`${c.base()}/api/canvas?${canvasQuery(t)}`);
-      const j = r.ok ? await r.json() : null;
+    // iTunes first; no video there, or still no answer: Spotify, then YouTube
+    for (let i = 0; i < IT_TRIES; i++) {
+      if (i) await new Promise((r) => setTimeout(r, SP_WAIT_MS));
+      if (mine !== asked) return;
+      let j = null;
+      try {
+        const r = await fetch(`${c.base()}/api/canvas?${canvasQuery(t)}`);
+        j = r.ok ? await r.json() : null;
+      } catch (e) {}
       if (mine !== asked) return;
       if (j && j.isVideo && j.canvasUrl) { videoUrl = j.canvasUrl; videoKind = 'file'; videoFrom = 'itunes'; sync(); return; }
       if (j && j.canvasUrl && cover && !t.thumbnail) cover.style.backgroundImage = `url("${String(j.canvasUrl).replace(/"/g, '%22')}")`;
-    } catch (e) {}
-    if (mine !== asked) return;
+      // no answer is not "no video": asked again, unless iTunes refuses for now (too many questions a minute)
+      if (j && (!j.failed || j.busy)) break;
+    }
     await askSpotify(t, mine);
   }
 
