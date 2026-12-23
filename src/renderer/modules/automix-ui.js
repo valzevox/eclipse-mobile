@@ -46,7 +46,13 @@ async function mixDecode(bytes) {
 }
 
 // an AAC file's real length, for the Crossfade too: the player says 4-7 s less, and the song was cut off there
-async function mixMeasureLength(src) {
+const mixLengthJobs = new Map();
+function mixMeasureLength(src) {
+  if (!mixLengthJobs.has(src)) mixLengthJobs.set(src, mixCountLength(src).finally(() => mixLengthJobs.delete(src)));
+  return mixLengthJobs.get(src);
+}
+
+async function mixCountLength(src) {
   if (mixLengths.has(src)) return;
   if (mixLengths.size > 100) mixLengths.clear();
   mixLengths.set(src, 0);

@@ -181,3 +181,22 @@ test('a song that fails half-way is given up, a download with its final name is 
   });
   assert.equal(written.get('/data/Downloads/Artist - Song.webm').length, opusSize);
 });
+
+test('iPhone: a stream that cannot be packed into .m4a is still saved as .aac', async () => {
+  globalThis.__eclipsePlaysOpus = false;
+  globalThis.__eclipsePacksAac = () => true;
+  aborted.length = 0;
+  try { await runDownload(); } finally { delete globalThis.__eclipsePacksAac; }
+  assert.deepEqual([...written.keys()], ['/data/cache/abc.temp.aac']);
+  assert.deepEqual(aborted, ['/data/cache/abc.temp.m4a']);
+});
+
+test('a better copy of a song that is here already is the Opus file or nothing', async () => {
+  await runDownload(['-f', 'bestaudio[acodec=opus]']);
+  assert.deepEqual([...written.keys()], ['/data/cache/abc.temp.webm']);
+  written.clear();
+  opusStatus = 403;
+  await assert.rejects(runDownload(['-f', 'bestaudio[acodec=opus]']));
+  await assert.rejects(runDownload(['-f', 'bestaudio[acodec=opus]']), /no Opus/);
+  assert.equal(written.size, 0);
+});

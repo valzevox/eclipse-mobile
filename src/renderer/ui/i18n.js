@@ -36,6 +36,8 @@
   // words the translator gets wrong ("Block artist" -> "Khối nghệ sĩ"): these win over its answer
   const FIXED = {
     vi: {
+      'No connection: playing songs saved on this phone': 'Mất mạng: đang phát các bài đã lưu trên máy',
+      'No connection, and no other songs are saved on this phone': 'Mất mạng và máy chưa lưu bài nào khác',
       'Block': 'Chặn', 'Blocked': 'Đã chặn', 'Unblock': 'Bỏ chặn',
       'Block artist': 'Chặn nghệ sĩ', 'Block song': 'Chặn bài hát', 'Block track': 'Chặn bài hát',
       'Unblock artist': 'Bỏ chặn nghệ sĩ', 'Unblock song': 'Bỏ chặn bài hát', 'Unblock track': 'Bỏ chặn bài hát',

@@ -625,6 +625,8 @@ function setTrackLoading(on) {
 function skipUnplayable(token, track) {
   if (token !== state.loadToken) return false;
   if (token !== skipOnFailToken) { setTrackLoading(false); return false; }
+  if (offlineNow() && failStreak < 5) { failStreak++; return playNextOffline(); }
+  probeConnection(); // known by the time the next one is asked for
   if (state.queue.length < 2 || failStreak >= Math.min(5, state.queue.length - 1)) { failStreak = 0; setTrackLoading(false); return false; }
   failStreak++;
   eclipseShowToast(track && track.title ? Tm('Couldn\'t play "{0}", playing the next one', track.title) : Tm("Couldn't play this song, playing the next one"), 'info');
@@ -1278,6 +1280,7 @@ function playNext() {
 function playNextSong() {
   if (state.queue.length === 0) return;
   noteShuffleSkip();
+  if (playNextOffline()) return; // no connection: the songs on this phone (modules/offline-play.js)
 
   if (!state._isNaturalEnding && state.myWaveActive && state.currentTrack) {
     const cur = (el.nativeAudio && typeof el.nativeAudio.currentTime === 'number') ? el.nativeAudio.currentTime : 0;

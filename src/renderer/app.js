@@ -363,17 +363,9 @@ document.addEventListener('DOMContentLoaded', async () => {
       registerMediaActions();
       document.body.classList.add('is-playing');
       updatePlayPauseButton(true, false);
-      // phones warm up the next two songs (staggered) so skipping or a slow network never leaves a gap;
-      // the computer looks up only the next one, near the end of this one (prefetchNextQueueTrack, #16)
-      const upcoming = !isPhoneApp ? [] : state.isShuffle ? [planShuffleNext()] : [1, 2].map(ahead => state.queue && state.queue[state.queueIndex + ahead]);
-      upcoming.forEach((nextTrack, k) => {
-        if (nextTrack && nextTrack.url && nextTrack.platform !== 'local' && nextTrack.platform !== 'facebook') {
-          setTimeout(() => {
-            fetch(`http://127.0.0.1:${state.serverPort}/api/prefetch?url=${encodeURIComponent(nextTrack.url)}&id=${encodeURIComponent(nextTrack.id || '')}&platform=${nextTrack.platform || state.platform}&title=${encodeURIComponent(nextTrack.title || '')}&artist=${encodeURIComponent(nextTrack.artist || '')}&duration=${encodeURIComponent(nextTrack.duration || 0)}&thumbnail=${encodeURIComponent(nextTrack.thumbnail || '')}`).catch(() => {});
-          }, 2000 + k * 6000);
-        }
-      });
+      // the next songs are fetched ahead by modules/offline-play.js
     });
+    wireOffline();
 
     el.nativeAudio.addEventListener('canplay', () => {
       updatePlayPauseButton(state.isPlaying, false);
@@ -502,16 +494,16 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     el.nativeAudio.addEventListener('durationchange', () => {
       const audio = el.nativeAudio;
-      if (state.currentTrack && Number.isFinite(audio.duration) && audio.duration > 1) {
-        const newDur = Math.round(audio.duration);
+      const useLength = (seconds) => {
+        const newDur = Math.round(seconds);
         // the length of what really plays: the lyrics go by it, not by what the official-audio lookup expected
-        state._mediaDur = audio.duration;
+        state._mediaDur = seconds;
         state._mediaDurFor = state.currentTrack;
         // after this handler: the length it corrects below is the one the lyrics have to fit
         setTimeout(refreshLyricsForAudio, 0, state.currentTrack);
         // the silence at the start of what now plays moves the lyrics (measured once per source)
         if (typeof measureLyricsLeadIn === 'function') measureLyricsLeadIn(state.currentTrack);
-        if (Math.abs(audio.duration - (state.currentTrack.duration || 0)) > 1.5) {
+        if (Math.abs(seconds - (state.currentTrack.duration || 0)) > 1.5) {
           state.currentTrack.duration = newDur;
           const tid = state.currentTrack.id;
           if (Array.isArray(state.queue)) {
@@ -526,6 +518,14 @@ document.addEventListener('DOMContentLoaded', async () => {
           }
         }
         if (el.timeDuration) el.timeDuration.textContent = formatDuration(newDur);
+      };
+      if (state.currentTrack && Number.isFinite(audio.duration) && audio.duration > 1) {
+        const track = state.currentTrack;
+        const src = audio.currentSrc;
+        // a raw AAC file does not say how long it is and the player's guess is seconds short: lyrics of a shorter
+        // release were picked by it. Its frames are counted instead (modules/lyrics.js)
+        if (isRawAac(src)) rawAacSeconds(src).then((s) => { if (state.currentTrack === track && audio.currentSrc === src) useLength(s || audio.duration); });
+        else useLength(audio.duration);
       }
       updateMediaPositionState();
     });

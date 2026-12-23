@@ -5,6 +5,7 @@ const fs = require('./fs');
 const store = require('./store');
 const ex = require('../extract');
 const { segmentsToAac, stripId3 } = require('../ts2aac');
+const { createPacker } = require('../aac-mp4');
 const { enforceCacheLimit } = require('../cache-limit');
 
 function fakeProcess(work) {
@@ -79,11 +80,12 @@ function songWriter(out) {
 }
 
 // Fetches the URLs into one file; `size` (when known) is checked, so a cut-off song is not kept. Returns the file's size.
-async function saveParts(urls, headers, signal, out, { convert = (x) => x, size } = {}) {
+async function saveParts(urls, headers, signal, out, { convert = (x) => x, end, size } = {}) {
   const file = songWriter(out);
   try {
     let got = 0;
     await fetchInOrder(urls, headers, signal, (part) => { const bytes = convert(part); got += bytes.length; return file.write(bytes); });
+    if (end) await file.write(end());
     if (size !== undefined && got !== size) throw new Error(`incomplete download: ${got} of ${size} bytes`);
     if (signal && signal.aborted) throw new Error('download cancelled');
     return await file.close();
@@ -94,7 +96,7 @@ async function saveParts(urls, headers, signal, out, { convert = (x) => x, size 
 }
 
 // Fetches every segment of an HLS media playlist and joins them into one file.
-async function downloadHls(playlistUrl, headers, signal, container, out) {
+async function downloadHls(playlistUrl, headers, signal, container, out, packed) {
   const m3u = await (await globalThis.__eclipseFetch(playlistUrl, { headers, signal })).text();
   const lines = m3u.split('\n').map((l) => l.trim());
   const key = lines.find((l) => l.startsWith('#EXT-X-KEY') && !/METHOD=NONE/.test(l));
@@ -104,6 +106,10 @@ async function downloadHls(playlistUrl, headers, signal, container, out) {
   const map = lines.map((l) => l.startsWith('#EXT-X-MAP') && (l.match(/URI="([^"]+)"/) || [])[1]).find(Boolean);
   if (map) urls.unshift(new URL(map, playlistUrl).href);
   if (!urls.length) throw new Error('empty HLS playlist');
+  if (packed) {
+    const packer = createPacker();
+    return saveParts(urls, headers, signal, out, { convert: (seg) => packer.push(joinSegments([seg], container)), end: packer.end });
+  }
   return saveParts(urls, headers, signal, out, { convert: (seg) => joinSegments([seg], container) });
 }
 
@@ -182,9 +188,13 @@ async function download(args, target, signal) {
   // full-quality Opus when the extractor found it; any failure falls back to the stream below
   // a song fetched ahead asks for ~128 kbps (-f bestaudio[abr<=130]): the AAC stream (itag 234, 128 kbps), not the Opus file
   const capped = /abr<=\d+/.test(opt(args, '-f') || '');
+  // a better copy of a song that is here already as AAC: only the Opus file is worth it
+  const opusOnly = /acodec=opus/.test(opt(args, '-f') || '');
+  if (opusOnly && !(audio.opus && playsOpus() && !opusRefused())) throw new Error('no Opus file to be had');
   const opus = !capped && audio.opus && playsOpus() && !opusRefused() ? await downloadRanges(audio.opus.url, audio.headers, signal, audio.opus.size, named('webm')).catch((e) => {
     if (signal && signal.aborted) throw e;
     if (e && e.status === 403) opusRefusedAt = Date.now();
+    if (opusOnly) throw e;
     console.warn('[eclipse] Opus download failed, using AAC', e && e.message);
     return null;
   }) : null;
@@ -192,7 +202,18 @@ async function download(args, target, signal) {
     out = named('webm');
     size = opus;
   } else if (audio.kind === 'hls') {
-    size = await downloadHls(audio.url, audio.headers, signal, audio.container, out);
+    // iPhone: as .m4a, which tells the player the exact time (aac-mp4.js); set by bridge.js
+    const packs = (audio.container || 'aac') === 'aac' && !!globalThis.__eclipsePacksAac && globalThis.__eclipsePacksAac();
+    if (packs) {
+      size = await downloadHls(audio.url, audio.headers, signal, audio.container, named('m4a'), true).catch((e) => {
+        // a refused or lost segment fails the same way below; only a stream that can't be packed is worth another go
+        if ((signal && signal.aborted) || !/AAC/.test(e && e.message)) throw e;
+        console.warn('[eclipse] saved as plain AAC', e.message);
+        return null;
+      });
+    }
+    if (size) out = named('m4a');
+    else size = await downloadHls(audio.url, audio.headers, signal, audio.container, out);
   } else {
     size = await store.download(audio.url, out, audio.headers || { 'User-Agent': 'Mozilla/5.0' });
   }

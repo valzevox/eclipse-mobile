@@ -105,6 +105,14 @@ function lyricsTrackDuration() {
   return a && a.currentSrc && Number.isFinite(a.duration) && a.duration > 0 ? Math.round(a.duration) : 0;
 }
 
+const isRawAac = (src) => /\.aac(?:[?#]|$)/i.test(src || '');
+
+// the real length of a raw AAC file on the phone, counted from its frames (0: could not be read)
+async function rawAacSeconds(src) {
+  try { await mixMeasureLength(src); } catch (_) {}
+  return mixLengths.get(src) || 0;
+}
+
 // looks the lyrics up again when they were asked for with another length than what plays now
 function refreshLyricsForAudio(track) {
   if (state.currentTrack !== track || !(state._lyricsLoadedDur >= 0)) return; // -1: not asked yet, they will use the right one
@@ -1999,7 +2007,39 @@ async function readLeadInBytes(src) {
   const out = new Uint8Array(Math.min(size, LEAD_IN_BYTES));
   let at = 0;
   for (const p of parts) { const n = Math.min(p.length, out.length - at); out.set(p.subarray(0, n), at); at += n; if (at >= out.length) break; }
-  return out.buffer;
+  return packedAacHead(out).buffer;
+}
+
+// The songs an iPhone packs into .m4a (mobile/aac-mp4.js) keep their index at the end, so the first bytes alone can't
+// be decoded. A box in front of the sound lists the sizes of the first frames: with it they become plain AAC again.
+// Any other file comes back as it is.
+function packedAacHead(b) {
+  const u32 = (i) => ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0;
+  const tag = (i) => String.fromCharCode(b[i], b[i + 1], b[i + 2], b[i + 3]);
+  if (b.length < 64 || tag(4) !== 'ftyp') return b;
+  const free = u32(0);
+  if (free + 18 > b.length || tag(free + 4) !== 'free' || tag(free + 8) !== 'EAAC') return b;
+  const [profile, rate, channels] = [b[free + 12], b[free + 13], b[free + 14]];
+  const count = (b[free + 16] << 8) | b[free + 17];
+  let at = free + u32(free) + 8; // the sound of the first mdat
+  const parts = [];
+  let total = 0;
+  for (let i = 0; i < count; i++) {
+    const p = free + 18 + i * 2;
+    const size = (b[p] << 8) | b[p + 1];
+    if (at + size > b.length) break;
+    const n = size + 7;
+    const frame = new Uint8Array(n);
+    frame.set([0xFF, 0xF1, (profile << 6) | (rate << 2) | (channels >> 2), ((channels & 3) << 6) | (n >> 11), (n >> 3) & 255, ((n & 7) << 5) | 0x1F, 0xFC]);
+    frame.set(b.subarray(at, at + size), 7);
+    parts.push(frame);
+    total += n;
+    at += size;
+  }
+  const out = new Uint8Array(total);
+  let o = 0;
+  for (const f of parts) { out.set(f, o); o += f.length; }
+  return out;
 }
 
 async function measureLyricsLeadIn(track) {
@@ -2037,10 +2077,13 @@ function lyricsLeadInShift(track, measuredOnly) {
   if (!track || state._leadInFor !== track) return 0;
   const lead = Number(state._leadIn) || 0;
   const info = state._lyricsFor && state._lyricsFor.track === track ? state._lyricsFor : null;
-  if (!info || info.custom || lead < 0.8 || lead > 10) return 0;
-  // lyrics timed to a release as long as this upload were timed with its padding
+  if (!info || info.custom) return 0;
+  // A short silence is the song's own and its lyrics count it already: moved for nothing on every song checked
+  // ("See Tình" 2.6 s, "Âm Thầm Bên Em" 1.6 s, "Thằng Điên" 0.9 s). Only a long one can be padding.
+  if (lead < 3 || lead > 10) return 0;
+  // and it makes the upload longer than the release the lyrics were timed to
   const dur = lyricsTrackDuration();
-  if (info.srcDur > 0 && dur > 0 && Math.abs(dur - info.srcDur) < lead / 2) return 0;
+  if (info.srcDur > 0 && dur > 0 && dur - info.srcDur < lead / 2) return 0;
   return Math.round(lead * 10) / 10;
 }
 

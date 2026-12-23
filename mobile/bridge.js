@@ -4,6 +4,8 @@ const { Capacitor, CapacitorHttp } = require('@capacitor/core');
 const store = require('./shims/store');
 const http = require('./shims/http');
 const fs = require('./shims/fs');
+const { CACHE_DIR: TRACKS_DIR } = require('./shims/platform');
+const { createAacPack } = require('./aac-pack');
 const { enforceCacheLimit } = require('./cache-limit');
 const electronAPI = require('./electron-api');
 const scRoute = require('./sc-route');
@@ -142,10 +144,30 @@ async function fileUrlFor(vpath) {
   return fileUrls.get(vpath);
 }
 
+// iPhone: exact times for YouTube songs (aac-pack.js). Seen before the player's own error handling (capture).
+const aacPack = Capacitor.getPlatform() !== 'ios' ? null : createAacPack({
+  storage: localStorage,
+  fs,
+  store,
+  readFile: async (vpath) => {
+    const res = await pageFetch(await fileUrlFor(vpath));
+    if (!res.ok) throw new Error(`could not read the file (${res.status})`);
+    return new Uint8Array(await res.arrayBuffer());
+  },
+  warn: (msg) => eclipseLog('warn', msg),
+});
+if (aacPack) {
+  globalThis.__eclipsePacksAac = aacPack.on;
+  document.addEventListener('error', (e) => {
+    const a = e.target;
+    if (a && a.tagName === 'AUDIO') aacPack.failed(a.currentSrc, a.error && a.error.code, TRACKS_DIR);
+  }, true);
+}
+
 // Turns an app.js URL like http://127.0.0.1:38472/api/local-track?id=x into something the WebView can load.
 async function resolveLocalUrl(u) {
   const r = await call(u);
-  if (r.file) return fileUrlFor(r.file);
+  if (r.file) return fileUrlFor(aacPack ? await aacPack.forPlaying(r.file) : r.file);
   throw new Error(`no file behind ${u} (${r.status})`);
 }
 

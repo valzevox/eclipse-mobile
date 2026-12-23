@@ -439,7 +439,7 @@ async function pruneDiskCache() {
           }
           continue;
         }
-        if (stat.size < 1000) {
+        if (stat.size < 1000 || (/\.aac$/i.test(file) && files.includes(file.replace(/\.aac$/i, '.webm')))) {
           await fs.promises.unlink(fullPath);
           continue;
         }
@@ -1697,6 +1697,7 @@ async function cacheThumbnailToDisk(cleanId, thumbnailUrl) {
 // priority: 'play' when the listener is waiting for this song (phones play from the cache), otherwise
 // 'background' (caching a song that already plays, or the next one); a background download that failed
 // isn't tried again until its backoff has passed
+const BETTER_FORMAT = 'bestaudio[acodec=opus]';
 const PRECACHE_FORMAT = 'bestaudio[abr<=130]/bestaudio';
 async function downloadTrackToDisk(trackUrl, trackId, platform, meta = {}, priority = 'background', clients = YT_PLAYER_CLIENTS) {
   const cleanId = cleanTrackId(trackId);
@@ -1705,7 +1706,7 @@ async function downloadTrackToDisk(trackUrl, trackId, platform, meta = {}, prior
   if (priority === 'background' && ytdlpQueue.backingOff(`dl:${cleanId}`)) return;
   // a prefetch may already be fetching this song: wait for it instead of reporting it missing
   if (downloadingSet.has(cleanId)) return downloadingPromises.get(cleanId);
-  if (await findCachedFile(cleanId)) return;
+  if (!meta.better && await findCachedFile(cleanId)) return;
   if (downloadingSet.has(cleanId)) return downloadingPromises.get(cleanId);
   downloadingSet.add(cleanId);
 
@@ -1726,7 +1727,8 @@ async function downloadTrackToDisk(trackUrl, trackId, platform, meta = {}, prior
 
   if (target.youtube) args.push('--extractor-args', clients);
   // songs fetched ahead (next in the queue, Trending) come at ~128 kbps: smaller downloads for songs that may never play
-  if (meta.low128) args.push('-f', PRECACHE_FORMAT);
+  if (meta.better) args.push('-f', BETTER_FORMAT);
+  else if (meta.low128) args.push('-f', PRECACHE_FORMAT);
 
   args.push('--', trackUrl);
 
@@ -1830,7 +1832,14 @@ async function prefetchTrack(trackUrl, trackId, platform, meta = null, priority 
   }
   const cacheKey = (cleanId || trackUrl || '').toLowerCase();
   if (!cacheKey || prefetchingSet.size > 2) return;
-  const isCached = (cleanId && await findCachedFile(cleanId)) || streamUrlCache.has(cacheKey) || (cleanId && streamUrlCache.has(cleanId));
+  const file = cleanId ? await findCachedFile(cleanId) : null;
+  // a reserve copy (AAC) of the song that plays next: the Opus file comes beside it and is preferred from then on
+  // (findCachedFile); the old one may be open in the player, so it goes at the next start (pruneDiskCache)
+  if (file && meta && meta.better && STREAM_VIA_CACHE && /\.aac$/i.test(file) && platform !== 'soundcloud') {
+    await downloadTrackToDisk(trackUrl, cleanId, platform, meta, priority);
+    return;
+  }
+  const isCached = file || streamUrlCache.has(cacheKey) || (cleanId && streamUrlCache.has(cleanId));
   if (isCached || prefetchingSet.has(cacheKey)) return;
   if (STREAM_VIA_CACHE) {
     // only pre-download songs the app is about to play (it sends their metadata); skip speculative
@@ -5078,6 +5087,11 @@ async function handleAudioMatch(req, res, parsedUrl) {
 }
 
 async function handleLyrics(req, res, title, artist, allowOnline = true, duration = 0, source = '', videoId = '', playingId = '') {
+  // Lyrics looked up while the length of the song was read wrong (raw AAC files, seconds short) can be those of a shorter
+  // release. True when they were picked for another length than now and are not from a release this long.
+  function lyricsForOtherLength(trackDur, srcDur, duration) {
+    return duration > 0 && trackDur > 0 && srcDur > 0 && Math.abs(duration - trackDur) > 3 && Math.abs(duration - srcDur) > 3;
+  }
   // videoId: the video picked (its own lyrics are kept by it); playingId: what really plays (the official audio
   // in its place), whose lyrics are looked up and saved
   const vid = safeVideoId(videoId);
@@ -5105,6 +5119,13 @@ async function handleLyrics(req, res, title, artist, allowOnline = true, duratio
   if (cached?.promise) cached = undefined;
   // plain text shown only because the synced lyrics did not fit another length: they may fit this one
   if (cached?.fit === 'downgraded' && duration > 0 && Math.abs(duration - (cached.trackDur || 0)) > 1) {
+    lyricsCache.delete(cacheKey);
+    cached = undefined;
+  }
+  // asked again with the right length; what was there stays in reserve
+  let reserve = null;
+  if (cached && !cached.isCustom && allowOnline && lyricsForOtherLength(cached.trackDur, cached.srcDur, duration)) {
+    if (/\[\d{2}:\d{2}/.test(cached.text || '') && lyricsFitTrack(cached.text, duration, cached.srcDur || 0)) reserve = { text: cached.text, source: cached.source || 'cache', srcDur: cached.srcDur };
     lyricsCache.delete(cacheKey);
     cached = undefined;
   }
@@ -5188,6 +5209,8 @@ async function handleLyrics(req, res, title, artist, allowOnline = true, duratio
           console.log(`lyrics cache rejected ${title} last=${lastT.toFixed(1)}s track=${duration}s`);
           try { await fs.promises.unlink(fetchedLyricsPath); } catch (_) {}
           try { if (fs.existsSync(metaPath)) await fs.promises.unlink(metaPath); } catch (_) {}
+        } else if (isSyncedDisk && allowOnline && lyricsForOtherLength(Number(meta.trackDur), srcDur, duration)) {
+          reserve = { text: diskLyrics, source: 'cache', srcDur };
         } else {
           const cFit = duration > 0 ? 'ok' : 'no-duration';
           if (lyricsCache.get(cacheKey) === inFlightEntry) {
@@ -5351,6 +5374,7 @@ async function handleLyrics(req, res, title, artist, allowOnline = true, duratio
       }
     }
 
+    if (reserve && !/\[\d{2}:\d{2}/.test(rawLyrics || '')) return sendLyrics(reserve.text, false, reserve.source, 'ok', reserve.srcDur);
     if (rawLyrics && rawLyrics.trim().length > 0) {
       // a lookup replaced by a newer one (another length) must not save over it
       if (lyricsCache.get(cacheKey) === inFlightEntry && successfulBackend && successfulBackend !== 'genius' && /\[\d{2}:\d{2}/.test(rawLyrics)) {
@@ -8778,7 +8802,7 @@ const server = http.createServer(guardHandler(async (req, res) => {
     const trackId = parsedUrl.query.id || '';
     const platform = parsedUrl.query.platform || 'youtube';
     const q = parsedUrl.query;
-    prefetchTrack(trackUrl, trackId, platform, q.title ? { title: q.title, artist: q.artist || '', duration: Number(q.duration) || 0, thumbnail: q.thumbnail || '', low128: q.quality === '128' } : null, q.next === '1' ? 'normal' : 'background');
+    prefetchTrack(trackUrl, trackId, platform, q.title ? { title: q.title, artist: q.artist || '', duration: Number(q.duration) || 0, thumbnail: q.thumbnail || '', low128: q.quality === '128', better: q.better === '1' } : null, q.next === '1' ? 'normal' : 'background');
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ success: true }));
   }
@@ -9002,7 +9026,7 @@ const server = http.createServer(guardHandler(async (req, res) => {
       const files = await fs.promises.readdir(CACHE_DIR);
       const audioExtRegex = /\.(opus|webm|m4a|mp3|aac)$/i;
       for (const file of files) {
-        if (audioExtRegex.test(file) && !file.includes('.temp.')) {
+        if (audioExtRegex.test(file) && !file.includes('.temp.') && !(/\.aac$/i.test(file) && files.includes(file.replace(/\.aac$/i, '.webm')))) {
           const cleanId = file.replace(audioExtRegex, '');
           const stat = await fs.promises.stat(path.join(CACHE_DIR, file));
           totalBytes += stat.size;
