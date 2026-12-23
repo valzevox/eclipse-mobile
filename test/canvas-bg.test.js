@@ -146,3 +146,15 @@ test('Chinese, Japanese and Korean names are names: matched, and asked for in a 
   assert.equal((await l.lookup('告白氣球', '周杰倫', '')).canvasUrl, 'https://v/a.m4v');
   assert.match(asked[0], /country=TW/);
 });
+
+test('an upright clip is made smaller on a wide screen, a wide one still fills it', () => {
+  const { isTallClip } = require('../src/renderer/features/canvas-bg.js');
+  assert.equal(isTallClip(720, 1280), true);
+  assert.equal(isTallClip(1080, 1080), true);
+  assert.equal(isTallClip(1920, 1080), false);
+  assert.equal(isTallClip(0, 0), false);
+  const css = require('fs').readFileSync(require('path').join(__dirname, '../mobile/mobile.css'), 'utf8');
+  const at = css.indexOf('@media (min-aspect-ratio: 4/5)');
+  assert.ok(at > 0);
+  assert.match(css.slice(at, at + 400), /tall-clip \.canvas-video-bg \{[^}]*width: min\(100%, 112\.5vh\)/);
+});

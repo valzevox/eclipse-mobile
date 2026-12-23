@@ -1458,6 +1458,17 @@ html.is-mobile #right-panel > .np-canvas .canvas-video-bg {
 html.is-mobile #right-panel > .np-canvas.has-video .canvas-video-bg { opacity: .85; }
 /* hidden, not only see-through: a see-through layer still holds its whole blurred picture */
 html.is-mobile #right-panel > .np-canvas.has-video .np-canvas-cover { opacity: 0; animation: none; visibility: hidden; will-change: auto; }
+/* an upright clip on a wide screen (any phone sideways, tablets, an opened foldable): filling the width showed a quarter
+   of it, faces cut off. 112.5vh wide = half of a 9:16 clip is seen, a little above its middle, where the faces are; the edges
+   melt into the colours of the cover. The user wanted it only a little smaller: the whole clip was a narrow strip. */
+@media (min-aspect-ratio: 4/5) {
+  html.is-mobile #right-panel > .np-canvas.tall-clip .canvas-video-bg {
+    left: 50%; right: auto; width: min(100%, 112.5vh); transform: translateX(-50%); object-position: 50% 20%;
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 16%, #000 84%, transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 16%, #000 84%, transparent);
+  }
+  html.is-mobile #right-panel > .np-canvas.tall-clip.has-video .np-canvas-cover { opacity: .8; visibility: visible; filter: blur(90px); }
+}
 @keyframes np-canvas-drift { from { transform: translate(-4%, -3%) scale(1.08); } to { transform: translate(4%, 3%) scale(1.18); } }
 html.is-mobile body.perf #right-panel > .np-canvas .np-canvas-cover,
 html.is-mobile.force-reduced-motion #right-panel > .np-canvas .np-canvas-cover { animation: none !important; }

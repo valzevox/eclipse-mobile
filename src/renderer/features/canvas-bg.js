@@ -37,6 +37,9 @@
   // back to the start once the first LOOP_S seconds (or a shorter video) have played
   const loopBack = (t, dur) => t >= Math.min(LOOP_S, Number.isFinite(dur) && dur > 0 ? dur - 0.25 : LOOP_S);
 
+  // an upright clip (or a square one): filling a wide screen with it showed only a strip of its middle
+  const isTallClip = (w, h) => w > 0 && h > 0 && w < h * 1.2;
+
   function trackKey(t) {
     if (!t) return '';
     return `${t.id || ''}|${(t.title || '').toLowerCase()}|${(t.artist || '').toLowerCase()}`;
@@ -57,7 +60,7 @@
   // song, and only at the moment it would play: sheet open, video allowed on this phone and connection, hls.js there
   const askMv = (s) => !!s.move && !!s.fits && !!s.network && !!s.hls && !s.hasVideo && s.mv === 'wanted';
 
-  const core = { askMv, videoFits, isOn, wifiOnly, networkAllows, shouldMove, loopBack, trackKey, canLookUp, canvasQuery, LOOP_S, RELEASE_MS, KEY_ON, KEY_WIFI };
+  const core = { isTallClip, askMv, videoFits, isOn, wifiOnly, networkAllows, shouldMove, loopBack, trackKey, canLookUp, canvasQuery, LOOP_S, RELEASE_MS, KEY_ON, KEY_WIFI };
   if (typeof module !== 'undefined' && module.exports) module.exports = core;
   if (typeof document === 'undefined') return;
 
@@ -108,6 +111,10 @@
     video.preload = 'none';
     video.addEventListener('timeupdate', () => { if (loopBack(video.currentTime, video.duration)) video.currentTime = 0; });
     video.addEventListener('ended', () => { video.currentTime = 0; video.play().catch(() => {}); });
+    // mobile.css makes such a clip smaller when the screen is wide
+    const shape = () => layer && layer.classList.toggle('tall-clip', isTallClip(video.videoWidth, video.videoHeight));
+    video.addEventListener('loadedmetadata', shape);
+    video.addEventListener('resize', shape);
     video.addEventListener('playing', () => layer && layer.classList.add('has-video'));
     video.addEventListener('error', () => { if (video.getAttribute('src') || hls) videoFailed(); });
     layer.appendChild(cover);
