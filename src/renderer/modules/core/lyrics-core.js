@@ -98,6 +98,20 @@ function wireBtnTvKaraoke() {
   }
   if (el.tvKaraoke) {
     el.tvKaraoke.addEventListener('mousemove', resetTvIdleTimer);
+    // while a clip plays alone the buttons are hidden: the first touch brings them back and must not press the one
+    // that happens to be under the finger (the click comes after the button is visible again)
+    let wakeTouch = false;
+    el.tvKaraoke.addEventListener('pointerdown', () => {
+      const c = el.tvKaraoke.classList;
+      wakeTouch = c.contains('tv-idle') && c.contains('tv-nolyrics') && document.body.classList.contains('canvas-video');
+      resetTvIdleTimer();
+    }, true);
+    el.tvKaraoke.addEventListener('click', (e) => {
+      if (!wakeTouch) return;
+      wakeTouch = false;
+      e.preventDefault();
+      e.stopPropagation();
+    }, true);
   }
 }
 

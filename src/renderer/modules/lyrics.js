@@ -806,10 +806,10 @@ function resetTvIdleTimer() {
   tvIdleTimer = setTimeout(() => {
     const tvkPanel = document.getElementById('tvk-panel');
     if (tvkPanel && tvkPanel.classList.contains('open')) return;
-    if (state.isTvKaraokeOpen && el.tvKaraoke) {
+    if (state.isTvKaraokeOpen && el.tvKaraoke && state.isPlaying) {
       el.tvKaraoke.classList.add('tv-idle');
     }
-  }, 3000);
+  }, 5000);
 }
 
 function syncTvBanner() {
@@ -960,14 +960,38 @@ function syncTvLayout(forcedNoLyrics) {
   }
 }
 
+// "ARTIST | SONG | OFFICIAL MUSIC VIDEO" was cut off before the song's name: the fullscreen page shows the song and
+// the artist. A name that would lose what makes it another version (remix, lofi, live...) stays as it is
+function fullscreenNames(track) {
+  const title = (track && track.title) || '';
+  const artist = (track && track.artist) || '';
+  const M = window.EclipseLyricsMatch;
+  if (!title || !M || typeof M.parseForLyrics !== 'function') return { title, artist };
+  let p = null;
+  try { p = M.parseForLyrics(title, artist); } catch (e) {}
+  const short = p && p.titles && p.titles[0];
+  if (!short || short === title || p.alt) return { title, artist };
+  const kinds = (s) => (s.toLowerCase().match(/remix|lo[\s-]?fi|live|cover|acoustic|karaoke|instrumental|beat|speed|slowed|sped|nightcore|version|ver\.|mashup|demo|edit|piano|reverb|8d/g) || []).length;
+  if (kinds(title) > kinds(short)) return { title, artist };
+  return { title: short, artist: (p.artists && p.artists[0]) || artist };
+}
+
+// lists use small covers (320 px, or 60 px from the music service): here one fills the screen
+function bigCoverUrl(url) {
+  return String(url || '')
+    .replace(/^(https:\/\/i\.ytimg\.com\/vi\/[^/]+)\/(?:mq|hq|sd)?default\.jpg.*$/, '$1/hq720.jpg')
+    .replace(/^(https:\/\/(?:yt3|lh3)\.[^=]+)=w\d+-h\d+/, '$1=w720-h720');
+}
+
 function updateTvKaraokeMeta() {
   const curTrack = state.currentTrack;
   const trackKey = curTrack ? `${curTrack.id || ''}:${curTrack.title || ''}:${curTrack.artist || ''}` : '';
   const isNew = trackKey !== lastTvMetaTrackKey;
   lastTvMetaTrackKey = trackKey;
 
-  const titleText = (curTrack && curTrack.title) || 'No track';
-  const artistText = (curTrack && curTrack.artist) || '';
+  const names = fullscreenNames(curTrack);
+  const titleText = names.title || 'No track';
+  const artistText = names.artist;
 
   if (el.tvKaraokeTitle) {
     if (isNew && el.tvKaraokeTitle.textContent !== titleText) {
@@ -1002,26 +1026,24 @@ function updateTvKaraokeMeta() {
     if (thumb) {
       if (coverEl.dataset.currentThumb !== thumb) {
         coverEl.dataset.currentThumb = thumb;
+        const show = (url) => {
+          if (coverEl.dataset.currentThumb !== thumb) return;
+          coverEl.style.opacity = '0';
+          coverEl.style.transform = 'scale(0.96)';
+          setTimeout(() => {
+            if (coverEl.dataset.currentThumb !== thumb) return;
+            coverEl.src = url;
+            coverEl.style.display = 'block';
+            coverEl.style.opacity = '1';
+            coverEl.style.transform = 'scale(1)';
+          }, 120);
+        };
+        const big = bigCoverUrl(thumb);
         const preImg = new Image();
-        preImg.onload = () => {
-          if (coverEl.dataset.currentThumb === thumb) {
-            coverEl.style.opacity = '0';
-            coverEl.style.transform = 'scale(0.96)';
-            setTimeout(() => {
-              coverEl.src = thumb;
-              coverEl.style.display = 'block';
-              coverEl.style.opacity = '1';
-              coverEl.style.transform = 'scale(1)';
-            }, 120);
-          }
-        };
-        preImg.onerror = () => {
-          coverEl.src = thumb;
-          coverEl.style.display = 'block';
-          coverEl.style.opacity = '1';
-          coverEl.style.transform = 'scale(1)';
-        };
-        preImg.src = thumb;
+        // YouTube answers a size it does not have with a grey 120 x 90 picture
+        preImg.onload = () => show(preImg.naturalWidth > 120 ? big : thumb);
+        preImg.onerror = () => show(thumb);
+        preImg.src = big;
       }
     } else {
       coverEl.dataset.currentThumb = '';
@@ -1096,7 +1118,7 @@ async function updateTvkOutput() {
 
   const finalName = deviceName || T('Default output');
   nameEl.textContent = finalName;
-  if (outputContainer) outputContainer.title = finalName;
+  if (outputContainer) { outputContainer.title = finalName; outputContainer.classList.toggle('is-default', !deviceName); }
 
   if (batteryEl && batteryPctEl && batteryLevelEl) {
     if (batteryLevel !== null && !isNaN(batteryLevel) && batteryLevel >= 0) {
@@ -1138,6 +1160,7 @@ function openTvKaraoke() {
   syncTvBanner();
   syncTvLayout();
   el.tvKaraoke.classList.remove('hidden');
+  document.body.classList.add('tvk-open'); // the moving background comes along (features/canvas-bg.js)
   syncTvkAmbientPlayback();
   applyTvk();
   syncTvkUI();
@@ -1190,6 +1213,7 @@ function closeTvKaraoke() {
   }
   el.tvKaraoke.classList.remove('tv-idle');
   el.tvKaraoke.classList.add('hidden');
+  document.body.classList.remove('tvk-open');
   syncTvkAmbientPlayback();
 
   const targetParent = (lyricsContainerParent && lyricsContainerParent.isConnected)
@@ -1762,6 +1786,7 @@ function setTvkAmbient(on) {
   const tv = el.tvKaraoke || document.getElementById('tv-karaoke');
   if (!tv) return;
   tv.classList.toggle('tvk-ambient-on', !!on);
+  if (window.EclipseCanvas) window.EclipseCanvas.sync();
   if (on) syncTvkAmbientBg();
 }
 

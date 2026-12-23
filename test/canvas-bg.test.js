@@ -132,7 +132,7 @@ test('wired into the app: settings, script, server route, one video, battery rul
   assert.match(js, /visibilitychange/);
   assert.match(js, /removeAttribute\('src'\)/);
   const css = read('mobile', 'mobile.css');
-  assert.match(css, /#right-panel > \.np-canvas \{/);
+  assert.match(css, /:is\(#right-panel, #tv-karaoke\) > \.np-canvas \{/);
 });
 
 test('Chinese, Japanese and Korean names are names: matched, and asked for in a store that writes them so', async () => {

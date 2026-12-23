@@ -3,7 +3,7 @@
 // sp-canvas.js, needs a Spotify sign-in), then the YouTube music video. The server's /api/canvas (src/server/canvas-lookup.js) finds a music-video preview on iTunes; without one the
 // cover itself drifts slowly. Phones pay for every moving pixel, so:
 //  - ONE <video> for the whole app, muted, looping only its first 8 s (previews are 30 s at 1080p, ~20 MB);
-//  - it moves only while the full player is open (body.np-open), the app is visible, not in Performance mode,
+//  - it moves only while the full player (body.np-open) or the fullscreen page (body.tvk-open) is open, the app is visible, not in Performance mode,
 //    without Reduce motion and with the battery above 15% (or charging);
 //  - a paused video still holds its decoder (~30-40 MB): after 5 s unseen its src is dropped (the url is kept and
 //    loaded again when the sheet opens);
@@ -60,7 +60,11 @@
   // song, and only at the moment it would play: sheet open, video allowed on this phone and connection, hls.js there
   const askMv = (s) => !!s.move && !!s.fits && !!s.network && !!s.hls && !s.hasVideo && s.mv === 'wanted';
 
-  const core = { isTallClip, askMv, videoFits, isOn, wifiOnly, networkAllows, shouldMove, loopBack, trackKey, canLookUp, canvasQuery, LOOP_S, RELEASE_MS, KEY_ON, KEY_WIFI };
+  // the fullscreen page covers the sheet, so the one layer moves there. A picture of the user's own (the song's
+  // banner, a custom background: no .tvk-ambient-on) keeps its place, and the clip rests behind it
+  const canvasHost = (s) => (s.tv ? (s.ownArt ? '' : 'tv-karaoke') : 'right-panel');
+
+  const core = { canvasHost, isTallClip, askMv, videoFits, isOn, wifiOnly, networkAllows, shouldMove, loopBack, trackKey, canLookUp, canvasQuery, LOOP_S, RELEASE_MS, KEY_ON, KEY_WIFI };
   if (typeof module !== 'undefined' && module.exports) module.exports = core;
   if (typeof document === 'undefined') return;
 
@@ -115,11 +119,18 @@
     const shape = () => layer && layer.classList.toggle('tall-clip', isTallClip(video.videoWidth, video.videoHeight));
     video.addEventListener('loadedmetadata', shape);
     video.addEventListener('resize', shape);
-    video.addEventListener('playing', () => layer && layer.classList.add('has-video'));
+    video.addEventListener('playing', () => showClip(true));
     video.addEventListener('error', () => { if (video.getAttribute('src') || hls) videoFailed(); });
     layer.appendChild(cover);
     layer.appendChild(video);
     panel.insertBefore(layer, panel.firstChild);
+  }
+
+  // body.canvas-video: the fullscreen page makes room for the clip (styles.css)
+  function showClip(on) {
+    if (!layer) return;
+    layer.classList.toggle('has-video', on);
+    document.body.classList.toggle('canvas-video', on);
   }
 
   function releaseDecoder() {
@@ -130,13 +141,13 @@
     video.removeAttribute('src');
     video.load();
     loaded = false;
-    if (layer) layer.classList.remove('has-video');
+    showClip(false);
   }
 
   // a video that cannot play: forget it for this song, the cover stays
   function dropVideo() {
     if (hls) { try { hls.destroy(); } catch (e) {} hls = null; }
-    if (layer) layer.classList.remove('has-video');
+    showClip(false);
     videoUrl = '';
     videoKind = '';
     videoFrom = '';
@@ -227,9 +238,14 @@
 
   function state() {
     const body = document.body.classList;
+    const tv = body.contains('tvk-open');
+    const page = tv && document.getElementById('tv-karaoke');
+    const ownArt = !!page && !page.classList.contains('tvk-ambient-on');
     return {
       on: isOn(read(KEY_ON)),
-      open: body.contains('np-open'),
+      open: tv ? !ownArt : body.contains('np-open'),
+      tv,
+      ownArt,
       hidden: document.hidden,
       perf: body.contains('perf'),
       reduced: document.documentElement.classList.contains('force-reduced-motion') || !!(reducedQuery && reducedQuery.matches),
@@ -248,7 +264,11 @@
     if (b2) { b2.classList.toggle('active', w); b2.setAttribute('aria-pressed', String(w)); }
     const row = document.getElementById('setting-canvas-wifi');
     if (row) row.classList.toggle('is-disabled', !on);
+    const b3 = document.getElementById('btn-tvk-canvas');
+    if (b3) { b3.classList.toggle('active', on); b3.setAttribute('aria-pressed', String(on)); }
     if (!layer) return;
+    const host = document.getElementById(canvasHost(s));
+    if (host && layer.parentNode !== host) host.insertBefore(layer, host.firstChild);
     layer.classList.toggle('off', !on);
     const move = shouldMove(s);
     layer.classList.toggle('moving', move);
@@ -263,6 +283,7 @@
       const p = video.play();
       if (p && p.catch) p.catch(() => {});
     } else if (video && loaded) {
+      if (!on) { releaseDecoder(); return; } // switched off: the cover comes back at once
       video.pause();
       if (!releaseTimer) releaseTimer = setTimeout(releaseDecoder, RELEASE_MS);
     }
@@ -332,12 +353,14 @@
   function start() {
     build();
     const on = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener('click', fn); };
-    on('btn-canvas-bg', () => {
+    const flip = () => {
       const next = !isOn(read(KEY_ON));
       write(KEY_ON, next ? '1' : '0');
       if (next) { const k = key; key = ''; const c = root.EclipseCore; onTrack(c && c.state && c.state.currentTrack); if (!key) key = k; }
       sync();
-    });
+    };
+    on('btn-canvas-bg', flip);
+    on('btn-tvk-canvas', flip);
     on('btn-canvas-wifi', () => { write(KEY_WIFI, wifiOnly(read(KEY_WIFI)) ? '0' : '1'); sync(); });
     root.addEventListener('eclipse:track', (e) => onTrack(e.detail));
     const watch = new MutationObserver(sync);
