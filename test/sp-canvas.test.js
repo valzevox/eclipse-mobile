@@ -196,3 +196,25 @@ test('Korean and Chinese names match on Spotify too', () => {
   assert.ok(sameSong({ title: '告白氣球', artist: '周杰倫' }, { title: '告白气球', artists: ['周杰伦'] }));
   assert.ok(sameSong({ title: '光年之外', artist: 'G.E.M. 鄧紫棋' }, { title: '光年之外', artists: ['G.E.M.'] }));
 });
+
+// A real answer is over 127 bytes, so its length takes a byte that is no UTF-8. iPhone's text answer was then empty, which
+// read as "no clip", and every background came from YouTube.
+test('the clip lookup gets its bytes whole, on iPhone too', async () => {
+  const { createFetchBytes } = require('../mobile/fetch-bytes');
+  const long = (no, bytes) => [((no << 3) | 2), (bytes.length & 0x7f) | 0x80, bytes.length >> 7, ...bytes];
+  const uri = 'spotify:track:2HRqTpkrJO5ggZyyK6NPWz';
+  const clip = 'https://canvaz.scdn.co/upload/artist/2HRqTpkrJO5ggZyyK6NPWz/video/' + 'a'.repeat(32) + '.cnvs.mp4';
+  const answer = Uint8Array.from(long(1, [...fld(2, str(clip)), 0x20, 1, ...fld(5, str(uri))]));
+  assert.throws(() => new TextDecoder('utf-8', { fatal: true }).decode(answer), 'not text');
+  let sent = null;
+  // the iPhone side: text answers that are not UTF-8 have no data, array buffers come as base64
+  const iphone = async (o) => { sent = o; return { status: 200, headers: {}, data: o.responseType === 'arraybuffer' ? Buffer.from(answer).toString('base64') : undefined }; };
+  const make = (fetchBytes) => new SpCanvas({ client: { connect: async () => ({ accessToken: 'x', clientToken: 'y' }) }, fetch: async () => { throw new Error('not for the clip lookup'); }, fetchBytes });
+  assert.strictEqual((await make(createFetchBytes(iphone)).lookup({ spDc: 'c', id: 'sp_2HRqTpkrJO5ggZyyK6NPWz' })).url, clip);
+  assert.deepStrictEqual([sent.dataType, ...Buffer.from(sent.data)], ['text', ...encodeCanvasRequest(uri)]);
+  await createFetchBytes(iphone)('https://x', { method: 'POST', body: Uint8Array.from([1, 200]) });
+  assert.deepStrictEqual([sent.dataType, ...Buffer.from(sent.data, 'base64')], ['file', 1, 200]);
+  const refused = make(createFetchBytes(async () => ({ status: 503, data: 'busy' })));
+  assert.deepStrictEqual(await refused.lookup({ spDc: 'c', id: 'sp_2HRqTpkrJO5ggZyyK6NPWz' }), { url: null, failed: true });
+  assert.match(fs.readFileSync(path.join(__dirname, '../src/server/server.js'), 'utf8'), /__eclipseFetchBytes \|\| fetch/);
+});

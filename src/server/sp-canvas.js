@@ -108,6 +108,7 @@ class SpCanvas {
   // opts = { fetch(url, init), client: ExternalWebClient, cacheSize }
   constructor(opts) {
     this.fetch = opts.fetch;
+    this.fetchBytes = opts.fetchBytes || opts.fetch; // for the clip lookup, whose answer is not text (mobile/fetch-bytes.js)
     this.client = opts.client;
     this.prepare = opts.prepare || (async () => {}); // (spDc) before a token is asked for: the phone's cookie jar
     this.onLive = opts.onLive || (async () => {});   // (spDc) Spotify accepted the sign-in
@@ -236,7 +237,7 @@ class SpCanvas {
       const session = await this._connect(spDc);
       const uris = spId ? [`spotify:track:${spId[1]}`] : await this._find(session, title, artist);
       if (!uris.length) { const none = { url: null }; this._remember(key, none); return none; }
-      const r = await this.fetch(CANVAS_ENDPOINT, { method: 'POST', headers: { 'User-Agent': UA, Authorization: `Bearer ${session.accessToken}`, 'Client-Token': session.clientToken, 'Content-Type': 'application/x-protobuf', Accept: 'application/protobuf' }, body: encodeCanvasRequest(uris) });
+      const r = await this.fetchBytes(CANVAS_ENDPOINT, { method: 'POST', headers: { 'User-Agent': UA, Authorization: `Bearer ${session.accessToken}`, 'Client-Token': session.clientToken, 'Content-Type': 'application/x-protobuf', Accept: 'application/protobuf' }, body: encodeCanvasRequest(uris) });
       if (!r.ok) throw Object.assign(new Error(`canvas ${r.status}`), { status: r.status });
       const list = decodeCanvasResponse(new Uint8Array(await r.arrayBuffer()));
       const videos = list.filter((c) => c.type !== 0 && /\.mp4(\?|$)/.test(c.url));

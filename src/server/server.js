@@ -6293,7 +6293,7 @@ async function handleSpAccountRoute(req, res, parsedUrl) {
 // Spotify's looping video for a song (sp-canvas.js), asked by the page after iTunes, before the YouTube MV; needs the open
 // profile's Spotify web session. Answers { success, url }: url null = none, success false = no answer (try again), reason 'expired' = sign in again.
 // The saved "expired" mark is not trusted here: it was once set by mistake and then kept Spotify out for good.
-const spCanvas = new SpCanvas({ fetch: (u, init) => fetch(u, init), client: spWeb, prepare: (spDc) => spWebJar(spDc), onLive: (spDc) => spSignInWorks(spSession && spSession.spDc === spDc ? spSession : null), hashFile: path.join(DATA_DIR, 'sp-search-hash.json') });
+const spCanvas = new SpCanvas({ fetch: (u, init) => fetch(u, init), fetchBytes: (u, init) => (globalThis.__eclipseFetchBytes || fetch)(u, init), client: spWeb, prepare: (spDc) => spWebJar(spDc), onLive: (spDc) => spSignInWorks(spSession && spSession.spDc === spDc ? spSession : null), hashFile: path.join(DATA_DIR, 'sp-search-hash.json') });
 async function handleSpCanvas(res, q) {
   const send = (obj) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
   await loadSpSession();

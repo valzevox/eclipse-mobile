@@ -7,6 +7,7 @@ const fs = require('./shims/fs');
 const { enforceCacheLimit } = require('./cache-limit');
 const electronAPI = require('./electron-api');
 const scRoute = require('./sc-route');
+const { createFetchBytes } = require('./fetch-bytes');
 
 // ---- error log ("Fehlerlog teilen" in Settings): last 300 warnings/errors, kept across restarts ----
 const LOG_KEY = 'eclipse_debug_log';
@@ -73,6 +74,9 @@ globalThis.__eclipseFetch = async (input, init) => {
   const deadline = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`request timed out: ${url.slice(0, 80)}`)), REQUEST_DEADLINE_MS + 1000); });
   try { return await Promise.race([request, deadline]); } finally { clearTimeout(timer); }
 };
+
+// answers that are not text (fetch-bytes.js); the browser test page has no native side and uses plain fetch
+if (Capacitor.isNativePlatform()) globalThis.__eclipseFetchBytes = createFetchBytes((o) => CapacitorHttp.request(o), REQUEST_DEADLINE_MS);
 
 // Opens a web page the way a browser does. fetch() may not set Sec-Fetch-* headers (the WebView drops them, and a
 // request with Upgrade-Insecure-Requests failed outright), so this one skips fetch and asks the native plugin.
