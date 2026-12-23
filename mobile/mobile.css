@@ -1461,7 +1461,7 @@ html.is-mobile :is(#right-panel, #tv-karaoke) > .np-canvas.has-video .canvas-vid
 html.is-mobile #right-panel > .np-canvas.has-video::after {
   background: linear-gradient(180deg, rgba(0, 0, 0, .28) 0%, rgba(0, 0, 0, .22) 45%, rgba(0, 0, 0, .55) 100%);
 }
-html.is-mobile body.canvas-video:not(.theme-light) #right-panel .lyric-line:not(.active) { opacity: max(.42, calc(.7 - var(--dist, 0) * .07)) !important; }
+html.is-mobile body.canvas-video:not(.theme-light) #right-panel .lyric-line:not(.active) { opacity: max(.26, calc(.54 - var(--dist, 0) * .08)) !important; }
 html.is-mobile body.canvas-video:not(.theme-light) #right-panel .lyric-line:not(.active) .lyric-fill { --lyric-unsung: #fff; --lyric-unsung-fb: #fff; }
 /* hidden, not only see-through: a see-through layer still holds its whole blurred picture */
 html.is-mobile :is(#right-panel, #tv-karaoke) > .np-canvas.has-video .np-canvas-cover { opacity: 0; animation: none; visibility: hidden; will-change: auto; }
@@ -1491,7 +1491,6 @@ html.is-mobile #tv-karaoke:not(.tv-nolyrics) > .np-canvas::after { background: l
    shadow. drop-shadow, not text-shadow: the words are drawn with background-clip: text, which a text-shadow covers */
 html.is-mobile #tv-karaoke > .np-canvas.has-video::after { content: none; }
 html.is-mobile body.canvas-video #tv-karaoke .lyric-line { filter: drop-shadow(0 0 1px rgba(0, 0, 0, .7)) drop-shadow(0 1px 5px rgba(0, 0, 0, .8)) !important; }
-html.is-mobile body.canvas-video #tv-karaoke .lyric-line:not(.active) { opacity: .82 !important; }
 html.is-mobile body.canvas-video #tv-karaoke :is(.tv-karaoke-meta, .tvk-progress-row, .control-btn svg) { filter: drop-shadow(0 0 1px rgba(0, 0, 0, .7)) drop-shadow(0 1px 5px rgba(0, 0, 0, .75)); }
 html.is-mobile body.canvas-video #tv-karaoke :is(.tv-karaoke-artist, .time-label) { color: #fff; }
 html.is-mobile body.canvas-video #tv-karaoke .tvk-progress-row .sl-inactive { background: rgba(255, 255, 255, .5); }

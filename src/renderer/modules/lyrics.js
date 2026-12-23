@@ -1045,18 +1045,20 @@ function updateTvKaraokeMeta() {
     if (thumb) {
       if (coverEl.dataset.currentThumb !== thumb) {
         coverEl.dataset.currentThumb = thumb;
+        let shown = false;
         const show = (url) => {
-          if (coverEl.dataset.currentThumb !== thumb) return;
+          if (shown || coverEl.dataset.currentThumb !== thumb) return;
+          shown = true;
           coverEl.style.opacity = '0';
           coverEl.style.transform = 'scale(0.96)';
           setTimeout(() => {
             if (coverEl.dataset.currentThumb !== thumb) return;
             coverEl._tried = null;
             coverEl.onerror = () => { if (coverEl.getAttribute('src')) fullscreenCoverFailed(coverEl); };
+            // seen only once it is there: a slow or dead one showed the broken-picture sign
+            coverEl.onload = () => { coverEl.style.opacity = '1'; coverEl.style.transform = 'scale(1)'; };
             coverEl.src = url;
             coverEl.style.display = 'block';
-            coverEl.style.opacity = '1';
-            coverEl.style.transform = 'scale(1)';
           }, 120);
         };
         const big = bigCoverUrl(thumb);
@@ -1065,6 +1067,8 @@ function updateTvKaraokeMeta() {
         preImg.onload = () => show(preImg.naturalWidth > 120 ? big : thumb);
         preImg.onerror = () => show(thumb);
         preImg.src = big;
+        // no answer: the picture of the video meanwhile (or the small one)
+        setTimeout(() => show(/^[\w-]{11}$/.test(String(curTrack.id || '')) ? `https://i.ytimg.com/vi/${curTrack.id}/hqdefault.jpg` : thumb), 2500);
       }
     } else {
       coverEl.dataset.currentThumb = '';

@@ -5959,6 +5959,8 @@ body.intensity-zero .lyric-word.active-word { opacity: 1; color: var(--md-sys-co
 .tvk-progress-row .time-label { grid-area: now; width: auto; text-align: start; font-size: 12px; color: rgba(255, 255, 255, 0.76); font-variant-numeric: tabular-nums; }
 .tvk-progress-row #tvk-time-duration { grid-area: end; text-align: end; }
 
+.tv-cover[src=""] { visibility: hidden; }
+
 /* no lyrics and no clip: the cover is the picture */
 body:not(.canvas-video) .tv-karaoke.tv-nolyrics .tv-cover {
   grid-area: main;
@@ -5974,7 +5976,8 @@ body:not(.canvas-video) .tv-karaoke.tv-nolyrics .tv-info { grid-column: 1 / -1; 
 .tv-karaoke.tv-nolyrics .tv-karaoke-artist { font-size: calc(16px * var(--font-scale, 1)); }
 
 /* lines not sung yet were faded twice (the line and its words) and could not be read over a clip */
-.tv-karaoke-content .lyric-line:not(.active) { opacity: 0.55 !important; filter: none !important; }
+/* --dist = lines away from the one being sung: always fainter than its words still to come (.5), fading outwards */
+.tv-karaoke-content .lyric-line:not(.active) { opacity: max(.2, calc(.5 - var(--dist, 1) * .08)) !important; filter: none !important; }
 .tv-karaoke-content .lyric-line:not(.active) .lyric-fill { --lyric-unsung: #fff; --lyric-unsung-fb: #fff; }
 .tv-karaoke-content .lyric-line.active { opacity: 1 !important; }
 .tv-karaoke-content .lyric-line.active .lyric-fill { --lyric-unsung: rgba(255, 255, 255, 0.5); --lyric-unsung-fb: rgba(255, 255, 255, 0.5); }

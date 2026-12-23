@@ -71,3 +71,8 @@ test('a cover that does not load is replaced, then hidden, never shown broken', 
   failed(img);
   assert.equal(img.style.display, 'none');
 });
+
+test('lines not sung yet fade with their distance, with a clip behind them too', () => {
+  assert.match(read('src/renderer/styles.css'), /\.tv-karaoke-content \.lyric-line:not\(\.active\) \{ opacity: max\(\.2, calc\(\.5 - var\(--dist/);
+  assert.doesNotMatch(read('mobile/mobile.css'), /#tv-karaoke \.lyric-line:not\(\.active\) \{ opacity/, 'one flat brightness made them as bold as the line being sung');
+});
