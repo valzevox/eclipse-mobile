@@ -82,6 +82,9 @@
   let retryTimer = 0;
   const MAX_FAILS = 2;
   const RETRY_MS = 15000;
+  const SP_TRIES = 3;
+  const SP_WAIT_MS = 2000;
+  let toldExpired = false;
   let hls = null;
   const hlsOk = () => !!(root.Hls && typeof root.Hls.isSupported === 'function' && root.Hls.isSupported());
 
@@ -257,19 +260,33 @@
     }
   }
 
-  // second choice: Spotify's Canvas (a 720p clip of a few seconds). The server answers at once with no url when this
-  // profile has no Spotify web session; without a clip the music video is wanted
+  // second choice: Spotify's Canvas (a 720p clip of a few seconds). The music video is wanted only once Spotify said it
+  // has no clip (or there is no sign-in): a request that got no answer is asked again first, SP_TRIES times in all
   async function askSpotify(t, mine) {
     const c = root.EclipseCore;
     let url = '';
-    try {
-      const r = await fetch(`${c.base()}/api/canvas-sp?id=${encodeURIComponent(t.id || '')}&title=${encodeURIComponent(t.title || '')}&artist=${encodeURIComponent(t.artist || '')}`);
-      const j = r.ok ? await r.json() : null;
-      url = (j && j.url) || '';
-    } catch (e) {}
-    if (mine !== asked) return;
+    for (let i = 0; i < SP_TRIES; i++) {
+      if (i) await new Promise((r) => setTimeout(r, SP_WAIT_MS));
+      if (mine !== asked) return;
+      let j = null;
+      try {
+        const r = await fetch(`${c.base()}/api/canvas-sp?id=${encodeURIComponent(t.id || '')}&title=${encodeURIComponent(t.title || '')}&artist=${encodeURIComponent(t.artist || '')}`);
+        j = r.ok ? await r.json() : null;
+      } catch (e) {}
+      if (mine !== asked) return;
+      if (j && j.success !== false) { url = j.url || ''; if (j.reason === 'expired') tellExpired(); break; }
+    }
     if (url) { videoUrl = url; videoKind = 'file'; videoFrom = 'spotify'; } else mv = 'wanted';
     sync();
+  }
+
+  // once per app start: without this the background just came from YouTube and nobody knew why
+  function tellExpired() {
+    if (toldExpired || typeof root.eclipseShowToast !== 'function') return;
+    toldExpired = true;
+    const i18n = root.EclipseI18n;
+    const text = 'Spotify sign-in expired. Sign in again to get its moving backgrounds.';
+    root.eclipseShowToast(i18n && i18n.T ? i18n.T(text) : text, 'info');
   }
 
   async function onTrack(t) {

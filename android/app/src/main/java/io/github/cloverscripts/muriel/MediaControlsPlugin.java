@@ -581,11 +581,14 @@ public class MediaControlsPlugin extends Plugin {
                 if ("GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method)) {
                     if ("HEAD".equalsIgnoreCase(method)) reqBuilder.head(); else reqBuilder.get();
                 } else {
-                    okhttp3.RequestBody reqBody = okhttp3.RequestBody.create(
-                            bodyStr,
-                            okhttp3.MediaType.parse("application/json; charset=utf-8")
-                    );
-                    reqBuilder.post(reqBody);
+                    // OkHttp sends the body's own type, whatever the header says: a form must not go out as JSON
+                    String type = "application/json; charset=utf-8";
+                    java.util.Iterator<String> names = headersObj.keys();
+                    while (names.hasNext()) {
+                        String name = names.next();
+                        if ("content-type".equalsIgnoreCase(name)) type = headersObj.getString(name, type);
+                    }
+                    reqBuilder.post(okhttp3.RequestBody.create(bodyStr.getBytes(java.nio.charset.StandardCharsets.UTF_8), okhttp3.MediaType.parse(type)));
                 }
                 java.util.Iterator<String> keys = headersObj.keys();
                 while (keys.hasNext()) {
@@ -795,7 +798,8 @@ public class MediaControlsPlugin extends Plugin {
 
     // SoundCloud sign-in (Accounts page): soundcloud.com's own login page in a WebView; once it leaves the
     // oauth_token cookie, that token goes back to the page (which hands it to the in-app server) and the
-    // jar is emptied again, like the Google login (see clearLoginCookieJar).
+    // jar is emptied again, like the Google login (see clearLoginCookieJar). That token lives one hour; the
+    // oauth_refresh_token cookie next to it is what the in-app server gets new ones with (sc-account.js).
     @PluginMethod
     public void openSoundcloudLogin(PluginCall call) {
         Activity activity = getActivity();
@@ -832,6 +836,7 @@ public class MediaControlsPlugin extends Plugin {
                         () -> webView.loadUrl("https://soundcloud.com/signin"),
                         loginDialog::cancel);
 
+                final int[] refreshWaits = {0};
                 final Runnable[] check = new Runnable[1];
                 check[0] = () -> {
                     if (resolved[0]) return;
@@ -840,13 +845,16 @@ public class MediaControlsPlugin extends Plugin {
                     String mobileCookies = cm.getCookie("https://m.soundcloud.com");
                     if (mobileCookies != null) cookies = (cookies == null ? "" : cookies + "; ") + mobileCookies;
                     String token = "";
+                    String refresh = "";
                     if (cookies != null) {
                         for (String part : cookies.split(";")) {
                             String t = part.trim();
                             if (t.startsWith("oauth_token=")) token = t.substring(12);
+                            if (t.startsWith("oauth_refresh_token=")) refresh = t.substring(20);
                         }
                     }
-                    if (token.isEmpty()) {
+                    // the two cookies may not be set in the same moment; without the second one after 5 s go on
+                    if (token.isEmpty() || (refresh.isEmpty() && refreshWaits[0]++ < 5)) {
                         poll.postDelayed(check[0], 1000);
                         return;
                     }
@@ -854,6 +862,7 @@ public class MediaControlsPlugin extends Plugin {
                     JSObject ret = new JSObject();
                     ret.put("success", true);
                     ret.put("token", token);
+                    ret.put("refresh", refresh);
                     if (loginDialog.isShowing()) loginDialog.dismiss();
                     clearLoginCookieJar();
                     call.resolve(ret);

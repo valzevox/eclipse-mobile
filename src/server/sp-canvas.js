@@ -102,6 +102,10 @@ class SpCanvas {
   constructor(opts) {
     this.fetch = opts.fetch;
     this.client = opts.client;
+    this.prepare = opts.prepare || (async () => {}); // (spDc) before a token is asked for: the phone's cookie jar
+    this.onLive = opts.onLive || (async () => {});   // (spDc) Spotify accepted the sign-in
+    this.restMs = opts.restMs || 10 * 60 * 1000;
+    this.rest = null; // { spDc, until }: Spotify refused this sign-in, do not ask for every song
     this.cache = new Map(); // key -> { url } | { url: null }
     this.cacheSize = opts.cacheSize || 200;
     this.searchHash = null;
@@ -172,24 +176,51 @@ class SpCanvas {
     return null;
   }
 
-  // { url, uri } | { url: null } | { url: null, failed: true }
+  // One refusal is not proof that the sign-in ended: a request that left without the cookie gets a guest token, which
+  // looks the same. So it is asked twice, with the cookie put back in between, before the sign-in counts as expired.
+  async _connect(spDc) {
+    const refused = (e) => !!e && (e.code === 'EXPIRED' || e.code === 'SIGNED_OUT');
+    let session;
+    try {
+      await this.prepare(spDc);
+      session = await this.client.connect(spDc);
+    } catch (e) {
+      if (!refused(e)) throw e;
+      await this.prepare(spDc);
+      try {
+        session = await this.client.connect(spDc, { forceRefresh: true });
+      } catch (e2) {
+        if (refused(e2)) this.rest = { spDc, until: Date.now() + this.restMs };
+        throw e2;
+      }
+    }
+    this.rest = null;
+    await this.onLive(spDc);
+    return session;
+  }
+
+  // { url, uri } | { url: null } | { url: null, failed: true } (try again) | { url: null, expired: true } (sign in again)
   async lookup({ spDc, id, title, artist }) {
     const spId = /^sp_([A-Za-z0-9]{22})$/.exec(String(id || ''));
     const key = spId ? spId[1] : `${norm(title)}|${norm(artist)}`;
     if (!spDc || !key || key === '|') return { url: null };
     if (this.cache.has(key)) return this.cache.get(key);
+    if (this.rest && this.rest.spDc === spDc && Date.now() < this.rest.until) return { url: null, expired: true };
     try {
-      const session = await this.client.connect(spDc);
+      const session = await this._connect(spDc);
       const uri = spId ? `spotify:track:${spId[1]}` : await this._find(session, title, artist);
       if (!uri) { const none = { url: null }; this._remember(key, none); return none; }
       const r = await this.fetch(CANVAS_ENDPOINT, { method: 'POST', headers: { 'User-Agent': UA, Authorization: `Bearer ${session.accessToken}`, 'Client-Token': session.clientToken, 'Content-Type': 'application/x-protobuf', Accept: 'application/protobuf' }, body: encodeCanvasRequest(uri) });
-      if (!r.ok) return { url: null, failed: true };
+      if (!r.ok) throw Object.assign(new Error(`canvas ${r.status}`), { status: r.status });
       const list = decodeCanvasResponse(new Uint8Array(await r.arrayBuffer()));
       const video = list.find((c) => c.type !== 0 && /\.mp4(\?|$)/.test(c.url));
       const out = video ? { url: video.url, uri } : { url: null };
       this._remember(key, out);
       return out;
-    } catch (_) {
+    } catch (e) {
+      if (e && (e.code === 'EXPIRED' || e.code === 'SIGNED_OUT')) return { url: null, expired: true };
+      // a token Spotify no longer takes: the next try gets a new one
+      if (e && e.status === 401 && this.client.clearCache) this.client.clearCache(spDc);
       return { url: null, failed: true };
     }
   }

@@ -96,3 +96,16 @@ test('the SoundCloud sign-in windows use it, and Android stops using it when the
   assert.match(swift, /websiteDataStore\.proxyConfigurations = \[RouteProxy\.configuration\(port: port\)\]/);
   assert.match(swift, /titleTextAttributes = \[\.foregroundColor: UIColor\.white\]/);
 });
+
+test('a POST is sent once while the network is only slow (a refresh token works a single time)', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let done;
+  const { f, calls } = setup({ direct: () => new Promise((r) => { done = r; }), native: async () => answer('copy') });
+  const p = f('https://secure.soundcloud.com/oauth/token', { method: 'POST', body: 'a=b' });
+  t.mock.timers.tick(15000);
+  done(new Response('first'));
+  assert.equal(await (await p).text(), 'first');
+  assert.equal(calls.native.length, 0);
+  const java = read('android/app/src/main/java/io/github/cloverscripts/muriel/MediaControlsPlugin.java');
+  assert.match(java, /"content-type"\.equalsIgnoreCase\(name\)\) type = headersObj\.getString/, 'a form goes out as a form');
+});

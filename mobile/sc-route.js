@@ -43,8 +43,10 @@ function createRoute({ direct, native, now = Date.now }) {
       if ((blocked.get(host) || 0) > now()) {
         try { return await Promise.race([viaRoute(), aborted]); } catch (e) { if (e.name === 'AbortError') throw e; blocked.delete(host); }
       }
+      // sent once: a slow answer is waited for, never raced by a second copy (SoundCloud's refresh token works once)
+      const once = !/^(GET|HEAD)$/i.test(opts.method || 'GET');
       let timer;
-      const slow = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('no answer yet')), SLOW_MS); });
+      const slow = new Promise((_, reject) => { if (!once) timer = setTimeout(() => reject(new Error('no answer yet')), SLOW_MS); });
       const plain = direct(url, opts);
       try { return await Promise.race([plain, slow, aborted]); }
       catch (e) {

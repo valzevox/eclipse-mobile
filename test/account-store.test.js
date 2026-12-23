@@ -119,7 +119,7 @@ test('removing takes the account off this profile only; old files go to the firs
 
 test('an expired sign-in keeps the account, marked, until it is signed in again', () => {
   const server = fs.readFileSync(path.join(__dirname, '../src/server/server.js'), 'utf8');
-  assert.match(server, /scSession = \{ \.\.\.scSession, expired: true \}/);
+  assert.match(server, /saveScAccount\(sess\.id, \{ expired: true \}\)/);
   assert.match(server, /spSession = \{ \.\.\.spSession, expired: true \}/);
   assert.doesNotMatch(server, /e\.code === 'AUTH'\) \{ scSession = null;/);
   const { store } = memStore();
@@ -128,4 +128,19 @@ test('an expired sign-in keeps the account, marked, until it is signed in again'
   assert.strictEqual(store.list()[0].expired, true);
   store.upsert({ token: 'b', me: { id: '1' } });
   assert.strictEqual(store.list()[0].expired, false, 'signing in again clears it');
+});
+
+test('update changes one account in place, also one of a profile that is not open', () => {
+  const { store } = memStore();
+  store.load();
+  store.upsert({ token: 'a', refresh: 'r1', me: { id: '1' }, expired: true });
+  store.upsert({ token: 'b', me: { id: '2' } });
+  store.setProfile('other');
+  store.update('1', { token: 'a2', refresh: 'r2', expired: undefined });
+  store.setProfile('default');
+  assert.strictEqual(store.active().id, '2', 'the active account stays');
+  const one = store.get('1');
+  assert.strictEqual(one.token, 'a2');
+  assert.ok(!('expired' in one));
+  assert.strictEqual(store.update('9', {}), null);
 });

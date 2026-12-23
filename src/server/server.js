@@ -20,7 +20,7 @@ const libraryPages = require('../shared/library-pages');
 const recommendCore = require('./recommend-core');
 const { createTaskQueue, lowerPriority } = require('./ytdlp-queue');
 const { searchSoundcloudApi } = require('./soundcloud-search');
-const { ScAccount, tokenFrom: scTokenFrom } = require('./sc-account');
+const { ScAccount, ScTokens, tokenFrom: scTokenFrom, refreshFrom: scRefreshFrom } = require('./sc-account');
 const { SpAccount, tokenFrom: spTokenFrom } = require('./sp-account');
 const { AccountStore } = require('./account-store');
 const { SpCanvas } = require('./sp-canvas');
@@ -5965,6 +5965,20 @@ async function saveScSession() {
   return ok;
 }
 
+// a change to one saved account (a renewed token, the "expired" mark), written at once
+function saveScAccount(id, patch) {
+  if (!scStore.update(id, patch)) return false;
+  scSession = scStore.active();
+  return scStore.save();
+}
+
+const scTokens = new ScTokens({
+  fetch: (u, init) => fetchWithTimeout(u, init || {}, 20000),
+  clientId: () => soundcloudClientId(),
+  find: (id) => scStore.data.accounts.find((a) => a.id === id) || null,
+  save: (id, patch) => saveScAccount(id, patch)
+});
+
 // one encrypted file per service holding every signed-in account (account-store.js); the old one-account file is moved in
 function makeAccountStore(file, legacyFile, valid) {
   const readIf = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch (_) { return null; } };
@@ -6012,9 +6026,10 @@ async function handleScAccountRoute(req, res, parsedUrl) {
   const send = (status, obj) => { if (res.writableEnded) return; res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
   const what = parsedUrl.pathname.slice('/api/sc-account/'.length);
   await loadScSession();
+  let sess = null;
   const authFailed = async (e) => {
     // the account is kept, marked expired: the page says "sign in again" (signing in again replaces it)
-    if (e && e.code === 'AUTH') { if (scSession) { scSession = { ...scSession, expired: true }; await saveScSession(); } return send(401, { success: false, expired: true, error: 'SoundCloud sign-in expired. Connect again.' }); }
+    if (e && e.code === 'AUTH') { if (sess) saveScAccount(sess.id, { expired: true }); return send(401, { success: false, expired: true, error: 'SoundCloud sign-in expired. Connect again.' }); }
     return send(502, { success: false, error: (e && e.message) || 'SoundCloud could not be reached' });
   };
   if (await handleAccountListRoute(what, req, res, scStore, () => { scSession = scStore.active(); })) return;
@@ -6025,32 +6040,22 @@ async function handleScAccountRoute(req, res, parsedUrl) {
       const token = scTokenFrom(payload.token || payload.cookie || '');
       if (!token) return send(400, { success: false, error: 'No SoundCloud sign-in found' });
       const me = await scAccount.me(token);
-      scSession = { token, me };
+      scSession = { ...scTokens.issue(token, scRefreshFrom(payload.refresh)), me };
       const saved = await saveScSession();
       return send(200, { success: true, me, saved });
     }
     // ?account=<id> reads a saved account that is not the active one (background sync of lists added from it)
-    const sess = parsedUrl.query.account ? scStore.get(parsedUrl.query.account) : scSession;
+    sess = parsedUrl.query.account ? scStore.get(parsedUrl.query.account) : scSession;
     if (!sess) return send(401, { success: false, error: 'Not connected' });
-    if (sess !== scSession) {
-      try {
-        if (what === 'library') return send(200, { success: true, ...(await scAccount.library(sess.token)) });
-        if (what === 'list' && /^\d{1,20}$/.test(String(parsedUrl.query.id || ''))) return send(200, { success: true, list: await scAccount.listTracks(sess.token, String(parsedUrl.query.id)) });
-        return send(400, { success: false, error: 'Bad request' });
-      } catch (e) {
-        if (e && e.code === 'AUTH') return send(401, { success: false, expired: true, error: 'SoundCloud sign-in expired. Connect again.' });
-        return send(502, { success: false, error: (e && e.message) || 'SoundCloud could not be reached' });
-      }
-    }
     if (what === 'library') {
-      const lib = await scAccount.library(scSession.token);
-      if (lib.me && JSON.stringify(lib.me) !== JSON.stringify(scSession.me)) { scSession.me = lib.me; saveScSession(); }
+      const lib = await scTokens.run(sess.id, (token) => scAccount.library(token));
+      if (lib.me && JSON.stringify(lib.me) !== JSON.stringify(sess.me)) saveScAccount(sess.id, { me: lib.me });
       return send(200, { success: true, ...lib });
     }
     if (what === 'list') {
       const id = String(parsedUrl.query.id || '');
       if (!/^\d{1,20}$/.test(id)) return send(400, { success: false, error: 'Bad id' });
-      return send(200, { success: true, list: await scAccount.listTracks(scSession.token, id) });
+      return send(200, { success: true, list: await scTokens.run(sess.id, (token) => scAccount.listTracks(token, id)) });
     }
     return send(404, { success: false, error: 'Unknown route' });
   } catch (e) {
@@ -6191,6 +6196,16 @@ async function spWebList(spDc, id) {
   } catch (e) { throw spWebAuth(e); }
 }
 
+// Spotify just accepted this account: take off an "expired" mark left by an earlier failure
+async function spSignInWorks(sess) {
+  spCanvas.rest = null;
+  const acc = sess && sess.id ? spStore.get(sess.id) : null;
+  if (!acc || !acc.expired) return;
+  delete acc.expired;
+  spStore.save();
+  spSession = spStore.active();
+}
+
 async function handleSpAccountRoute(req, res, parsedUrl) {
   const send = (status, obj) => { if (res.writableEnded) return; res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
   const what = parsedUrl.pathname.slice('/api/sp-account/'.length);
@@ -6252,7 +6267,11 @@ async function handleSpAccountRoute(req, res, parsedUrl) {
     const sess = parsedUrl.query.account ? spStore.get(parsedUrl.query.account) : spSession;
     if ((what === 'library' || what === 'list') && sess && sess !== spSession && sess.mode !== 'web') return send(409, { success: false, error: 'Switch to this account to read it' });
     if ((what === 'library' || what === 'list') && !sess) return send(401, { success: false, error: 'Not connected' });
-    if (what === 'library') return send(200, { success: true, ...(sess.mode === 'web' ? await spWebLibrary(sess.spDc, sess.me) : await spAccount.library(await spToken())) });
+    if (what === 'library') {
+      const lib = sess.mode === 'web' ? await spWebLibrary(sess.spDc, sess.me) : await spAccount.library(await spToken());
+      await spSignInWorks(sess);
+      return send(200, { success: true, ...lib });
+    }
     if (what === 'list') {
       const id = String(parsedUrl.query.id || '');
       const kind = parsedUrl.query.kind === 'album' ? 'album' : 'playlist';
@@ -6272,17 +6291,15 @@ async function handleSpAccountRoute(req, res, parsedUrl) {
 
 // Which services are connected, for the Accounts page (each asked on its own; one failing does not hide the others)
 // Spotify's looping video for a song (sp-canvas.js), asked by the page after iTunes, before the YouTube MV; needs the open
-// profile's Spotify web session. Answers { success, url } (url null = none; failed = try again later)
-const spCanvas = new SpCanvas({ fetch: (u, init) => fetch(u, init), client: spWeb, hashFile: path.join(DATA_DIR, 'sp-search-hash.json') });
-let spCanvasJar = '';
+// profile's Spotify web session. Answers { success, url }: url null = none, success false = no answer (try again), reason 'expired' = sign in again.
+// The saved "expired" mark is not trusted here: it was once set by mistake and then kept Spotify out for good.
+const spCanvas = new SpCanvas({ fetch: (u, init) => fetch(u, init), client: spWeb, prepare: (spDc) => spWebJar(spDc), onLive: (spDc) => spSignInWorks(spSession && spSession.spDc === spDc ? spSession : null), hashFile: path.join(DATA_DIR, 'sp-search-hash.json') });
 async function handleSpCanvas(res, q) {
   const send = (obj) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
   await loadSpSession();
-  if (!spSession || spSession.mode !== 'web' || spSession.expired) return send({ success: true, url: null, reason: 'not connected' });
-  // the cookie jar only needs it once per account (two native calls per song otherwise)
-  if (spCanvasJar !== spSession.spDc) { await spWebJar(spSession.spDc); spCanvasJar = spSession.spDc; }
+  if (!spSession || spSession.mode !== 'web') return send({ success: true, url: null, reason: 'not connected' });
   const r = await spCanvas.lookup({ spDc: spSession.spDc, id: q.get('id'), title: q.get('title'), artist: q.get('artist') });
-  return send({ success: !r.failed, url: r.url || null });
+  return send({ success: !r.failed, url: r.url || null, ...(r.expired ? { reason: 'expired' } : {}) });
 }
 
 // the Eclipse profile open in the page (POST /api/accounts/profile { id, yt }): SoundCloud / Spotify then see only

@@ -136,7 +136,7 @@ public class EclipseMediaControlsPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "fetchWithCookie", returnType: CAPPluginReturnPromise)
     ]
 
-    // Same answers as Android (MediaControlsPlugin): Spotify { success, cookie: <sp_dc> }, SoundCloud { success, token }.
+    // Same answers as Android (MediaControlsPlugin): Spotify { success, cookie: <sp_dc> }, SoundCloud { success, token, refresh }.
     // The sign-in page runs in its own throw-away web view store, so nothing of it stays on the phone.
     @objc func openSpotifyLogin(_ call: CAPPluginCall) {
         presentCookieLogin(call, title: "Spotify",
@@ -146,21 +146,21 @@ public class EclipseMediaControlsPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func openSoundcloudLogin(_ call: CAPPluginCall) {
         presentCookieLogin(call, title: "SoundCloud", start: "https://soundcloud.com/signin",
-                           domain: "soundcloud.com", cookie: "oauth_token", key: "token", routed: true)
+                           domain: "soundcloud.com", also: "oauth_refresh_token", cookie: "oauth_token", key: "token", routed: true)
     }
 
     // routed: the page goes through RouteProxy, which finds a server the network does not block
-    private func presentCookieLogin(_ call: CAPPluginCall, title: String, start: String, domain: String, cookie: String, key: String, routed: Bool = false) {
+    private func presentCookieLogin(_ call: CAPPluginCall, title: String, start: String, domain: String, also: String? = nil, cookie: String, key: String, routed: Bool = false) {
         guard routed, #available(iOS 17.0, *) else {
-            showCookieLogin(call, title: title, start: start, domain: domain, cookie: cookie, key: key, proxyPort: nil)
+            showCookieLogin(call, title: title, start: start, domain: domain, also: also, cookie: cookie, key: key, proxyPort: nil)
             return
         }
         RouteProxy.shared.start { port in
-            self.showCookieLogin(call, title: title, start: start, domain: domain, cookie: cookie, key: key, proxyPort: port)
+            self.showCookieLogin(call, title: title, start: start, domain: domain, also: also, cookie: cookie, key: key, proxyPort: port)
         }
     }
 
-    private func showCookieLogin(_ call: CAPPluginCall, title: String, start: String, domain: String, cookie: String, key: String, proxyPort: NWEndpoint.Port?) {
+    private func showCookieLogin(_ call: CAPPluginCall, title: String, start: String, domain: String, also: String?, cookie: String, key: String, proxyPort: NWEndpoint.Port?) {
         let blocked = call.getString("blocked") ?? "\(title) can't be reached on this network. Some internet providers block it. Switch to another network or turn on a VPN, then try again."
         let retry = call.getString("retry") ?? "Try again"
         DispatchQueue.main.async {
@@ -169,7 +169,7 @@ public class EclipseMediaControlsPlugin: CAPPlugin, CAPBridgedPlugin {
                 return
             }
             while let p = top.presentedViewController { top = p }
-            let vc = CookieLoginViewController(title: title, start: start, domain: domain, cookie: cookie, key: key, blocked: blocked, retry: retry) { result in
+            let vc = CookieLoginViewController(title: title, start: start, domain: domain, also: also, cookie: cookie, key: key, blocked: blocked, retry: retry) { result in
                 call.resolve(result)
             }
             vc.proxyPort = proxyPort
@@ -381,6 +381,9 @@ private final class CookieLoginViewController: UIViewController, WKNavigationDel
     private let startURL: String
     private let domain: String
     private let cookieName: String
+    // a second cookie handed back as "refresh" (SoundCloud's oauth_refresh_token); waited for 5 looks at most
+    private let alsoName: String?
+    private var alsoWaits = 0
     private let resultKey: String
     private let completion: ([String: Any]) -> Void
     private var completed = false
@@ -396,10 +399,11 @@ private final class CookieLoginViewController: UIViewController, WKNavigationDel
     private var slowTimer: Timer?
     private var emptyTimer: Timer?
 
-    init(title: String, start: String, domain: String, cookie: String, key: String, blocked: String, retry: String, completion: @escaping ([String: Any]) -> Void) {
+    init(title: String, start: String, domain: String, also: String?, cookie: String, key: String, blocked: String, retry: String, completion: @escaping ([String: Any]) -> Void) {
         self.startURL = start
         self.domain = domain
         self.cookieName = cookie
+        self.alsoName = also
         self.resultKey = key
         self.blockedText = blocked
         self.retryText = retry
@@ -585,7 +589,13 @@ private final class CookieLoginViewController: UIViewController, WKNavigationDel
             guard let self = self, !self.completed else { return }
             let hit = cookies.first { $0.name == self.cookieName && $0.domain.lowercased().hasSuffix(self.domain) && $0.value.count >= 20 }
             guard let value = hit?.value else { return }
-            self.finish(with: ["success": true, self.resultKey: value])
+            var result: [String: Any] = ["success": true, self.resultKey: value]
+            if let also = self.alsoName {
+                let second = cookies.first { $0.name == also && $0.domain.lowercased().hasSuffix(self.domain) && !$0.value.isEmpty }
+                if second == nil && self.alsoWaits < 5 { self.alsoWaits += 1; return }
+                result["refresh"] = second?.value ?? ""
+            }
+            self.finish(with: result)
         }
     }
 

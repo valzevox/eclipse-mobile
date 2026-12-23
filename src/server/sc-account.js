@@ -176,4 +176,82 @@ class ScAccount {
   }
 }
 
-module.exports = { ScAccount, tokenFrom, toTrack, toList };
+// ---------- keeping the sign-in alive ----------
+// Since late 2026 the oauth_token cookie is a JWT that ends after one hour. The web player gets a new one with the
+// oauth_refresh_token cookie, and that one works ONCE: the answer carries the next. So a refresh runs once per account
+// at a time, and its answer is saved before it is used.
+const TOKEN_URL = 'https://secure.soundcloud.com/oauth/token';
+const EARLY_MS = 5 * 60 * 1000;
+
+function claimsOf(token) {
+  const parts = String(token || '').split('.');
+  if (parts.length !== 3) return {}; // an old token ("2-123-..."): no end written in it
+  try {
+    const c = JSON.parse(Buffer.from(parts[1].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
+    return c && typeof c === 'object' ? c : {};
+  } catch (_) { return {}; }
+}
+
+function refreshFrom(raw) {
+  let s = typeof raw === 'string' ? raw.trim() : '';
+  try { s = decodeURIComponent(s); } catch (_) {}
+  return /^[^\s;,"]{16,4096}$/.test(s) ? s : '';
+}
+
+const signedOut = () => Object.assign(new Error('SoundCloud sign-in expired'), { code: 'AUTH' });
+
+class ScTokens {
+  // opts = { fetch, clientId(), find(id) -> saved account, save(id, patch), now }
+  constructor(opts) {
+    this.opts = { now: Date.now, ...opts };
+    this.jobs = new Map(); // account id -> the refresh under way
+  }
+
+  // what is saved of a token: "until" is counted on this phone's clock, which may be wrong
+  issue(token, refresh) {
+    const c = claimsOf(token);
+    const life = Number(c.exp) - Number(c.iat);
+    return { token, refresh: refresh || undefined, until: life > 0 ? this.opts.now() + life * 1000 : undefined };
+  }
+
+  // a token that works, renewed when it is about to end or when SoundCloud refused it (refused = that token)
+  async token(id, refused) {
+    const acc = this.opts.find(id);
+    if (!acc) throw signedOut();
+    const ending = acc.until && acc.until - this.opts.now() < EARLY_MS;
+    if (acc.token !== refused && !(ending && acc.refresh)) return acc.token;
+    if (!acc.refresh) throw signedOut();
+    if (!this.jobs.has(id)) this.jobs.set(id, this._renew(id, acc).finally(() => this.jobs.delete(id)));
+    return this.jobs.get(id);
+  }
+
+  async _renew(id, acc) {
+    const body = new URLSearchParams({ client_id: claimsOf(acc.token).client_id || await this.opts.clientId(), grant_type: 'refresh_token', refresh_token: acc.refresh }).toString();
+    const r = await this.opts.fetch(TOKEN_URL, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' }, body });
+    // only a plain "no" ends the sign-in; anything else (busy, blocked, no network) is tried again next time
+    if (r.status === 400 || r.status === 401) throw signedOut();
+    if (!r.ok) throw new Error(`SoundCloud answered ${r.status}`);
+    const j = await r.json();
+    const token = tokenFrom(j && j.access_token);
+    if (!token) throw new Error('SoundCloud gave no new sign-in');
+    await this.opts.save(id, this.issue(token, refreshFrom(j.refresh_token) || acc.refresh));
+    return token;
+  }
+
+  // runs fn(token); a token refused although it looked fine is renewed once
+  async run(id, fn) {
+    const token = await this.token(id);
+    let out;
+    try {
+      out = await fn(token);
+    } catch (e) {
+      if (!e || e.code !== 'AUTH') throw e;
+      out = await fn(await this.token(id, token));
+    }
+    const acc = this.opts.find(id);
+    if (acc && acc.expired) await this.opts.save(id, { expired: undefined });
+    return out;
+  }
+}
+
+module.exports = { ScAccount, ScTokens, tokenFrom, refreshFrom, claimsOf, toTrack, toList };

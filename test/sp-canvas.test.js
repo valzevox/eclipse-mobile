@@ -45,7 +45,7 @@ test('sp_ tracks skip the search; failures are "none, try later" and never throw
 });
 
 // runs the page script with a fake server: answers = { itunes, spotify, youtube } (urls or null)
-async function askedFor(answers, { breakItunes = false } = {}) {
+async function askedFor(answers, { breakItunes = false, spFails = 0, spReason } = {}) {
   const vm = require('vm');
   const src = fs.readFileSync(path.join(__dirname, '../src/renderer/features/canvas-bg.js'), 'utf8');
   const calls = [];
@@ -58,21 +58,24 @@ async function askedFor(answers, { breakItunes = false } = {}) {
   const track = { id: 'x', title: 'Song', artist: 'Singer', platform: 'youtube', thumbnail: 'https://t/x.jpg' };
   class Hls { static isSupported() { return true; } on() {} loadSource() {} attachMedia() {} destroy() {} }
   Hls.Events = { ERROR: 'e' };
-  const window = { Hls, addEventListener: (k, f) => { on[k] = f; }, EclipseCore: { base: () => 'http://s', state: { currentTrack: track } } };
+  const toasts = [];
+  const window = { eclipseShowToast: (m) => toasts.push(m), Hls, addEventListener: (k, f) => { on[k] = f; }, EclipseCore: { base: () => 'http://s', state: { currentTrack: track } } };
   const reply = (o) => ({ ok: true, json: async () => o });
   const fetch = async (u) => {
     const p = new URL(u).pathname;
     calls.push(p);
     if (p === '/api/canvas') return reply({ success: true, isVideo: !!answers.itunes, canvasUrl: answers.itunes || null });
+    if (p === '/api/canvas-sp' && spFails-- > 0) return reply({ success: false, url: null });
+    if (p === '/api/canvas-sp' && spReason) return reply({ success: true, url: null, reason: spReason });
     if (p === '/api/canvas-sp') return reply({ success: true, url: answers.spotify || null });
     return reply({ success: true, playlistUrl: answers.youtube || null });
   };
-  vm.runInNewContext(src, { window, fetch, navigator: {}, localStorage: { getItem: () => null, setItem() {} }, setTimeout, clearTimeout, performance,
+  vm.runInNewContext(src, { window, fetch, navigator: {}, localStorage: { getItem: () => null, setItem() {} }, setTimeout: (f, ms) => setTimeout(f, ms === 2000 ? 1 : ms), clearTimeout, performance,
     MutationObserver: class { observe() {} }, document: { body, documentElement: node(), hidden: false, addEventListener() {}, getElementById: (id) => (id === 'right-panel' ? panel : null), createElement: () => { const n = node(); made.push(n); return n; } } });
   const settle = () => new Promise((r) => setTimeout(r, 20));
   await settle();
   if (breakItunes) { made.find((n) => n.l.error).l.error(); await settle(); }
-  return { calls, from: window.EclipseCanvas.state().videoFrom };
+  return { calls, from: window.EclipseCanvas.state().videoFrom, ...(toasts.length ? { toasts: toasts.length } : {}) };
 }
 
 test('page asks iTunes first, then Spotify, and the YouTube music video last', async () => {
@@ -99,4 +102,51 @@ test('a failed search-hash scan is shared by songs asked at once and rests after
   await Promise.allSettled([sc._searchHash(), sc._searchHash(), sc._searchHash()]);
   await sc._searchHash().catch(() => {});
   assert.strictEqual(scans, 1);
+});
+
+test('no answer from Spotify is asked again before YouTube gets its turn', async () => {
+  const sp = '/api/canvas-sp';
+  assert.deepStrictEqual(await askedFor({ spotify: 'https://s/a.mp4', youtube: '/p' }, { spFails: 2 }), { calls: ['/api/canvas', sp, sp, sp], from: 'spotify' });
+  assert.deepStrictEqual(await askedFor({ spotify: 'https://s/a.mp4', youtube: '/p' }, { spFails: 9 }), { calls: ['/api/canvas', sp, sp, sp, '/api/canvas-mv'], from: 'youtube' });
+});
+
+test('an ended Spotify sign-in is said once, then YouTube', async () => {
+  assert.deepStrictEqual(await askedFor({ youtube: '/p' }, { spReason: 'expired' }), { calls: ['/api/canvas', '/api/canvas-sp', '/api/canvas-mv'], from: 'youtube', toasts: 1 });
+});
+
+test('one refused token is not an ended sign-in; two are, and Spotify then rests', async () => {
+  const id = 'sp_2HRqTpkrJO5ggZyyK6NPWz';
+  const no = () => { throw Object.assign(new Error('guest'), { code: 'EXPIRED' }); };
+  const make = (refusals) => {
+    const log = { connects: 0, jar: 0, live: 0 };
+    const sc = new SpCanvas({
+      prepare: async () => { log.jar++; }, onLive: async () => { log.live++; },
+      client: { connect: async () => { if (log.connects++ < refusals) no(); return { accessToken: 'x', clientToken: 'y' }; } },
+      fetch: async () => ({ ok: true, arrayBuffer: async () => Uint8Array.from(fld(1, [...fld(2, str('https://canvaz.scdn.co/v.mp4')), 0x20, 3])).buffer })
+    });
+    return { sc, log };
+  };
+  const a = make(1);
+  assert.strictEqual((await a.sc.lookup({ spDc: 'c', id })).url, 'https://canvaz.scdn.co/v.mp4');
+  assert.deepStrictEqual(a.log, { connects: 2, jar: 2, live: 1 });
+  const b = make(99);
+  assert.deepStrictEqual(await b.sc.lookup({ spDc: 'c', id }), { url: null, expired: true });
+  assert.deepStrictEqual(await b.sc.lookup({ spDc: 'c', id }), { url: null, expired: true });
+  assert.strictEqual(b.log.connects, 2, 'resting: not asked for every song');
+  await b.sc.lookup({ spDc: 'new', id });
+  assert.strictEqual(b.log.connects, 4, 'a new sign-in is asked at once');
+});
+
+test('the saved "expired" mark does not keep Spotify out, and goes once the sign-in works', () => {
+  const src = fs.readFileSync(path.join(__dirname, '../src/server/server.js'), 'utf8').replace(/\r\n/g, '\n');
+  const handler = src.slice(src.indexOf('async function handleSpCanvas('), src.indexOf('async function handleSpCanvas(') + 900).split('\n}\n')[0];
+  assert.ok(!/spSession\.expired/.test(handler));
+  const fn = src.slice(src.indexOf('async function spSignInWorks(')).split('\n}\n')[0] + '\n}';
+  const acc = { id: 'a', expired: true };
+  let saves = 0;
+  const run = new Function('spCanvas', 'spStore', 'let spSession = { id: "a", expired: true };' + fn + '; return spSignInWorks(spSession).then(() => spSession);');
+  return run({ rest: 1 }, { get: () => acc, save: () => { saves++; }, active: () => acc }).then((s) => {
+    assert.strictEqual(saves, 1);
+    assert.ok(!s.expired);
+  });
 });

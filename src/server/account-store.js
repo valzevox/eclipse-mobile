@@ -100,6 +100,15 @@ class AccountStore {
     return next;
   }
 
+  // changes a saved account in place, whichever profile is open; which one is active stays as it is
+  update(id, patch) {
+    const acc = this.data.accounts.find((a) => a.id === String(id));
+    if (!acc) return null;
+    Object.assign(acc, patch);
+    for (const k of Object.keys(patch)) if (patch[k] === undefined) delete acc[k];
+    return acc;
+  }
+
   switchTo(id) {
     if (!this.get(id)) return null;
     this.data.active[this.profile] = String(id);

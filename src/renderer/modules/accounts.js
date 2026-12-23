@@ -329,7 +329,7 @@ async function connectAccount(key, button) {
       if (r && r.unreachable) throw new Error(texts.blocked);
       if (!r || !r.success) throw new Error((r && r.error) || (r && r.cancelled ? 'Sign-in cancelled' : 'Sign-in failed'));
       const token = r.token;
-      const res = await accountsApi('/api/sc-account/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
+      const res = await accountsApi('/api/sc-account/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, refresh: r.refresh || '' }) });
       if (!res.success) throw new Error(res.error || 'SoundCloud did not accept the sign-in');
       eclipseShowToast(`SoundCloud connected${res.me && res.me.name ? `: ${res.me.name}` : ''}`, 'success');
     } else if (key === 'spotify') {
