@@ -25,6 +25,10 @@ body.mv-on #mv-in-sheet { display: block; position: relative; flex: 0 0 auto; wi
 body.mv-on #mv-in-tv { display: block; }
 #btn-mv-words { display: none; }
 body.mv-on #btn-mv-words { display: inline-flex; }
+/* no settings button on the fullscreen page (user request); without a video its place stays empty, or the
+   Song | MV switch would leave the middle */
+#btn-tvk-settings { visibility: hidden; }
+body.mv-on #btn-tvk-settings { display: none; }
 #btn-mv-words[aria-pressed="false"] { opacity: .5; }
 body.mv-on.mv-no-words #tv-karaoke-content { visibility: hidden; }
 body.mv-on .tv-karaoke .lyric-line { filter: drop-shadow(0 0 1px rgba(0, 0, 0, .7)) drop-shadow(0 1px 5px rgba(0, 0, 0, .8)) !important; }

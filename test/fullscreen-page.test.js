@@ -76,3 +76,9 @@ test('lines not sung yet fade with their distance, with a clip behind them too',
   assert.match(read('src/renderer/styles.css'), /\.tv-karaoke-content \.lyric-line:not\(\.active\) \{ opacity: max\(\.2, calc\(\.5 - var\(--dist/);
   assert.doesNotMatch(read('mobile/mobile.css'), /#tv-karaoke \.lyric-line:not\(\.active\) \{ opacity/, 'one flat brightness made them as bold as the line being sung');
 });
+
+test('no settings button on the fullscreen page', () => {
+  const video = require('node:fs').readFileSync(require('node:path').join(__dirname, '../src/renderer/mv/video.css'), 'utf8');
+  assert.match(video, /#btn-tvk-settings \{ visibility: hidden; \}/);
+  assert.match(video, /body\.mv-on #btn-tvk-settings \{ display: none; \}/);
+});
