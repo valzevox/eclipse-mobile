@@ -696,12 +696,14 @@ function createTrackRow(track, idx, currentCanonicalId, context, tracks, contain
     const srcName = context === 'search' && track.source ? ({ ytmusic: 'YT Music', youtube: 'YouTube', soundcloud: 'SoundCloud' })[track.source] : '';
     const srcTag = srcName ? `<span class="track-src" data-src="${track.source}">${srcName}</span>` : '';
 
+    const mvTag = window.EclipseVideo && window.EclipseVideo.available() && window.EclipseVideo.known(track) ? '<span class="track-src mv-tag">MV</span>' : '';
+
     row.innerHTML = `
     <span class="track-row-index">${(isAlbum && track.no) ? track.no : (idx + 1)}</span>
     ${!isAlbum ? `<img class="track-row-thumb" src="${escapeHtml(listThumb(rowThumb) || '')}" data-full="${escapeHtml(rowThumb || '')}" data-saved="${escapeHtml(track.thumbnail || '')}" data-art="${escapeHtml(JSON.stringify(trackArtCandidates(track)))}" alt="" loading="lazy" decoding="async" onerror="${THUMB_FALLBACK}">` : ''}
     <div class="track-row-info">
     <span class="track-row-title">${escapeHtml(track.title || 'untitled')}</span>
-    ${explicitTag || srcTag ? `<span class="track-row-artist-wrap">${explicitTag}${srcTag}${artistSpan}</span>` : artistSpan}
+    ${explicitTag || srcTag || mvTag ? `<span class="track-row-artist-wrap">${explicitTag}${mvTag}${srcTag}${artistSpan}</span>` : artistSpan}
     </div>
     <span class="track-row-duration">${formatDuration(track.duration)}</span>
     <div class="track-row-actions">

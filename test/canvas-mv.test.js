@@ -157,17 +157,18 @@ test('the page asks only when the clip would play: sheet open, Wi-Fi, enough mem
   assert.equal(C.askMv({ ...ok, mv: 'no' }), false);
 });
 
-test('wired in: server routes, the phone YouTube client, hls.js with small buffers', () => {
+test('wired in: server routes, the phone YouTube client, hls.js that keeps the looping clip', () => {
   const server = read('src', 'server', 'server.js');
   for (const r of ['/api/canvas-mv', '/api/canvas-mv/playlist']) assert.ok(server.includes(`pathname === '${r}'`), r);
   assert.ok(!server.includes("'/api/canvas-mv/seg'"), 'no binary from the in-app server: its responses are text on phones');
-  assert.match(server, /youtubeVideoHls\(id\)/);
+  assert.match(server, /youtubeVideoHls\(id, height\)/);
   assert.match(read('mobile', 'extract.js'), /module\.exports = \{ youtubeVideoHls,/);
   const page = read('src', 'renderer', 'features', 'canvas-bg.js');
   assert.match(page, /enableWorker: false/);
-  assert.match(page, /maxBufferSize: 4 \* 1000 \* 1000/);
+  assert.match(page, /maxBufferSize: 24 \* 1000 \* 1000, backBufferLength: 30/); // 0 = each round of the loop downloaded again
+  assert.match(page, /'cellular'\) \? 480 : 1080/);
   assert.match(page, /hls\.destroy\(\)/);
-  assert.match(page, /loader: makeFetchLoader\(\)/, 'hls.js XHR gets status 0 under CapacitorHttp: fetch is used');
+  assert.match(page, /loader: root\.EclipseFetchLoader\.makeFetchLoader\(\)/, 'hls.js XHR gets status 0 under CapacitorHttp: fetch is used');
 });
 
 // real YouTube search, 2026-12-18 (title as the app had it from a YouTube upload)
@@ -303,4 +304,18 @@ test('a lyric re-upload playing is not taken as the MV ("CHÚNG TA CỦA HIỆN 
   assert.equal(M.pickMv(R, title, 'Chill Chill'), 'psZ1g9fMfeo');
   // a song that is itself a remix still takes the remix video
   assert.equal(M.pickMv([{ id: 'bbbbbbbbbbb', title: 'Song Remix (Official MV)', channel: 'A', duration: 200 }], 'Song Remix', 'A'), 'bbbbbbbbbbb');
+});
+
+test('the size the page asks for reaches YouTube, and each size is a clip of its own', async () => {
+  const asked = [];
+  const mv = require('../src/server/canvas-mv').createCanvasMv({
+    search: async () => [{ id: 'aaaaaaaaaaa', title: 'Lạc Trôi | Official Music Video', channel: 'Sơn Tùng M-TP Official', duration: 273 }],
+    videoHls: async (id, height) => { asked.push(height); return { url: `https://g/${id}/${height}.m3u8`, headers: {} }; },
+    fetchText: async () => '#EXTM3U\n#EXTINF:6,\na.ts\n#EXTINF:6,\nb.ts\n#EXTINF:6,\nc.ts\n',
+  });
+  const big = await mv.lookup('Lạc Trôi', 'Sơn Tùng M-TP');
+  const small = await mv.lookup('Lạc Trôi', 'Sơn Tùng M-TP', 480);
+  await mv.lookup('Lạc Trôi', 'Sơn Tùng M-TP');
+  assert.deepEqual(asked, [1080, 480]);
+  assert.notEqual(big.playlistUrl, small.playlistUrl);
 });

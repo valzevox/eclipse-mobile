@@ -112,6 +112,8 @@ module.exports = function mediaControls() {
   };
 
   window.EclipseNative = {
+    trimMemory: () => plugin.trimMemory().catch(() => {}),
+    videoPip: (on) => plugin.videoPip({ on: !!on }).catch(() => {}),
     openUrl: (url) => plugin.openUrl({ url }).catch(() => { location.href = url; }),
     getAppEnvironment: () => plugin.getAppEnvironment().catch(() => ({})),
     openGoogleLogin: (opts) => plugin.openGoogleLogin(opts || {}).catch((err) => ({ success: false, error: err?.message || String(err) })),

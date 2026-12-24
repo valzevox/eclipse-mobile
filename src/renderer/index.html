@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="mv/video.css">
 </head>
 <body class="no-nav-transition">
   <div id="splash" aria-hidden="true">
@@ -1519,6 +1520,41 @@
                   <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);">An [E] next to songs with explicit lyrics</span>
                 </div>
                 <button type="button" class="effect-switch-btn active" id="toggle-explicit-tag"><span class="thumb"></span></button>
+              </div>
+            </div>
+            <div class="setting-item" id="setting-video-on">
+              <div class="setting-item-top" style="align-items: center;">
+                <div style="display: flex; flex-direction: column; gap: 2px;">
+                  <span class="setting-name"><span data-i18n>Music videos</span><span class="badge-new">NEW</span></span>
+                  <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n>A Song | MV switch in Now Playing: the video runs behind the song, the sound stays the same</span>
+                </div>
+                <button type="button" class="effect-switch-btn active" id="btn-video-on" aria-label="Music videos"><span class="thumb"></span></button>
+              </div>
+            </div>
+            <div class="setting-item" id="setting-video-wifi">
+              <div class="setting-item-top" style="align-items: center;">
+                <div style="display: flex; flex-direction: column; gap: 2px;">
+                  <span class="setting-name"><span data-i18n>Videos on Wi-Fi only</span><span class="badge-new">NEW</span></span>
+                  <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n>On mobile data Eclipse asks before a video plays</span>
+                </div>
+                <button type="button" class="effect-switch-btn active" id="btn-video-wifi" aria-label="Videos on Wi-Fi only"><span class="thumb"></span></button>
+              </div>
+            </div>
+            <div class="setting-item" id="setting-video-pip">
+              <div class="setting-item-top" style="align-items: center;">
+                <div style="display: flex; flex-direction: column; gap: 2px;">
+                  <span class="setting-name"><span data-i18n>Keep the video when leaving Eclipse</span><span class="badge-new">NEW</span></span>
+                  <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n>The video goes on in a small window over other apps</span>
+                </div>
+                <button type="button" class="effect-switch-btn active" id="btn-video-pip" aria-label="Keep the video when leaving Eclipse"><span class="thumb"></span></button>
+              </div>
+            </div>
+            <div class="setting-item" id="setting-video-quality">
+              <div style="display: flex; flex-direction: column; gap: 2px;"><span class="setting-name"><span data-i18n>Video quality</span><span class="badge-new">NEW</span></span>
+              <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n>Auto: 480p on Wi-Fi, 360p on mobile data. 1080p uses about 35 MB a minute</span></div>
+              <div class="m3-dropdown" id="video-quality-dropdown">
+                <button class="m3-dropdown-trigger" id="video-quality-trigger" type="button"><span id="video-quality-label" data-i18n>Auto</span></button>
+                <div class="m3-dropdown-menu" id="video-quality-menu"><div class="m3-dropdown-option" data-value="auto" data-i18n>Auto</div><div class="m3-dropdown-option" data-value="360">360p</div><div class="m3-dropdown-option" data-value="480">480p</div><div class="m3-dropdown-option" data-value="720">720p</div><div class="m3-dropdown-option" data-value="1080">1080p</div></div>
               </div>
             </div>
             <div class="setting-item" id="setting-shuffle-style">
@@ -3842,7 +3878,9 @@
   <script src="automix/settings-controller.js"></script>
   <script src="automix/audio-graph.js"></script>
   <script src="automix/automix-dj.js"></script>
-  <script src="mv/mv-player.js"></script>
+  <script src="mv/fetch-loader.js"></script>
+  <script src="mv/mv-sync.js"></script>
+  <script src="mv/hls-engine.js"></script>
   <script src="ui/shapes.js"></script>
   <script src="lyrics/lyrics-rtl.js"></script>
   <script src="lyrics/song-memory.js"></script>
@@ -3913,6 +3951,8 @@
   <script src="features/backup.js"></script>
   <script src="features/holiday.js"></script>
   <script src="features/canvas-bg.js"></script>
+  <script src="features/video-mode.js"></script>
+  <script src="features/video-page.js"></script>
 
     
 </body>

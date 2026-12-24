@@ -59,7 +59,7 @@ async function askedFor(answers, { breakItunes = false, itFails = 0, itBusy = fa
   class Hls { static isSupported() { return true; } on() {} loadSource() {} attachMedia() {} destroy() {} }
   Hls.Events = { ERROR: 'e' };
   const toasts = [];
-  const window = { eclipseShowToast: (m) => toasts.push(m), Hls, addEventListener: (k, f) => { on[k] = f; }, EclipseCore: { base: () => 'http://s', state: { currentTrack: track } } };
+  const window = { eclipseShowToast: (m) => toasts.push(m), Hls, EclipseFetchLoader: require('../src/renderer/mv/fetch-loader.js'), addEventListener: (k, f) => { on[k] = f; }, EclipseCore: { base: () => 'http://s', state: { currentTrack: track } } };
   const reply = (o) => ({ ok: true, json: async () => o });
   const fetch = async (u) => {
     const p = new URL(u).pathname;

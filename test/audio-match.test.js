@@ -76,6 +76,11 @@ test('a: SÓNG GIÓ MV 350s matches official audio duration 252', async () => {
   assert.equal(r.match.duration, 252);
 });
 
+test('a song that is a song of the music service itself is never swapped (a 113 s cover by "The Retro Weeknd")', async () => {
+  const src = extractFn('handleAudioMatch', serverSrc);
+  assert.match(src, /if \(origId && list\.some\(\(s\) => s && s\.id === origId\)\) return send\(\{ match: null/);
+});
+
 test('b: Live performance title is excluded without calling searchYtmSongs', async () => {
   const { callEndpoint, queries } = loadAudioMatch(() => []);
   const r = await callEndpoint({ title: 'JACK - J97 | LIỄU THANH YÊN | Live performance show', artist: 'J97', duration: '166', id: 'live1' });

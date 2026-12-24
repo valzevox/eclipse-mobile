@@ -13,13 +13,15 @@ Platform.shim.eval = async (data, env) => {
   return new Function(`${data.output}\nreturn { ${props.join(', ')} }`)();
 };
 
-let ytPromise = null;
-function yt() {
-  if (!ytPromise) {
-    ytPromise = Innertube.create({ generate_session_locally: true, fetch: (...a) => globalThis.__eclipseFetch(...a) })
-      .catch((e) => { ytPromise = null; throw e; });
+// Lists (search, playlists) need no player: YouTube's player script is 2.5 MB, and reading it held the page still for
+// 1.4 s before the first search. Only a link that has to be deciphered asks for it: yt(true).
+const sessions = {};
+function yt(player = false) {
+  if (!sessions[player]) {
+    sessions[player] = Innertube.create({ generate_session_locally: true, retrieve_player: player, fetch: (...a) => globalThis.__eclipseFetch(...a) })
+      .catch((e) => { delete sessions[player]; throw e; });
   }
-  return ytPromise;
+  return sessions[player];
 }
 
 const ytId = (u) => {
@@ -112,23 +114,39 @@ async function youtubeHlsAudio(id) {
   return { kind: 'hls', url: playlist, headers: { 'User-Agent': VOS_UA }, ext: 'aac', opus, artist: (d.author || '').replace(/\s*-\s*Topic$/i, ''), title: d.title, duration: Number(d.lengthSeconds) || 0 };
 }
 
-// Canvas fallback (src/server/canvas-mv.js): the music video's smallest H.264 picture-only rendition
-// (240p itag 229, else 144p 269; ~60 KB per 6-7 s segment of MPEG-TS, no audio). Same client as the audio:
-// its segments download without a proof-of-origin token, while direct googlevideo files 403 after the first MB.
-async function youtubeVideoHls(id) {
+// Canvas fallback (src/server/canvas-mv.js): the music video's H.264 picture-only rendition of at most `height` (user
+// request: 1080p, it was 240p). Same client as the audio: its segments download without a proof-of-origin token, while
+// direct googlevideo files 403 after the first MB.
+async function youtubeVideoHls(id, height = 1080) {
+  const v = await youtubeVideoInfo(id);
+  const sizes = v.renditions.sort((a, b) => a.height - b.height);
+  const best = sizes.filter((r) => r.height <= height).pop() || sizes[0];
+  return { url: best.url, headers: { 'User-Agent': VOS_UA }, duration: v.duration };
+}
+
+// Every H.264 picture-only size of a video (144p-1080p), its sound's playlist and the preview pictures for seeking:
+// for src/server/video-versions.js. Heights by itag, so a wide film (1920x800) still counts as 1080p.
+const VIDEO_ITAGS = { 269: 144, 229: 240, 230: 360, 231: 480, 232: 720, 311: 720, 270: 1080, 312: 1080 };
+async function youtubeVideoInfo(id) {
   const j = await visionPlayer(id);
-  const master = await (await globalThis.__eclipseFetch(j.streamingData.hlsManifestUrl, { headers: { 'User-Agent': VOS_UA } })).text();
-  const lines = master.split('\n').map((l) => l.trim());
-  const find = (itag) => lines.find((l, i) => l && !l.startsWith('#') && l.includes(`/itag/${itag}/`) && /avc1/.test(lines[i - 1] || ''));
-  const url = find(229) || find(269);
-  if (!url) throw new Error('no small video rendition');
-  return { url, headers: { 'User-Agent': VOS_UA }, duration: Number((j.videoDetails || {}).lengthSeconds) || 0 };
+  const lines = (await (await globalThis.__eclipseFetch(j.streamingData.hlsManifestUrl, { headers: { 'User-Agent': VOS_UA } })).text()).split('\n').map((l) => l.trim());
+  const byHeight = new Map();
+  lines.forEach((l, i) => {
+    const height = l && !l.startsWith('#') && VIDEO_ITAGS[(l.match(/\/itag\/(\d+)\//) || [])[1]];
+    if (!height || !/avc1/.test(lines[i - 1] || '') || byHeight.has(height)) return;
+    const size = lines[i - 1].match(/RESOLUTION=(\d+)x(\d+)/) || [];
+    byHeight.set(height, { height, w: Number(size[1]) || 0, h: Number(size[2]) || 0, url: l });
+  });
+  if (!byHeight.size) throw new Error('no video rendition');
+  const sound = (itag) => (lines.join('\n').match(new RegExp(`#EXT-X-MEDIA:[^\\n]*URI="([^"]+/itag/${itag}/[^"]*)"`)) || [])[1];
+  const sb = j.storyboards && j.storyboards.playerStoryboardSpecRenderer;
+  return { renditions: [...byHeight.values()], audio: sound(233) || sound(234) || '', duration: Number((j.videoDetails || {}).lengthSeconds) || 0, storyboard: (sb && sb.spec) || '' };
 }
 
 // Fallback: direct m4a (itag 140). Works for videos YouTube doesn't gate yet.
 async function youtubeAudio(id) {
   try { return await youtubeHlsAudio(id); } catch (e) { console.warn('[eclipse] HLS route failed, trying direct', e.message); }
-  const y = await yt();
+  const y = await yt(true);
   let lastErr = null;
   for (const client of ['IOS', 'MWEB', 'TV']) {
     try {
@@ -332,4 +350,4 @@ async function playlist(pageUrl, limit = 500) {
   throw new Error(`unsupported link ${s}`);
 }
 
-module.exports = { youtubeVideoHls, youtubeSearch, ytMusicSearch, soundcloudSearch, resolveAudio, playlist, scCandidates, scCanonicalUrl, isPlayable };
+module.exports = { youtubeVideoHls, youtubeVideoInfo, youtubeSearch, ytMusicSearch, soundcloudSearch, resolveAudio, playlist, scCandidates, scCanonicalUrl, isPlayable };

@@ -2008,20 +2008,20 @@ function leadInSilence(samples, sampleRate) {
   return null;
 }
 
-async function readLeadInBytes(src) {
-  const res = await fetch(src, { headers: { Range: `bytes=0-${LEAD_IN_BYTES - 1}` } });
+async function readLeadInBytes(src, most = LEAD_IN_BYTES) {
+  const res = await fetch(src, { headers: { Range: `bytes=0-${most - 1}` } });
   if (!res.ok || !res.body) return null;
   const reader = res.body.getReader();
   const parts = [];
   let size = 0;
-  while (size < LEAD_IN_BYTES) {
+  while (size < most) {
     const { done, value } = await reader.read();
     if (done) break;
     parts.push(value);
     size += value.length;
   }
   try { reader.cancel(); } catch (_) {}
-  const out = new Uint8Array(Math.min(size, LEAD_IN_BYTES));
+  const out = new Uint8Array(Math.min(size, most));
   let at = 0;
   for (const p of parts) { const n = Math.min(p.length, out.length - at); out.set(p.subarray(0, n), at); at += n; if (at >= out.length) break; }
   return packedAacHead(out).buffer;

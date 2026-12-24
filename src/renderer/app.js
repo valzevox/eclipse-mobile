@@ -1895,28 +1895,3 @@ document.addEventListener('DOMContentLoaded', () => {
     }, 100);
   }
 
-  // ---- MV Player mobile wiring ----
-  const MV_ENABLED_ON_MOBILE = false; // disabled because apiBase is empty (see backlog.md); re-enable when MV port is finished
-  (function setupMobileMvPlayer() {
-    if (!MV_ENABLED_ON_MOBILE) return;
-    if (typeof window.EclipseMvPlayer !== 'function') return;
-    const audioEl = document.getElementById('audio-player') || document.querySelector('audio');
-    const mv = new window.EclipseMvPlayer({
-      btnToggleMvId: 'btn-mv-toggle',
-      audioElement: audioEl,
-      apiBase: typeof API_BASE === 'string' ? API_BASE : ''
-    });
-    window.eclipseMvPlayer = mv;
-    const popout = document.getElementById('btn-mv-popout');
-    if (popout && mv.wrapper) {
-      popout.addEventListener('click', () => mv.wrapper.classList.toggle('expanded'));
-    }
-    const btnMv = document.getElementById('btn-mv-toggle');
-    if (btnMv) {
-      btnMv.addEventListener('click', () => {
-        if (typeof state !== 'undefined' && state && state.currentTrack && typeof mv.setTrack === 'function') {
-          mv.setTrack(state.currentTrack);
-        }
-      }, true);
-    }
-  })();

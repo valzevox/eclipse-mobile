@@ -129,6 +129,13 @@ function mergeSearchResults(query, results, limit = 40) {
     const penalty = off.reduce((sum, v) => Math.max(sum, PENALTY[v]), 0);
     g.score = Object.values(g.places).reduce((a, b) => a + b, 0) + g.match - penalty;
   }
+  // "Bống Bống Bang Bang 365": the same song name by two singers. The one with more of the typed words is meant, however
+  // high the other one stands (YouTube Music only has the children's version).
+  const rival = (g, b) => b.match > g.match && !b.info.versions && [...g.info.names].some((n) => b.info.names.has(n) && !b.info.artists.includes(n) && !g.info.artists.includes(n));
+  for (const g of [...groups].sort((a, b) => b.match - a.match)) {
+    const best = Math.max(-Infinity, ...groups.filter((b) => rival(g, b)).map((b) => b.score));
+    if (best > -Infinity && g.score >= best) g.score = best - 0.01;
+  }
   groups.sort((a, b) => b.score - a.score || a.order - b.order);
   return groups.slice(0, limit).map((g) => ({ ...g.track, sources: Object.keys(g.places) }));
 }

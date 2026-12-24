@@ -9,6 +9,8 @@ const { createAacPack } = require('./aac-pack');
 const { enforceCacheLimit } = require('./cache-limit');
 const electronAPI = require('./electron-api');
 const scRoute = require('./sc-route');
+const { createLanes } = require('./fetch-lanes');
+const { createFreeMemory } = require('./free-memory');
 const { createFetchBytes } = require('./fetch-bytes');
 const { createLazyImages } = require('./lazy-images');
 
@@ -30,6 +32,15 @@ for (const level of ['warn', 'error']) {
 }
 window.addEventListener('error', (e) => eclipseLog('error', `${e.message} @ ${(e.filename || '').split('/').pop()}:${e.lineno}`));
 window.addEventListener('unhandledrejection', (e) => eclipseLog('error', `unhandled: ${(e.reason && (e.reason.stack || e.reason.message)) || e.reason}`));
+if (Capacitor.getPlatform() === 'android') {
+  const memory = createFreeMemory({
+    trim: () => { if (window.EclipseNative && window.EclipseNative.trimMemory) window.EclipseNative.trimMemory(); },
+    hidden: () => document.hidden,
+    busy: () => document.body.classList.contains('mv-busy') || document.body.classList.contains('canvas-video'),
+  });
+  document.addEventListener('visibilitychange', memory.seen);
+  window.addEventListener('eclipse:video-gone', memory.videoGone);
+}
 // for mobile-ui.js (a plain script): trim the song cache right after the limit is lowered
 window.EclipseCache = { enforceLimit: () => enforceCacheLimit() };
 window.EclipseLog = {
@@ -60,6 +71,7 @@ async function toPlain(input, init = {}) {
 // Every outside request gets a deadline. Android's native HTTP has none and iOS waits up to 10 minutes, so one
 // stalled request (network switch, captive portal) kept a song "loading" until the app was restarted.
 const REQUEST_DEADLINE_MS = 30000;
+const lane = createLanes();
 // SoundCloud requests that a network blocks are asked again through one of its other servers (sc-route.js)
 const scFetch = scRoute.createRoute({ direct: (url, opts) => pageFetch(url, opts), native: (o) => window.EclipseNative.fetchWithCookie(o) });
 globalThis.__eclipseFetch = async (input, init) => {
@@ -67,7 +79,7 @@ globalThis.__eclipseFetch = async (input, init) => {
   const timeout = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(REQUEST_DEADLINE_MS) : null;
   if (timeout) opts.signal = opts.signal && AbortSignal.any ? AbortSignal.any([opts.signal, timeout]) : (opts.signal || timeout);
   let request;
-  if (Capacitor.isNativePlatform()) request = scRoute.handles(url) && window.EclipseNative ? scFetch(url, opts) : pageFetch(url, opts);
+  if (Capacitor.isNativePlatform()) request = scRoute.handles(url) && window.EclipseNative ? scFetch(url, opts) : lane(url, () => pageFetch(url, opts), opts.signal);
   else {
     const { headers, ...rest } = opts;
     request = pageFetch(`/__proxy?url=${encodeURIComponent(url)}`, { ...rest, headers: { 'x-fwd-headers': JSON.stringify(headers || {}) } });
@@ -255,6 +267,7 @@ if (Capacitor.getPlatform() === 'android') {
       if (closeBtn) closeBtn.click(); else modal.click();
       return;
     }
+    if (window.EclipseVideo && window.EclipseVideo.back && window.EclipseVideo.back()) return;
     const tv = document.getElementById('tv-karaoke');
     if (visible(tv)) { document.getElementById('btn-close-tv-karaoke').click(); return; }
     const drawer = document.getElementById('rail-drawer');

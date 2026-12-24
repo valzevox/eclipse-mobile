@@ -44,6 +44,7 @@ function probeConnection() {
 
 // the official audio remembered for a song, however old: without a connection it can't be looked up again
 function knownAudio(track, memory) {
+  if (track.exactSound) return null;
   if ((track.platform || state.platform) !== 'youtube' || localStorage.getItem('eclipse_prefer_official_audio') === '0') return null;
   if (track._audio && track._audio.id) return track._audio;
   const hit = memory[track.id];

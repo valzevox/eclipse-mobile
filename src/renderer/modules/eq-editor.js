@@ -474,6 +474,7 @@ function crossfadeOnTrackChange() {
 }
 
 async function resolveAudioMatch(track, signal) {
+  if (track && track.exactSound) return null; // a live version or the sound of a video, chosen by hand (features/video-mode.js)
   try {
     if (localStorage.getItem('eclipse_prefer_official_audio') === '0') return null;
     const plat = (track && track.platform) || state.platform;
@@ -486,7 +487,9 @@ async function resolveAudioMatch(track, signal) {
     let cache = {};
     try { cache = JSON.parse(localStorage.getItem('eclipse_audio_match') || '{}'); } catch (_) {}
     const hit = cache[track.id];
-    if (hit && hit.at && now - hit.at < 7 * 86400000) {
+    // before 2026-12-24 a song could be remembered with a much shorter cover: those are asked for once more
+    const doubtful = hit && hit.at < 1798131600000 && track.duration > 0 && hit.duration < track.duration * 0.6;
+    if (hit && hit.at && !doubtful && now - hit.at < 7 * 86400000) {
       track._audio = { id: hit.id, url: hit.url, duration: hit.duration };
       return track._audio;
     }

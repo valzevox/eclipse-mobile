@@ -143,3 +143,15 @@ test('"All" is the default and never becomes a track platform', () => {
   assert.deepStrictEqual([ctx.state.platform, ctx.state.searchAll], ['soundcloud', false]);
   assert.match(read('src/renderer/index.html'), /class="platform-btn active" data-platform="all"/);
 });
+
+test('two singers with the same song name: the typed singer goes first, whatever source has the other one', () => {
+  const list = mergeSearchResults('Bống Bống Bang Bang 365', {
+    ytmusic: [t('Bống Bống Bang Bang', 'Bào Ngư', 235), t('Bang Bang', 'Vishal', 320)],
+    youtube: [t('365DABAND - BỐNG BỐNG BANG BANG | OFFICIAL MV', 'Ngo Thanh Van Official', 273), t('Bống Bống Bang Bang - Bé Bào Ngư', 'Bào Ngư', 234)],
+    soundcloud: [],
+  });
+  assert.match(list[0].title, /365DABAND/);
+  // no singer typed: the song entry stays first
+  const plain = mergeSearchResults('Bống Bống Bang Bang', { ytmusic: [t('Bống Bống Bang Bang', 'Bào Ngư', 235)], youtube: [t('365DABAND - BỐNG BỐNG BANG BANG | OFFICIAL MV', 'Ngo Thanh Van Official', 273)], soundcloud: [] });
+  assert.equal(plain[0].artist, 'Bào Ngư');
+});

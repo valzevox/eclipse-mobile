@@ -32,7 +32,7 @@
   // Phones with 3 GB or less (navigator.deviceMemory, rounded down by the WebView) keep the drifting cover only.
   const videoFits = (env) => !(env && Number.isFinite(env.memory) && env.memory > 0 && env.memory <= 3);
 
-  const shouldMove = (s) => !!s.on && !!s.open && !s.hidden && !s.perf && !s.reduced && !s.lowBattery;
+  const shouldMove = (s) => !!s.on && !!s.open && !s.mvOn && !s.hidden && !s.perf && !s.reduced && !s.lowBattery;
 
   // back to the start once the first LOOP_S seconds (or a shorter video) have played
   const loopBack = (t, dur) => t >= Math.min(LOOP_S, Number.isFinite(dur) && dur > 0 ? dur - 0.25 : LOOP_S);
@@ -142,6 +142,7 @@
     video.load();
     loaded = false;
     showClip(false);
+    root.dispatchEvent(new Event('eclipse:video-gone'));
   }
 
   // a video that cannot play: forget it for this song, the cover stays
@@ -154,8 +155,6 @@
     loaded = false;
   }
 
-  // hls.js loads with XMLHttpRequest, which the app's CapacitorHttp patch answers with status 0 for 127.0.0.1;
-  // its fetch (native networking) works, binary included. A minimal hls.js loader on fetch:
   // A video that fails to play is not the end for this song (that made the background come and go): Spotify's
   // clip, then the music video, replaces a broken iTunes file, and a clip whose links failed (flaky Wi-Fi, a playlist the server let go
   // after an hour) is asked for again, which builds fresh links. At most MAX_FAILS times per song.
@@ -179,38 +178,10 @@
     retryTimer = setTimeout(() => { if (forKey === key) fn(); }, RETRY_MS);
   }
 
-  function makeFetchLoader() {
-    return class FetchLoader {
-      constructor() {
-        this.context = null;
-        this.stats = { aborted: false, loaded: 0, total: 0, retry: 0, chunkCount: 0, bwEstimate: 0, loading: { start: 0, first: 0, end: 0 }, parsing: { start: 0, end: 0 }, buffering: { start: 0, first: 0, end: 0 } };
-      }
-      load(context, config, callbacks) {
-        this.context = context;
-        const st = this.stats;
-        st.loading.start = performance.now();
-        fetch(context.url)
-          .then((r) => {
-            if (!r.ok) throw Object.assign(new Error(r.statusText || 'HTTP error'), { code: r.status });
-            st.loading.first = performance.now();
-            return context.responseType === 'arraybuffer' ? r.arrayBuffer() : r.text();
-          })
-          .then((data) => {
-            if (st.aborted) return;
-            st.loaded = st.total = typeof data === 'string' ? data.length : data.byteLength;
-            st.loading.end = performance.now();
-            callbacks.onSuccess({ url: context.url, data, code: 200 }, st, context, null);
-          })
-          .catch((e) => { if (!st.aborted) callbacks.onError({ code: e.code || 0, text: e.message || 'fetch failed' }, context, null, st); });
-      }
-      abort() { this.stats.aborted = true; }
-      destroy() { this.stats.aborted = true; this.context = null; }
-    };
-  }
-
   function loadVideo() {
     if (videoKind === 'hls') {
-      hls = new root.Hls({ loader: makeFetchLoader(), enableWorker: false, maxBufferLength: 20, maxMaxBufferLength: 20, maxBufferSize: 4 * 1000 * 1000, backBufferLength: 0, startPosition: 0 });
+      // the whole clip stays in the buffer (two 1080p pieces, ~3-8 MB): it loops, and a dropped piece is downloaded again
+      hls = new root.Hls({ loader: root.EclipseFetchLoader.makeFetchLoader(), enableWorker: false, maxBufferLength: 20, maxMaxBufferLength: 20, maxBufferSize: 24 * 1000 * 1000, backBufferLength: 30, startPosition: 0 });
       hls.on(root.Hls.Events.ERROR, (evt, info) => { if (info && info.fatal) videoFailed(); });
       hls.loadSource(videoUrl);
       hls.attachMedia(video);
@@ -224,7 +195,8 @@
     mv = 'asking';
     const c = root.EclipseCore;
     try {
-      const r = await fetch(`${c.base()}/api/canvas-mv?title=${encodeURIComponent(t.title || '')}&artist=${encodeURIComponent(t.artist || '')}`);
+      const height = conn && (conn.saveData || conn.type === 'cellular') ? 480 : 1080; // mobile data (allowed in Settings): a third of the size
+      const r = await fetch(`${c.base()}/api/canvas-mv?title=${encodeURIComponent(t.title || '')}&artist=${encodeURIComponent(t.artist || '')}&height=${height}`);
       const j = r.ok ? await r.json() : null;
       if (forKey !== key) return;
       if (j && j.playlistUrl) { videoUrl = `${c.base()}${j.playlistUrl}`; videoKind = 'hls'; videoFrom = 'youtube'; }
@@ -246,6 +218,7 @@
       open: tv ? !ownArt : body.contains('np-open'),
       tv,
       ownArt,
+      mvOn: body.contains('mv-busy'), // MV was tapped (loading or playing): never two videos at once
       hidden: document.hidden,
       perf: body.contains('perf'),
       reduced: document.documentElement.classList.contains('force-reduced-motion') || !!(reducedQuery && reducedQuery.matches),
@@ -283,7 +256,7 @@
       const p = video.play();
       if (p && p.catch) p.catch(() => {});
     } else if (video && loaded) {
-      if (!on) { releaseDecoder(); return; } // switched off: the cover comes back at once
+      if (!on || s.mvOn) { releaseDecoder(); return; } // switched off, or the MV takes over: at once
       video.pause();
       if (!releaseTimer) releaseTimer = setTimeout(releaseDecoder, RELEASE_MS);
     }

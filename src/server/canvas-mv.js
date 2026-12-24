@@ -1,6 +1,6 @@
 // Canvas fallback when iTunes has no music video (most Vietnamese songs): ~13 s from the middle of the song's
-// YouTube music video, picture only, 240p: two MPEG-TS segments (~60-190 KB each) of the smallest H.264
-// rendition (mobile/extract.js youtubeVideoHls), listed in a tiny HLS playlist that the page plays with the hls.js
+// YouTube music video, picture only: two MPEG-TS segments of the H.264
+// rendition the page asks for, 1080p on Wi-Fi (mobile/extract.js youtubeVideoHls), listed in a tiny HLS playlist that the page plays with the hls.js
 // it already has. The page downloads the segments itself, straight from googlevideo through its fetch (native
 // networking: no CORS). The server cannot hand them over: on phones its responses are text (mobile/shims/http.js
 // decodes every chunk with TextDecoder), which broke the binary. Links expire after ~6 h: a clip is kept 1 h.
@@ -134,18 +134,19 @@ function createCanvasMv({ search, videoHls, fetchText, maxIds = 200, maxClips = 
   const inFlight = new Map();
   const cap = (m, k, v, max) => { m.delete(k); m.set(k, v); while (m.size > max) m.delete(m.keys().next().value); };
 
-  async function load(key, title, artist) {
-    let id = ids.get(key);
+  async function load(key, title, artist, height) {
+    const song = `${title.toLowerCase()}|${artist.toLowerCase()}`;
+    let id = ids.get(song);
     if (id === undefined) {
       let results = await search(`${searchTitle(title, artist)} ${searchArtist(artist)} official mv`.trim());
       // YouTube sometimes answers nothing at all with "official mv" added ("Hoa Hải Đường Jack"): ask without it
       if (Array.isArray(results) && !results.length) results = await search(`${searchTitle(title, artist)} ${searchArtist(artist)}`.trim());
       if (!Array.isArray(results)) return null; // search failed: ask again next time
       id = pickMv(results, title, artist) || '';
-      cap(ids, key, id, maxIds);
+      cap(ids, song, id, maxIds);
     }
     if (!id) return NONE;
-    const v = await videoHls(id);
+    const v = await videoHls(id, height);
     const segs = middleSegments(await fetchText(v.url, v.headers), v.url);
     if (!segs.length) return NONE;
     const clip = { id, segs, at: now() };
@@ -155,15 +156,15 @@ function createCanvasMv({ search, videoHls, fetchText, maxIds = 200, maxClips = 
 
   // { success, playlistUrl|null, videoId }; success:false = no answer this time (search or YouTube failed), the page
   // asks again later; success:true with no playlist = this song has no music video
-  async function lookup(title, artist) {
+  async function lookup(title, artist, height = 1080) {
     title = String(title || '').trim();
     artist = String(artist || '').trim();
     if (!title) return { success: true, playlistUrl: null };
-    const key = `${title.toLowerCase()}|${artist.toLowerCase()}`;
+    const key = `${title.toLowerCase()}|${artist.toLowerCase()}|${height}`;
     let clip = clips.get(key);
     if (clip && now() - clip.at > clipMs) { clips.delete(key); clip = null; }
     if (!clip) {
-      if (!inFlight.has(key)) inFlight.set(key, load(key, title, artist).catch(() => null).finally(() => inFlight.delete(key)));
+      if (!inFlight.has(key)) inFlight.set(key, load(key, title, artist, height).catch(() => null).finally(() => inFlight.delete(key)));
       clip = await inFlight.get(key);
     }
     if (!clip) return { success: false, playlistUrl: null };

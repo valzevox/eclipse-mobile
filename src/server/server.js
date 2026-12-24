@@ -31,7 +31,6 @@ const ytFast = require('./yt-fast');
 const facebookVideo = require('./facebook-video');
 const { mergeSearchResults } = require('./search-merge');
 const YtmAuthManager = require('./ytm-auth');
-const ytmMv = require('./ytm-mv');
 const ytmAuth = new YtmAuthManager(DATA_DIR);
 
 // request headers yt-dlp would use for each media URL it resolved (#17), for the audio proxy
@@ -337,8 +336,19 @@ const canvasMv = require('./canvas-mv').createCanvasMv({
       return (data.entries || []).map((e) => ({ id: e.id, title: e.title || '', channel: e.channel || e.uploader || '', duration: Number(e.duration) || 0 }));
     } catch (_) { return null; }
   },
-  videoHls: (id) => require('../../mobile/extract').youtubeVideoHls(id),
+  videoHls: (id, height) => require('../../mobile/extract').youtubeVideoHls(id, height),
   fetchText: async (u, h) => { const r = await canvasNetFetch(u, h); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.text(); },
+});
+
+// The videos of a song for the page's Song | MV switch and video page (src/server/video-versions.js)
+const videoVersions = require('./video-versions').createVideoVersions({
+  search: async (q, n) => {
+    try {
+      const data = JSON.parse(await executeYtDlp([`ytsearch${n}:${q}`, '--dump-single-json', '--flat-playlist', '--skip-download', '--no-warnings'], 20000, { priority: 'play', reason: 'video-versions', key: `video-versions:${q}` }));
+      return (data.entries || []).map((e) => ({ id: e.id, title: e.title || '', channel: e.channel || e.uploader || '', duration: Number(e.duration) || 0 }));
+    } catch (_) { return null; }
+  },
+  info: (id) => require('../../mobile/extract').youtubeVideoInfo(id),
 });
 
 const searchCache = new Map();
@@ -5007,8 +5017,11 @@ async function handleAudioMatch(req, res, parsedUrl) {
     try {
       const list = await searchYtmSongs(item.q);
       if (!Array.isArray(list)) continue;
+      // the song itself is among the songs of the music service: it is the official audio already. Swapped anyway,
+      // Blinding Lights (The Weeknd, 202 s) became a 113 s cover by The Retro Weeknd
+      if (origId && list.some((s) => s && s.id === origId)) return send({ match: null, reason: 'already-official' });
       const valid = list.filter((s) => {
-        if (!s || !s.id || s.id === origId) return false;
+        if (!s || !s.id) return false;
         if (AUDIO_MATCH_EXCLUDE_RE.test(s.title || '')) return false;
         if (!sameAudioVersion(title, s.title || '')) return false;
         if (!isStrictLyricMatch(item.titleCand, item.artistCand, s.title || '', s.artist || '')) return false;
@@ -8378,20 +8391,6 @@ const server = http.createServer(guardHandler(async (req, res) => {
     return res.end(JSON.stringify({ success: false, error: 'forbidden' }));
   }
 
-  if (parsedUrl.pathname === '/api/ytm/mv') {
-    const id = (parsedUrl.query.id || '').toString();
-    const title = (parsedUrl.query.title || '').toString();
-    const artist = (parsedUrl.query.artist || '').toString();
-    try {
-      const data = await ytmMv.resolveMusicVideo(id, title, artist);
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({ success: true, ...data }));
-    } catch (e) {
-      res.writeHead(404, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({ success: false, error: e.message }));
-    }
-  }
-
   if (parsedUrl.pathname === '/api/ytm/login-url') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ success: true, loginUrl: ytmAuth.getLoginUrl() }));
@@ -9125,11 +9124,24 @@ const server = http.createServer(guardHandler(async (req, res) => {
     return handleAudioMatch(req, res, parsedUrl);
   }
 
+  if (parsedUrl.pathname === '/api/video/versions' || parsedUrl.pathname === '/api/video/stream') {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Content-Type', 'application/json');
+    let result;
+    try {
+      result = parsedUrl.pathname.endsWith('/stream')
+        ? await videoVersions.stream({ id: parsedUrl.query.id, height: parsedUrl.query.height, fresh: parsedUrl.query.fresh === '1' })
+        : await videoVersions.versions({ title: parsedUrl.query.title, artist: parsedUrl.query.artist, duration: parsedUrl.query.duration, id: parsedUrl.query.id });
+    } catch (e) { result = { success: false, error: String((e && e.message) || e) }; }
+    res.writeHead(200);
+    return res.end(JSON.stringify(result));
+  }
+
   if (parsedUrl.pathname === '/api/canvas-mv') {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Content-Type', 'application/json');
     let result = { success: true, playlistUrl: null };
-    try { result = await canvasMv.lookup(parsedUrl.query.title || '', parsedUrl.query.artist || ''); } catch (_) { /* fail-soft */ }
+    try { result = await canvasMv.lookup(parsedUrl.query.title || '', parsedUrl.query.artist || '', Number(parsedUrl.query.height) || 1080); } catch (_) { /* fail-soft */ }
     res.writeHead(200);
     return res.end(JSON.stringify(result));
   }

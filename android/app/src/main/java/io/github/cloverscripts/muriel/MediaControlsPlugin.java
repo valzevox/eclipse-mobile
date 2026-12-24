@@ -257,6 +257,21 @@ public class MediaControlsPlugin extends Plugin {
         call.resolve();
     }
 
+    // A music video is on screen: leaving the app keeps it in a small window (MainActivity)
+    @PluginMethod
+    public void videoPip(PluginCall call) {
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
+        if (getActivity() instanceof MainActivity) getActivity().runOnUiThread(() -> ((MainActivity) getActivity()).setVideoPip(on));
+        call.resolve();
+    }
+
+    // the page asks for it when nobody needs the caches (mobile/free-memory.js); the WebView listens for this call
+    @PluginMethod
+    public void trimMemory(PluginCall call) {
+        if (getActivity() != null) getActivity().runOnUiThread(() -> getActivity().getApplication().onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL));
+        call.resolve();
+    }
+
     @PluginMethod
     public void stop(PluginCall call) {
         shutdown();
