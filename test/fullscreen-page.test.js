@@ -82,3 +82,11 @@ test('no settings button on the fullscreen page', () => {
   assert.match(video, /#btn-tvk-settings \{ visibility: hidden; \}/);
   assert.match(video, /body\.mv-on #btn-tvk-settings \{ display: none; \}/);
 });
+
+test('the size of the video can be chosen on the fullscreen page', () => {
+  const read = (f) => require('node:fs').readFileSync(require('node:path').join(__dirname, '../src/renderer', f), 'utf8');
+  const page = read('features/video-page.js');
+  assert.match(page, /id="btn-mv-size-tv"/);
+  assert.match(page, /'btn-mv-size', 'btn-mv-size-tv'\]\) if/);
+  assert.match(read('mv/video.css'), /body\.mv-on \.tv-top \.mv-size:not\(:empty\) \{ display: block; \}/);
+});

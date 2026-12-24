@@ -58,6 +58,15 @@
       words.innerHTML = ICON.words;
       tv.querySelector('.tv-top').insertBefore(words, $('btn-tvk-settings'));
       words.addEventListener('click', () => { V_words(!document.body.classList.contains('mv-no-words')); });
+      // the size of the picture: beside the words button, the picture itself is under the words when held sideways
+      words.insertAdjacentHTML('beforebegin', '<button type="button" class="mv-size" id="btn-mv-size-tv"></button><div class="mv-sizes" id="mv-sizes-tv"></div>');
+      tv.addEventListener('click', (e) => {
+        const box = $('mv-sizes-tv');
+        const pick = box.contains(e.target) && e.target.closest('[data-do]');
+        const open = !!box.innerHTML;
+        box.innerHTML = e.target.closest('#btn-mv-size-tv') && !open ? sizeChips() : '';
+        if (pick) act(pick.dataset.do);
+      });
     }
     page = document.createElement('section');
     page.id = 'video-page';
@@ -91,7 +100,7 @@
       box.innerHTML = '';
       if (pick) act(pick.dataset.do); else if (!open) openPage(); // a tap beside the open list only closes it
     });
-    for (const [id, name] of [['vp-back', 'Back to Now Playing'], ['vp-down', 'Small window'], ['vp-full', 'Fullscreen'], ['mv-mini-x', 'Close'], ['btn-mv-size', 'Video quality']]) $(id).setAttribute('aria-label', T(name));
+    for (const [id, name] of [['vp-back', 'Back to Now Playing'], ['vp-down', 'Small window'], ['vp-full', 'Fullscreen'], ['mv-mini-x', 'Close'], ['btn-mv-size', 'Video quality'], ['btn-mv-size-tv', 'Video quality']]) if ($(id)) $(id).setAttribute('aria-label', T(name));
     V_words(V.read('eclipse_video_words') === '0');
   }
   function V_words(off) {
@@ -183,7 +192,7 @@
         if (b.dataset.mv === 'song') b.textContent = T('Song');
       });
     });
-    if ($('btn-mv-size')) $('btn-mv-size').textContent = s.height ? `${s.height}p` : '';
+    for (const id of ['btn-mv-size', 'btn-mv-size-tv']) if ($(id)) $(id).textContent = s.height ? `${s.height}p` : '';
     if (!s.showing && $('mv-sizes')) $('mv-sizes').innerHTML = '';
     if (!page || !page.classList.contains('open')) return;
     const t = s.track || {};

@@ -124,6 +124,11 @@ body.mv-pip-on #mv-pip { display: block; }
 .mv-sizes:empty { display: none; }
 .mv-sizes .vp-chip { background: rgba(0, 0, 0, .78); }
 .mv-sizes .vp-chip.on { background: var(--md-sys-color-primary, #a855f7); }
+/* the same on the fullscreen page, in its top bar */
+.tv-top .mv-size { display: none; position: relative; right: auto; bottom: auto; flex: 0 0 auto; }
+body.mv-on .tv-top .mv-size:not(:empty) { display: block; }
+.tv-top .mv-sizes { left: 0; right: 0; top: 52px; bottom: auto; }
+body:not(.mv-on) .tv-top .mv-sizes { display: none; }
 @media (orientation: portrait) {
   html.is-mobile body.mv-on #mv-in-sheet { margin: 0 0 8px; }
   html.is-mobile body.mv-on #right-panel .right-panel-artwork-box { flex: 0 0 auto !important; flex-direction: row !important; align-items: center !important; justify-content: flex-start !important; gap: 12px !important; margin: 0 !important; padding: 0 !important; min-height: 0 !important; }
