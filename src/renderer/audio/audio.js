@@ -68,6 +68,11 @@
     }
 
 
+    // the convolver turns its answer down so far that a full slider was 17 dB under the song: made up for here
+    _reverbLevel(percent) {
+      return ((percent || 0) / 100) * 4;
+    }
+
     _createReverbImpulse(ctx) {
       const rate = ctx.sampleRate;
       const len = Math.floor(rate * 0.6);
@@ -358,6 +363,11 @@
       if (this.levelAnalyser) this.bus.connect(this.levelAnalyser);
 
       if (isDistortionOn) {
+        // a shaper taken out and put back at once can stay silent: a new one each time
+        const curve = this.distortionNode.curve;
+        this.distortionNode = this.ctx.createWaveShaper();
+        this.distortionNode.oversample = 'none';
+        this.distortionNode.curve = curve;
         this.bus.connect(this.distortionNode);
         this.distortionNode.connect(this.distortionGain);
         this.distortionGain.connect(this.masterGain);
@@ -538,7 +548,7 @@
       if (s.eq) this.setEq(s.eq);
       if (s.eqBands) this.setEqBands(s.eqBands);
 
-      if (this.reverbGain) this.reverbGain.gain.value = s.reverb / 100;
+      if (this.reverbGain) this.reverbGain.gain.value = this._reverbLevel(s.reverb);
 
       if (this.delayGain) this.delayGain.gain.value = s.echo / 100;
 
@@ -831,7 +841,7 @@
         const revGain = offline.createGain();
         const master = offline.createGain();
 
-        revGain.gain.value = s.reverb / 100;
+        revGain.gain.value = this._reverbLevel(s.reverb);
         echoGain.gain.value = s.echo / 100;
 
         if (s.distortion > 0) {

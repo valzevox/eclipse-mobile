@@ -67,11 +67,17 @@ test('effects off again: straight past the graph, and back on later with the sam
   p.e.init(p.audio); p.e.setAudioSettings({ echo: 30 });
   await p.settle();
   p.e.setAudioSettings({ echo: 0 });
+  p.e.setAudioSettings({ echo: 10 }); // through 0 and back: the wiring is left alone
+  p.e.setAudioSettings({ echo: 0 });
+  assert.ok(!p.e.mediaSource.out.has(p.e.fadeGain));
+  await new Promise((r) => setTimeout(r, 340));
   assert.deepEqual([...p.e.mediaSource.out], [p.e.fadeGain]);
   assert.ok(p.reaches(p.e.mediaSource, p.e.ctx.destination));
   p.e.flushEffects();
   assert.deepEqual([...p.e.mediaSource.out], [p.e.fadeGain]);
   p.e.setAudioSettings({ echo: 20 });
+  assert.ok(p.e.mediaSource.out.has(p.e.fadeGain)); // not right after the last change
+  await new Promise((r) => setTimeout(r, 160));
   assert.ok(p.reaches(p.e.mediaSource, p.e.delayNode));
   assert.ok(!p.e.mediaSource.out.has(p.e.fadeGain));
   await p.settle();

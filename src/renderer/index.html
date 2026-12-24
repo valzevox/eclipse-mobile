@@ -590,7 +590,7 @@
               <button type="button" class="btn-icon-pill" id="btn-save-album" title="Save album" aria-label="Save album" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></button>
               <button type="button" class="btn-icon-pill" id="btn-download-album" title="Download album" aria-label="Download album" disabled><svg class="dl-album-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg><svg class="dl-album-done" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg><span class="dl-album-progress"></span></button>
             </div>
-            <div class="daily-mix-feedback hidden" id="daily-mix-feedback"><span class="daily-mix-feedback-label">Do you like these songs?</span><div class="daily-mix-feedback-actions"><button type="button" class="btn-icon-pill daily-mix-rate-btn" id="btn-dm-like" title="I like this mix" aria-label="I like this mix"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg></button><button type="button" class="btn-icon-pill daily-mix-rate-btn" id="btn-dm-dislike" title="Not my taste" aria-label="Not my taste"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3zm7-13h2.67A2.31 2.31 0 0 1 22 4v7a2.31 2.31 0 0 1-2.33 2H17"/></svg></button></div></div>
+            <div class="daily-mix-feedback hidden" id="daily-mix-feedback"><span class="daily-mix-feedback-label">Do you like these songs?</span><div class="daily-mix-feedback-actions"><button type="button" class="btn-icon-pill daily-mix-rate-btn" id="btn-dm-like" title="I like this mix" aria-label="I like this mix"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/></svg></button><button type="button" class="btn-icon-pill daily-mix-rate-btn" id="btn-dm-dislike" title="Not my taste" aria-label="Not my taste"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17 14V2"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"/></svg></button></div></div>
           </aside>
           <div class="album-tracks-col">
             <div class="tracks-list" id="album-tracks-list"></div>
@@ -2514,7 +2514,7 @@
           </button>
           <button type="button" class="audio-tab" data-audio-tab="loop">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/><path d="M9 12h6"/></svg>
-            <span>Loop</span>
+            <span>Repeat</span>
             <i class="badge-new">NEW</i>
           </button>
         </nav>
@@ -2581,54 +2581,37 @@
           </div>
           <div class="audio-panel" data-audio-panel="loop">
             <div class="setting-item">
-              <div class="setting-item-top">
-                <span class="setting-name">A–B loop<span class="badge-new">NEW</span></span>
-                <button class="effect-switch-btn" id="toggle-ab-loop" type="button" aria-label="A–B loop" aria-pressed="false" disabled><span class="thumb"></span></button>
-              </div>
-              <div class="loop-points">
-                <div class="loop-point">
-                  <button class="btn-outline-pill" type="button" data-loop-set="a">Set A here</button>
-                  <button class="btn-icon-pill" type="button" data-loop-nudge="a-0.5" aria-label="Move A back half a second">−</button>
-                  <b id="loop-a-time">–</b>
-                  <button class="btn-icon-pill" type="button" data-loop-nudge="a+0.5" aria-label="Move A forward half a second">+</button>
-                </div>
-                <div class="loop-point">
-                  <button class="btn-outline-pill" type="button" data-loop-set="b">Set B here</button>
-                  <button class="btn-icon-pill" type="button" data-loop-nudge="b-0.5" aria-label="Move B back half a second">−</button>
-                  <b id="loop-b-time">–</b>
-                  <button class="btn-icon-pill" type="button" data-loop-nudge="b+0.5" aria-label="Move B forward half a second">+</button>
-                </div>
-              </div>
-              <div class="sleep-timer-options">
-                <button class="btn-outline-pill" type="button" id="btn-loop-clear" hidden>Clear loop</button>
-              </div>
-              <span class="sleep-timer-hint">Press A where the part starts and B where it ends. It plays over and over until you turn it off or change songs.</span>
-            </div>
-            <div class="setting-item">
-              <div class="setting-item-top">
-                <span class="setting-name">Play this song again<span class="badge-new">NEW</span></span>
-                <span class="setting-value" id="repeat-n-status">Off</span>
-              </div>
-              <div class="sleep-timer-options">
+              <span class="setting-name">Repeat the whole song</span>
+              <div class="repeat-choices">
                 <button class="btn-outline-pill" type="button" data-repeat-n="0">Off</button>
                 <button class="btn-outline-pill" type="button" data-repeat-n="2">2 times</button>
                 <button class="btn-outline-pill" type="button" data-repeat-n="3">3 times</button>
                 <button class="btn-outline-pill" type="button" data-repeat-n="5">5 times</button>
-                <button class="btn-outline-pill" type="button" data-repeat-n="10">10 times</button>
+                <button class="btn-outline-pill" type="button" data-repeat-n="forever">Forever</button>
               </div>
-              <form class="sleep-timer-custom" id="repeat-n-form">
-                <label for="repeat-n-input">Times</label>
-                <input type="number" id="repeat-n-input" inputmode="numeric" min="2" max="99" step="1" placeholder="4" required>
-                <button class="btn-outline-pill" type="submit">Set</button>
-              </form>
-              <span class="sleep-timer-hint">The play going on now is the first one. After the last one, the queue goes on.</span>
             </div>
             <div class="setting-item">
-              <span class="setting-name">Bookmarks<span class="badge-new">NEW</span></span>
-              <form class="sleep-timer-custom" id="bookmark-form">
-                <input type="text" id="bookmark-label-input" maxlength="40" placeholder="Name (optional)" aria-label="Bookmark name" autocomplete="off">
-                <button class="btn-outline-pill" type="submit">Mark this spot</button>
-              </form>
+              <span class="setting-name">Repeat one part</span>
+              <button class="loop-range" type="button" id="btn-loop-range" aria-expanded="false" hidden></button>
+              <div class="loop-points" id="loop-fine" hidden>
+                <div class="loop-point">
+                  <span class="setting-name">Start</span>
+                  <button class="btn-icon-pill" type="button" data-loop-nudge="a-0.5" aria-label="Start: half a second earlier">−</button>
+                  <b id="loop-a-time">–</b>
+                  <button class="btn-icon-pill" type="button" data-loop-nudge="a+0.5" aria-label="Start: half a second later">+</button>
+                </div>
+                <div class="loop-point">
+                  <span class="setting-name">End</span>
+                  <button class="btn-icon-pill" type="button" data-loop-nudge="b-0.5" aria-label="End: half a second earlier">−</button>
+                  <b id="loop-b-time">–</b>
+                  <button class="btn-icon-pill" type="button" data-loop-nudge="b+0.5" aria-label="End: half a second later">+</button>
+                </div>
+              </div>
+              <button class="btn-pill-primary loop-main" type="button" id="btn-loop-main">Start the part here</button>
+              <button class="btn-outline-pill loop-main" type="button" id="btn-loop-cancel" hidden>Cancel</button>
+            </div>
+            <div class="setting-item" id="bookmark-section" hidden>
+              <span class="setting-name">Bookmarks</span>
               <div class="bookmark-list" id="bookmark-list"></div>
             </div>
           </div>
@@ -2763,28 +2746,37 @@
         </div>
 
         <div class="audio-panel" data-audio-panel="effects">
-          <div class="setting-item">
-            <div class="setting-item-top">
-              <span class="setting-name">Reverb</span>
+          <div class="fx-presets" id="fx-preset-chips" role="group" aria-label="Effect presets">
+            <button type="button" class="chip-btn fx-preset-chip">No effect</button>
+            <button type="button" class="chip-btn fx-preset-chip">Small room</button>
+            <button type="button" class="chip-btn fx-preset-chip">Concert hall</button>
+            <button type="button" class="chip-btn fx-preset-chip">Live stage</button>
+            <button type="button" class="chip-btn fx-preset-chip">Cave</button>
+            <button type="button" class="chip-btn fx-preset-chip">Lo-fi</button>
+          </div>
+          <div class="setting-item fx-card" data-fx="reverb">
+            <div class="fx-card-top">
+              <span class="fx-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6"/><path d="M8 6.5a8 8 0 0 1 0 11"/><path d="M12 4a12 12 0 0 1 0 16"/><path d="M16 2a17 17 0 0 1 0 20"/></svg></span>
+              <span class="fx-text"><span class="setting-name">Reverb</span><span class="fx-desc">Sounds like a bigger room</span></span>
               <span class="setting-value" id="val-reverb">0%</span>
             </div>
-            <input type="range" class="pill-range" id="slider-reverb" min="0" max="100" step="1" value="0">
+            <input type="range" class="pill-range" id="slider-reverb" aria-label="Reverb" min="0" max="100" step="1" value="0">
           </div>
-
-          <div class="setting-item">
-            <div class="setting-item-top">
-              <span class="setting-name">Distortion</span>
-              <span class="setting-value" id="val-distortion">0%</span>
-            </div>
-            <input type="range" class="pill-range" id="slider-distortion" min="0" max="100" step="1" value="0">
-          </div>
-
-          <div class="setting-item">
-            <div class="setting-item-top">
-              <span class="setting-name">Echo</span>
+          <div class="setting-item fx-card" data-fx="echo">
+            <div class="fx-card-top">
+              <span class="fx-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5v14"/><path d="M8 7.5v9"/><path d="M13 9.5v5"/><path d="M17.5 11v2"/><path d="M21.5 12h.01"/></svg></span>
+              <span class="fx-text"><span class="setting-name">Echo</span><span class="fx-desc">Repeats the sound after a moment</span></span>
               <span class="setting-value" id="val-echo">0%</span>
             </div>
-            <input type="range" class="pill-range" id="slider-echo" min="0" max="100" step="1" value="0">
+            <input type="range" class="pill-range" id="slider-echo" aria-label="Echo" min="0" max="100" step="1" value="0">
+          </div>
+          <div class="setting-item fx-card" data-fx="distortion">
+            <div class="fx-card-top">
+              <span class="fx-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h3l2-7 3 14 3-11 2.5 8L17.5 12H22"/></svg></span>
+              <span class="fx-text"><span class="setting-name">Distortion</span><span class="fx-desc">Rough, warm, like an old amp</span></span>
+              <span class="setting-value" id="val-distortion">0%</span>
+            </div>
+            <input type="range" class="pill-range" id="slider-distortion" aria-label="Distortion" min="0" max="100" step="1" value="0">
           </div>
         </div>
 
@@ -3907,6 +3899,7 @@
   <script src="modules/artist.js"></script>
   <script src="modules/import.js"></script>
   <script src="modules/eq-editor.js"></script>
+  <script src="modules/fx-ui.js"></script>
   <script src="modules/settings-ui.js"></script>
   <script src="modules/home.js"></script>
   <script src="modules/library.js"></script>

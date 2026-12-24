@@ -1965,6 +1965,7 @@ function setRepeatMode(mode) {
   state.repeatMode = REPEAT_TITLES[mode] ? mode : 'off';
   state.isRepeat = state.repeatMode === 'one';
   if (state.isRepeat && window.EclipseRepeatN) window.EclipseRepeatN.clear();
+  updateLoopUI(); // the Repeat tab shows the same choice
   localStorage.setItem('eclipse_repeat', ({ off: '0', all: 'all', one: '1' })[state.repeatMode]);
   if (el.btnRepeat) {
     el.btnRepeat.classList.toggle('active', state.repeatMode !== 'off');

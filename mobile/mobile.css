@@ -598,12 +598,10 @@ html.is-mobile .eclipse-toast { min-width: 0; max-width: 100%; border-radius: 22
 html.is-mobile .eclipse-toast .toast-text { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
 
 /* iPhones play through a plain <audio> element (no Web Audio graph, see mobile-ui.js), so the Enhance,
-   Effects and EQ tabs had controls that did nothing; Tempo (speed/pitch) and Sleep still work */
+   Effects and EQ tabs had controls that did nothing; Tempo (speed/pitch), Sleep and Repeat (it only seeks) still work */
 html.is-ios .audio-tab[data-audio-tab="enhance"],
 html.is-ios .audio-tab[data-audio-tab="effects"],
 html.is-ios .audio-tab[data-audio-tab="eq"],
-html.is-ios .audio-tab[data-audio-tab="loop"],
-html.is-ios .audio-panel[data-audio-panel="loop"],
 html.is-ios .audio-panel[data-audio-panel="enhance"],
 html.is-ios .audio-panel[data-audio-panel="effects"],
 html.is-ios .audio-panel[data-audio-panel="eq"] { display: none !important; }
@@ -1422,6 +1420,48 @@ html.is-mobile .audio-tab span { display: block; max-width: 100%; overflow: hidd
 html.is-mobile .audio-tab .badge-new { position: absolute; top: 3px; right: 3px; margin: 0; padding: 1px 4px; font-size: 7px; line-height: 1.3; font-style: normal; letter-spacing: .4px; }
 html.is-mobile .audio-tab.active .badge-new { display: none; }
 html.is-mobile .audio-menu-card .audio-modal-layout { padding-top: 6px; }
+
+/* upright: Audio is a sheet from the bottom with one steady height, tabs are pills in a row that scrolls sideways */
+@media not all and (orientation: landscape) and (max-height: 600px) {
+  html.is-mobile #audio-settings-modal { align-items: flex-end; padding: calc(var(--safe-top) + 24px) 0 0 !important; }
+  html.is-mobile #audio-settings-modal .audio-menu-card {
+    max-width: 640px !important; height: min(720px, 100%) !important; max-height: 100% !important; overflow: hidden !important;
+    padding: 20px 20px calc(var(--safe-bottom) + 14px) !important; gap: 14px !important; border-radius: 28px 28px 0 0 !important;
+    transform: translateY(36px);
+  }
+  html.is-mobile #audio-settings-modal.visible .audio-menu-card { transform: none; }
+  html.is-mobile #btn-close-settings { width: 44px; height: 44px; }
+  html.is-mobile .audio-menu-card .audio-modal-layout { flex-direction: column; gap: 18px; padding-top: 0; margin: 0 -20px; }
+  html.is-mobile .audio-tabs { flex: none; flex-direction: row; width: 100%; gap: 8px; padding: 0 20px; border-radius: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+  html.is-mobile .audio-tabs::-webkit-scrollbar { display: none; }
+  html.is-mobile .audio-tab { flex: none; width: auto; flex-direction: row; gap: 8px; height: 44px; padding: 0 16px; }
+  html.is-mobile #audio-tabs .audio-tab.audio-tab.audio-tab { border-radius: 22px !important; }
+  html.is-mobile .audio-tab.active { background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); }
+  html.is-mobile .audio-tab span { max-width: none; font-size: calc(13px * var(--font-scale, 1)); }
+  html.is-mobile .audio-tab .badge-new { position: static; padding: 2px 6px; font-size: 8px; }
+  html.is-mobile .audio-menu-card .settings-body { padding: 0 20px 12px; }
+  html.is-mobile .audio-panel { padding: 0; gap: 10px; }
+  html.is-mobile .audio-panel > .setting-item.setting-item.setting-item { border-radius: 20px !important; padding: 16px; gap: 12px; }
+  html.is-mobile .audio-panel > .fx-card.fx-card { margin: 0; }
+  html.is-mobile .audio-panel > .eq-row.eq-row.eq-row { border-radius: 20px !important; padding: 16px; }
+  html.is-mobile .audio-panel .fx-presets { flex-wrap: nowrap; margin: 0 -20px; padding: 0 20px 6px; overflow-x: auto; scrollbar-width: none; }
+  html.is-mobile .audio-panel .fx-presets::-webkit-scrollbar { display: none; }
+  html.is-mobile .audio-panel .fx-preset-chip { flex: none; min-height: 44px; }
+  html.is-mobile .audio-menu-card .settings-footer { justify-content: center; padding: 0; }
+  html.is-mobile #btn-reset-audio { min-height: 44px; width: 100%; justify-content: center; text-align: center; }
+  html.is-mobile .audio-panel > .hq-enhancer-card.hq-enhancer-card.hq-enhancer-card { gap: 0; }
+}
+/* a slider is caught 44px high, though it looks 28 */
+html.is-mobile .audio-panel .sl input[type="range"] { inset: -8px 0; height: 44px; }
+html.is-mobile .audio-panel .sl input[type="range"]::-webkit-slider-runnable-track { height: 44px; }
+html.is-mobile .audio-panel .sl input[type="range"]::-webkit-slider-thumb { margin-top: 8px; }
+
+/* like / dislike counts under the artist: drawn icons in the colour of the text, not emoji */
+.np-votes { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: calc(12.5px * var(--font-scale, 1)); font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; color: var(--md-sys-color-on-surface-variant); }
+.np-votes span { display: inline-flex; align-items: center; gap: 6px; }
+.np-votes svg { width: 17px; height: 17px; flex: none; }
+.np-votes i { width: 1px; height: 12px; background: currentColor; opacity: .3; }
+html.is-mobile .daily-mix-rate-btn { width: 44px !important; height: 44px !important; min-width: 44px !important; }
 
 /* the loop pill: only in the full player (styles.css has the rest) */
 html.is-mobile body.np-open .loop-pill { display: inline-flex; }

@@ -64,6 +64,8 @@ function syncSettingsSlidersToState() {
   if (el.sliderEcho) el.sliderEcho.value = s.echo;
   if (el.valEcho) el.valEcho.textContent = `${s.echo}%`;
 
+  syncFxPanel(s);
+
   const eq = s.eq || { low: 0, mid: 0, high: 0 };
   if (el.sliderEqLow) el.sliderEqLow.value = eq.low;
   if (el.valEqLow) el.valEqLow.textContent = `${eq.low > 0 ? '+' : ''}${eq.low} dB`;

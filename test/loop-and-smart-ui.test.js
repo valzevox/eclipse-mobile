@@ -85,3 +85,20 @@ test('every control the loop code looks for is on the page', () => {
     for (const [, id] of code.matchAll(/getElementById\('([^']+)'\)/g)) if (id !== 'loop-band') assert.ok(html.includes(`id="${id}"`), id);
   }
 });
+
+test('one button marks the start, then the end, then stops; the choices match the player\'s repeat button', () => {
+  const code = fs.readFileSync(path.join(root, 'src/renderer/modules/loop-ui.js'), 'utf8');
+  const calls = [];
+  const state = { isRepeat: true, currentTrack: { id: 'x' } };
+  const { loopStep, loopSeconds, setSongRepeats } = new Function('state', 'window', 'setRepeatMode', 'eclipseShowToast', 'Tm',
+    `${code}; return { loopStep, loopSeconds, setSongRepeats };`)(
+    state, { EclipseRepeatN: { set: (n) => calls.push(n) } }, (m) => { calls.push(m); state.isRepeat = m === 'one'; }, () => {}, (s) => s);
+  assert.deepEqual([loopStep({ a: null, b: null }), loopStep({ a: 5, b: null }), loopStep({ a: 5, b: 9 })], ['start', 'end', 'stop']);
+  assert.equal(loopSeconds(119.7), '2:00');
+  setSongRepeats('0'); setSongRepeats('forever'); setSongRepeats('3');
+  assert.deepEqual(calls, ['off', 0, 'one', 'off', 3]);
+});
+
+test('iPhone shows the Repeat tab', () => {
+  assert.doesNotMatch(fs.readFileSync(path.join(root, 'mobile/mobile.css'), 'utf8'), /is-ios[^\n]*"loop"/);
+});

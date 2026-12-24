@@ -5,6 +5,7 @@
 // The element's own volume still works in front of the graph: crossfade, sleep timer and mute keep using it.
 // mobile/mobile-ui.js calls patch() before the engine is built. test/phone-audio.test.js runs this.
 (function () {
+  const BYPASS_MS = 300, REWIRE_MS = 120; // see _updateRouting
   const IDLE_HIDDEN_MS = 60000; // paused in the background: the context rests after a minute
 
   // `graph`: this phone may use Web Audio (Android). `normalizing`: is "Normalize volume" on?
@@ -50,11 +51,26 @@
 
     proto._updateRouting = function () {
       if (!this.graphInitialized || !this.mediaSource) return;
-      if (this.usesEffects()) { _updateRouting.call(this); return; }
-      if (this._routingState === 'bypass') return;
-      this._routingState = 'bypass';
-      this.mediaSource.disconnect();
-      this.mediaSource.connect(this.fadeGain);
+      clearTimeout(this._routeTimer);
+      const on = this.usesEffects();
+      if (!on && this._routingState === 'bypass') return;
+      // Nodes taken out and put back within the same few milliseconds (a slider passing 0) can stay silent for
+      // good in Chromium, and the music with them: two changes of the wiring keep REWIRE_MS apart. The values of
+      // the effects are set at once either way. Switching off waits as well, everything is flat by then.
+      const wait = on ? (this._rewiredAt || 0) + REWIRE_MS - Date.now() : BYPASS_MS;
+      if (wait > 0) { this._routeTimer = setTimeout(() => this._rewire(), wait); return; }
+      this._rewire();
+    };
+
+    proto._rewire = function () {
+      const before = this._routingState;
+      if (this.usesEffects()) _updateRouting.call(this);
+      else if (before !== 'bypass') {
+        this._routingState = 'bypass';
+        this.mediaSource.disconnect();
+        this.mediaSource.connect(this.fadeGain);
+      }
+      if (this._routingState !== before) this._rewiredAt = Date.now();
     };
 
     proto.setHqEnabled = function (on) { setHqEnabled.call(this, on); this._engage(); };
@@ -82,7 +98,7 @@
     proto.getAnalyserNode = () => null;
   }
 
-  const api = { patch, IDLE_HIDDEN_MS };
+  const api = { patch, IDLE_HIDDEN_MS, BYPASS_MS };
   if (typeof module !== 'undefined') module.exports = api;
   else window.EclipsePhoneAudio = api;
 })();

@@ -247,6 +247,11 @@ function wireQuerySelectorAll() {
     tab.addEventListener('click', () => {
       document.querySelectorAll('.audio-tab').forEach((t) => t.classList.toggle('active', t === tab));
       document.querySelectorAll('.audio-panel').forEach((p) => p.classList.toggle('active', p.dataset.audioPanel === tab.dataset.audioTab));
+      // phones: the tabs are one row that scrolls sideways, the chosen one comes into view
+      const row = tab.parentElement;
+      if (row && row.scrollWidth > row.clientWidth) row.scrollTo({ left: tab.offsetLeft - (row.clientWidth - tab.offsetWidth) / 2, behavior: 'smooth' });
+      const body = document.querySelector('.audio-settings-body');
+      if (body) body.scrollTop = 0;
     });
   });
 
@@ -371,6 +376,7 @@ function wireSliderReverb() {
       initAudioContext();
       const val = parseInt(e.target.value, 10);
       state.audioSettings.reverb = val;
+      syncFxPanel(state.audioSettings);
       if (el.valReverb) el.valReverb.textContent = `${val}%`;
       state.activePresetId = null;
       applyAudioSettings();
@@ -383,6 +389,7 @@ function wireSliderReverb() {
       initAudioContext();
       const val = parseInt(e.target.value, 10);
       state.audioSettings.distortion = val;
+      syncFxPanel(state.audioSettings);
       if (el.valDistortion) el.valDistortion.textContent = `${val}%`;
       state.activePresetId = null;
       applyAudioSettings();
@@ -397,6 +404,7 @@ function wireSliderEcho() {
       initAudioContext();
       const val = parseInt(e.target.value, 10);
       state.audioSettings.echo = val;
+      syncFxPanel(state.audioSettings);
       if (el.valEcho) el.valEcho.textContent = `${val}%`;
       state.activePresetId = null;
       applyAudioSettings();
