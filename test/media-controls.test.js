@@ -31,7 +31,7 @@ function setup(platform = 'android', { unrestricted = true, island = null } = {}
   global.window = new EventTarget();
   const store = new Map();
   global.localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)) };
-  global.document = { hidden: false };
+  global.document = { hidden: false, addEventListener() {}, removeEventListener() {} };
   window.EclipseCore = {
     state, audio, thumb: (t) => t.thumbnail,
     togglePlay: () => { did.push('toggle'); state.isPlaying = !state.isPlaying; },

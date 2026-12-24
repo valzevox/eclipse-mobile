@@ -85,10 +85,17 @@ public class MediaControlsPlugin extends Plugin {
     // do take from any app is an Android 16 "Live Update" (a promoted ongoing notification, which can't be a media
     // one), so while a song plays one is posted beside the playback notification. Elsewhere it is a chip in the
     // status bar. Xiaomi's Super Island and Samsung's Now Bar show the playback notification by themselves.
+    // vivo and iQOO read their own fields first (VivoIsland); a Live Update is only the next try there.
     static final String ISLAND_CHANNEL = "island";
     static final int ISLAND_ID = 7042;
     // several updates come together on a song change, and Android drops an app's posts beyond a few a second
     static final long ISLAND_DELAY_MS = 500;
+    // vivo's island: another channel, because an existing one can't be made more important
+    static final String VIVO_CHANNEL = "island_vivo";
+    // when vivo's answer to a notification is there to read
+    static final long VIVO_ANSWER_MS = 1500;
+    // OriginOS 5 (Android 15) brought the island
+    static final int VIVO_MIN_SDK = 35;
     // the phone's maker: "vivo" (iQOO too), "oplus" (OPPO, OnePlus, realme), "xiaomi" (Redmi, POCO), "samsung",
     // "honor" or "other"
     static final String VENDOR = vendor();
@@ -142,6 +149,13 @@ public class MediaControlsPlugin extends Plugin {
     private volatile Island islandWanted;
     private Island islandShown;
     private boolean islandChannel;
+    // vivo: the way being tried, first to last; each refusal goes one on (until the app starts again)
+    private static final int VIVO_BUTTONS = 0, VIVO_PLAIN = 1, VIVO_LIVE = 2;
+    private volatile int vivoWay = Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA ? VIVO_BUTTONS : VIVO_PLAIN;
+    // it took one: a later refusal is about too many at once, not about Eclipse
+    private volatile boolean vivoAccepted;
+    private int vivoOrder;
+    private final Runnable vivoAnswer = this::readVivoAnswer;
     private final Runnable islandPost = this::postIsland;
 
     @Override
@@ -162,7 +176,7 @@ public class MediaControlsPlugin extends Plugin {
             ctx.getSystemService(NotificationManager.class).createNotificationChannel(channel);
         }
         // one left by an app that was stopped without cleaning up
-        try { ctx.getSystemService(NotificationManager.class).cancel(ISLAND_ID); } catch (Exception ignored) {}
+        try { cancelIsland(ctx.getSystemService(NotificationManager.class)); } catch (Exception ignored) {}
         session = new MediaSessionCompat(ctx, "Eclipse");
         session.setCallback(new MediaSessionCompat.Callback() {
             @Override public void onPlay() { start("play"); }
@@ -229,6 +243,7 @@ public class MediaControlsPlugin extends Plugin {
         if (!art.equals(artworkUrl)) {
             artworkUrl = art;
             artwork = null;
+            handler.post(() -> IslandOverlay.setArt(artwork));
             loadArtwork(art);
         }
         playing = nowPlaying || loading;
@@ -289,9 +304,8 @@ public class MediaControlsPlugin extends Plugin {
     // islandState; with settings: false it only asks, and never opens Settings.
     @PluginMethod
     public void allowIsland(PluginCall call) {
-        // iQOO and vivo on Android 15 and older do not support Android 16 Live Updates.
-        // Do not request unnecessary notification permission for this feature.
-        if ("vivo".equals(VENDOR) && Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) {
+        // vivo and iQOO before OriginOS 5 have no island: no need to ask for notifications for it
+        if ("vivo".equals(VENDOR) && !islandSupported()) {
             call.resolve(islandState());
             return;
         }
@@ -335,7 +349,7 @@ public class MediaControlsPlugin extends Plugin {
     }
 
     private JSObject islandState() {
-        boolean supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA;
+        boolean supported = islandSupported();
         JSObject r = new JSObject();
         r.put("supported", supported);
         r.put("vendor", VENDOR);
@@ -357,7 +371,10 @@ public class MediaControlsPlugin extends Plugin {
         } catch (Exception ignored) {}
         r.put("defaultOn", supported && "vivo".equals(VENDOR));
         r.put("notifications", notificationsOn());
-        r.put("promoted", supported && promotedOn());
+        // vivo's own fields don't need the switch for Live Updates
+        r.put("promoted", supported && (("vivo".equals(VENDOR) && vivoWay < VIVO_LIVE) || promotedOn()));
+        // vivo refused Eclipse's notification: only Eclipse's own island is left
+        r.put("refused", "vivo".equals(VENDOR) && vivoWay >= VIVO_LIVE);
         return r;
     }
 
@@ -1264,8 +1281,12 @@ public class MediaControlsPlugin extends Plugin {
         }
     }
 
+    private static boolean islandSupported() {
+        return Build.VERSION.SDK_INT >= ("vivo".equals(VENDOR) ? VIVO_MIN_SDK : Build.VERSION_CODES.BAKLAVA);
+    }
+
     private boolean islandOn() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) return false;
+        if (!islandSupported()) return false;
         return "on".equals(islandMode) || ("auto".equals(islandMode) && "vivo".equals(VENDOR));
     }
 
@@ -1301,19 +1322,87 @@ public class MediaControlsPlugin extends Plugin {
         try {
             Island want = islandWanted;
             NotificationManager nm = getContext().getSystemService(NotificationManager.class);
-            if (want != null && !(notificationsOn() && promotedOn())) want = null;
+            boolean vivo = "vivo".equals(VENDOR) && vivoWay < VIVO_LIVE;
+            if (want != null && !(notificationsOn() && (vivo || promotedOn()))) want = null;
             if (want == null) {
-                if (islandShown != null) nm.cancel(ISLAND_ID);
+                if (islandShown != null) cancelIsland(nm);
                 islandShown = null;
                 return;
             }
             if (want.looksLike(islandShown) && want.expires <= islandShown.expires + 5000) return;
+            if (vivo) {
+                postVivo(nm, want);
+                return;
+            }
             ensureIslandChannel(nm);
             nm.notify(ISLAND_ID, buildIsland(getContext(), want));
             islandShown = want;
         } catch (Throwable ignored) {
             // a phone that is missing some of this: no island, everything else goes on
         }
+    }
+
+    private void cancelIsland(NotificationManager nm) {
+        handler.removeCallbacks(vivoAnswer);
+        nm.cancel(ISLAND_ID);
+        if ("vivo".equals(VENDOR)) nm.cancel(VivoIsland.TAG, ISLAND_ID);
+    }
+
+    private void postVivo(NotificationManager nm, Island s) {
+        Context ctx = getContext();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel channel = new NotificationChannel(VIVO_CHANNEL, "Now playing in the island", NotificationManager.IMPORTANCE_HIGH);
+            channel.setSound(null, null);
+            channel.enableVibration(false);
+            channel.enableLights(false);
+            channel.setShowBadge(false);
+            channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+            nm.createNotificationChannel(channel);
+        }
+        PendingIntent open = openApp(ctx);
+        // an empty text keeps it out of the island
+        String who = s.artist == null || s.artist.trim().isEmpty() ? "Eclipse" : s.artist;
+        Notification n = new NotificationCompat.Builder(ctx, VIVO_CHANNEL)
+                .setSmallIcon(R.drawable.ic_stat_eclipse)
+                .setContentTitle(s.title)
+                .setContentText(who)
+                .setContentIntent(open)
+                .setDeleteIntent(PlaybackService.intent(ctx, PlaybackService.ACTION_ISLAND_DISMISSED, 7))
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setShowWhen(false)
+                .setLocalOnly(true)
+                .setTimeoutAfter(Math.max(60_000, s.expires - System.currentTimeMillis()))
+                .addExtras(VivoIsland.extras(vivoWay == VIVO_BUTTONS ? VivoIsland.CARD_BUTTONS : VivoIsland.CARD_BASE,
+                        s.title, who, s.art, android.graphics.drawable.Icon.createWithResource(ctx, R.drawable.ic_stat_eclipse),
+                        s.isPlaying, ++vivoOrder, open,
+                        PlaybackService.intent(ctx, PlaybackService.ACTION_PREV, 1),
+                        PlaybackService.intent(ctx, PlaybackService.ACTION_TOGGLE, 2),
+                        PlaybackService.intent(ctx, PlaybackService.ACTION_NEXT, 3)))
+                .build();
+        nm.notify(VivoIsland.TAG, ISLAND_ID, n);
+        islandShown = s;
+        handler.removeCallbacks(vivoAnswer);
+        handler.postDelayed(vivoAnswer, VIVO_ANSWER_MS);
+    }
+
+    // On the main thread: did vivo take it? If not, what is left in the shade goes and the next way is tried.
+    private void readVivoAnswer() {
+        try {
+            if (islandShown == null || vivoWay >= VIVO_LIVE) return;
+            NotificationManager nm = getContext().getSystemService(NotificationManager.class);
+            if (!VivoIsland.refused(nm.getActiveNotifications(), ISLAND_ID)) {
+                vivoAccepted = true;
+                return;
+            }
+            cancelIsland(nm);
+            if (vivoAccepted) return;
+            islandShown = null;
+            vivoWay++;
+            if (vivoWay >= VIVO_LIVE) notifyListeners("islandRefused", new JSObject());
+            postIsland();
+        } catch (Throwable ignored) {}
     }
 
     private void ensureIslandChannel(NotificationManager nm) {
@@ -1389,6 +1478,7 @@ public class MediaControlsPlugin extends Plugin {
             Bitmap bitmap = download(url);
             if (bitmap == null || !url.equals(artworkUrl)) return;
             artwork = bitmap;
+            handler.post(() -> IslandOverlay.setArt(artwork));
             session.setMetadata(metadata());
             refreshNotification();
         });
@@ -1447,7 +1537,7 @@ public class MediaControlsPlugin extends Plugin {
         islandWanted = null;
         handler.removeCallbacks(islandPost);
         handler.post(islandPost);
-        try { ctx.getSystemService(NotificationManager.class).cancel(ISLAND_ID); } catch (Exception ignored) {}
+        try { cancelIsland(ctx.getSystemService(NotificationManager.class)); } catch (Exception ignored) {}
         IslandOverlay.hide(ctx);
     }
 
@@ -1466,7 +1556,6 @@ public class MediaControlsPlugin extends Plugin {
         ret.put("sdk", Build.VERSION.SDK_INT);
         ret.put("vendor", VENDOR);
         ret.put("hasPermission", IslandOverlay.hasPermission(getContext()));
-        ret.put("hasCutout", IslandOverlay.hasCutout(getActivity()));
         call.resolve(ret);
     }
 
@@ -1496,7 +1585,7 @@ public class MediaControlsPlugin extends Plugin {
         boolean p = Boolean.TRUE.equals(call.getBoolean("playing", false));
         handler.post(() -> {
             if (show) {
-                IslandOverlay.show(getContext(), getActivity(), t, a, p);
+                IslandOverlay.show(getContext(), t, a, p);
             } else {
                 IslandOverlay.hide(getContext());
             }

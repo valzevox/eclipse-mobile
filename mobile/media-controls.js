@@ -27,6 +27,11 @@ module.exports = function mediaControls() {
   // whose Origin Island won't take Eclipse's playback notification itself.
   const ISLAND = 'eclipse_android_island';
   const islandMode = () => { const v = localStorage.getItem(ISLAND); return v === 'on' || v === 'off' ? v : 'auto'; };
+  // Eclipse's own island over other apps (IslandOverlay.java, overlay-policy.js), for any phone that allows it
+  const OVERLAY = 'eclipse_di_overlay';
+  const overlayOn = () => localStorage.getItem(OVERLAY) === 'on';
+  let overlayAllowed = false;
+  let pausedAt = 0;
 
   function send() {
     pending = 0;
@@ -39,6 +44,7 @@ module.exports = function mediaControls() {
     const duration = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : Number(t.duration) || 0;
     const ticker = currentTicker(c, a);
     lastTicker = ticker;
+    if (c.state.isPlaying || c.state.trackLoading) pausedAt = 0; else if (!pausedAt) pausedAt = Date.now();
     plugin.update({
       title: t.title || '',
       artist: t.artist || '',
@@ -52,24 +58,22 @@ module.exports = function mediaControls() {
       rate: a.playbackRate || 1,
       shuffle: !!c.state.isShuffle,
       repeat: c.state.repeatMode || (c.state.isRepeat ? 'one' : 'off'), // 'off', 'all' or 'one'
-      island: islandMode(),
+      // never two islands on top of each other
+      island: islandMode() === 'auto' && overlayOn() && overlayAllowed ? 'off' : islandMode(),
       ticker,
     }).catch(() => {});
     if (typeof plugin.getOverlayInfo === 'function' && typeof plugin.setOverlay === 'function') {
       plugin.getOverlayInfo().then((info) => {
-        const setting = localStorage.getItem('eclipse_di_overlay') === 'on' ? 'on' : 'off';
-        const landscape = typeof window !== 'undefined' && window.innerWidth > window.innerHeight;
+        const allowed = !!(info && info.hasPermission);
+        if (allowed !== overlayAllowed) { overlayAllowed = allowed; if (overlayOn()) update(); }
         const appForeground = typeof document !== 'undefined' && document.visibilityState === 'visible';
         const res = decideOverlay({
           sdk: info && info.sdk,
-          vendor: info && info.vendor,
-          hasCutout: !!(info && info.hasCutout),
-          landscape,
-          hasPermission: !!(info && info.hasPermission),
-          setting,
+          hasPermission: allowed,
+          setting: overlayOn() ? 'on' : 'off',
           playing: !!c.state.isPlaying,
           appForeground,
-          pausedForMs: 0,
+          pausedForMs: pausedAt ? Date.now() - pausedAt : 0,
         });
         plugin.setOverlay({ show: res.show, title: t.title || '', artist: t.artist || '', playing: !!c.state.isPlaying }).catch(() => {});
       }).catch(() => {});
@@ -101,6 +105,12 @@ module.exports = function mediaControls() {
     allow: (opts) => ask('allowIsland', opts),
     // back from the phone's settings: a switch turned on there shows the island right away
     refresh: () => update(),
+    overlay: {
+      enabled: overlayOn,
+      allowed: () => ask('getOverlayInfo').then((i) => !!i.hasPermission),
+      setEnabled: (on) => { localStorage.setItem(OVERLAY, on ? 'on' : 'off'); update(); },
+      allow: () => ask('requestOverlayPermission'),
+    },
   };
 
   // Some phones stop apps in the background to save battery, music or not. For the "Play in the background"
@@ -142,8 +152,7 @@ module.exports = function mediaControls() {
   // asked again). Before Android 13 notifications are on unless turned off, and then this does nothing.
   const NOTIFY_ASKED = 'eclipse_island_asked';
   const askNotificationsOnce = () => island.status().then((s) => {
-    // iQOO and vivo: OriginOS 5 on Android 15 and older lacks Android 16 Live Updates.
-    // Do not trigger an unneeded notification permission prompt.
+    // vivo and iQOO before OriginOS 5 have no island: no unneeded permission question there.
     if (s.vendor === 'vivo' && !s.supported) return;
     if (s.notifications !== false || localStorage.getItem(NOTIFY_ASKED) || document.hidden) return;
     localStorage.setItem(NOTIFY_ASKED, '1');
@@ -170,6 +179,22 @@ module.exports = function mediaControls() {
       });
     }
     window.addEventListener('eclipse:loading', update);
+    // the island over other apps comes when the app is left and goes when it is back
+    document.addEventListener('visibilitychange', update);
+    // the phone's own island refused Eclipse (vivo): say once what works instead
+    plugin.addListener('islandRefused', () => {
+      if (overlayOn() || localStorage.getItem('eclipse_island_refused_seen')) return;
+      const say = () => {
+        if (document.hidden) return;
+        document.removeEventListener('visibilitychange', say);
+        localStorage.setItem('eclipse_island_refused_seen', '1');
+        const i18n = window.EclipseI18n;
+        const words = "This phone's island only takes chosen apps. Turn on Eclipse's own island in Settings > Playback.";
+        if (c.toast) c.toast(i18n && i18n.Tm ? i18n.Tm(words) : words, 'info');
+      };
+      document.addEventListener('visibilitychange', say);
+      say();
+    });
     window.addEventListener('eclipse:modes', update);
     ['playing', 'pause', 'seeked', 'ratechange', 'durationchange', 'ended'].forEach((ev) => c.audio.addEventListener(ev, update));
     c.audio.addEventListener('playing', askOnce, { once: true });

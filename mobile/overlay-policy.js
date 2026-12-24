@@ -1,22 +1,16 @@
-const VENDORS_WITH_OWN_ISLAND = ['vivo', 'oplus', 'xiaomi'];
-
+// When Eclipse's own island (IslandOverlay.java) is on the screen. It is asked for in Settings and works on every
+// maker's phone and every Android version from 8: islands made by the phone take only the apps they like.
+// Sideways it hides itself (IslandOverlay).
 function decideOverlay(input) {
   const s = input && typeof input === 'object' ? input : {};
   const sdk = typeof s.sdk === 'number' ? s.sdk : 0;
-  if (sdk < 28) return { show: false, reason: 'unsupported-sdk', locked: true };
-  if (sdk >= 36) return { show: false, reason: 'android16', locked: true };
-  const vendor = typeof s.vendor === 'string' ? s.vendor.trim().toLowerCase() : '';
-  if (VENDORS_WITH_OWN_ISLAND.includes(vendor)) return { show: false, reason: 'vendor-island', locked: true };
-  const setting = s.setting === 'on' ? 'on' : 'off';
-  if (setting !== 'on') return { show: false, reason: 'off', locked: false };
-  if (!s.hasPermission) return { show: false, reason: 'no-permission', locked: false };
-  if (!s.hasCutout) return { show: false, reason: 'no-cutout', locked: false };
-  if (s.landscape) return { show: false, reason: 'landscape', locked: false };
-  if (s.appForeground) return { show: false, reason: 'app-foreground', locked: false };
+  if (sdk < 26) return { show: false, reason: 'unsupported-sdk' };
+  if (s.setting !== 'on') return { show: false, reason: 'off' };
+  if (!s.hasPermission) return { show: false, reason: 'no-permission' };
+  if (s.appForeground) return { show: false, reason: 'app-foreground' };
   const pausedForMs = typeof s.pausedForMs === 'number' ? s.pausedForMs : 0;
-  if (!s.playing && pausedForMs > 60000) return { show: false, reason: 'paused-too-long', locked: false };
-  if (!s.playing) return { show: true, reason: 'ok-paused', locked: false };
-  return { show: true, reason: 'ok', locked: false };
+  if (!s.playing && pausedForMs > 60000) return { show: false, reason: 'paused-too-long' };
+  return { show: true, reason: s.playing ? 'ok' : 'ok-paused' };
 }
 
-module.exports = { VENDORS_WITH_OWN_ISLAND, decideOverlay };
+module.exports = { decideOverlay };

@@ -1,40 +1,28 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { VENDORS_WITH_OWN_ISLAND, decideOverlay } = require('../mobile/overlay-policy.js');
+const { decideOverlay } = require('../mobile/overlay-policy.js');
 
-const base = {
-  sdk: 34,
-  vendor: 'google',
-  hasCutout: true,
-  landscape: false,
-  hasPermission: true,
-  setting: 'on',
-  playing: true,
-  appForeground: false,
-  pausedForMs: 0,
-};
+const base = { sdk: 34, hasPermission: true, setting: 'on', playing: true, appForeground: false, pausedForMs: 0 };
+const reason = (over) => { const r = decideOverlay({ ...base, ...over }); return `${r.show} ${r.reason}`; };
 
-test('exports VENDORS_WITH_OWN_ISLAND', () => {
-  assert.deepEqual(VENDORS_WITH_OWN_ISLAND, ['vivo', 'oplus', 'xiaomi']);
+test('every reason, in order', () => {
+  assert.equal(reason({ sdk: 25, setting: 'off' }), 'false unsupported-sdk');
+  assert.equal(reason({ setting: 'off', hasPermission: false }), 'false off');
+  assert.equal(reason({ setting: 'bogus' }), 'false off');
+  assert.equal(reason({ hasPermission: false }), 'false no-permission');
+  assert.equal(reason({ appForeground: true }), 'false app-foreground');
+  assert.equal(reason({ playing: false, pausedForMs: 60001 }), 'false paused-too-long');
+  assert.equal(reason({ playing: false, pausedForMs: 60000 }), 'true ok-paused');
+  assert.equal(reason({}), 'true ok');
 });
 
-test('all 11 decision branches and priority order', () => {
-  assert.deepEqual(decideOverlay({ ...base, sdk: 27 }), { show: false, reason: 'unsupported-sdk', locked: true });
-  assert.deepEqual(decideOverlay({ ...base, sdk: 36, vendor: 'vivo' }), { show: false, reason: 'android16', locked: true });
-  assert.deepEqual(decideOverlay({ ...base, vendor: 'vivo', setting: 'off' }), { show: false, reason: 'vendor-island', locked: true });
-  assert.deepEqual(decideOverlay({ ...base, vendor: 'VIVO' }), { show: false, reason: 'vendor-island', locked: true });
-  assert.deepEqual(decideOverlay({ ...base, vendor: 'other', setting: 'off' }), { show: false, reason: 'off', locked: false });
-  assert.deepEqual(decideOverlay({ ...base, setting: 'bogus' }), { show: false, reason: 'off', locked: false });
-  assert.deepEqual(decideOverlay({ ...base, hasPermission: false }), { show: false, reason: 'no-permission', locked: false });
-  assert.deepEqual(decideOverlay({ ...base, hasCutout: false }), { show: false, reason: 'no-cutout', locked: false });
-  assert.deepEqual(decideOverlay({ ...base, landscape: true }), { show: false, reason: 'landscape', locked: false });
-  assert.deepEqual(decideOverlay({ ...base, appForeground: true }), { show: false, reason: 'app-foreground', locked: false });
-  assert.deepEqual(decideOverlay({ ...base, playing: false, pausedForMs: 60001 }), { show: false, reason: 'paused-too-long', locked: false });
-  assert.deepEqual(decideOverlay({ ...base, playing: false, pausedForMs: 60000 }), { show: true, reason: 'ok-paused', locked: false });
-  assert.deepEqual(decideOverlay({ ...base }), { show: true, reason: 'ok', locked: false });
+test('no maker, Android version or missing camera hole locks it out', () => {
+  for (const vendor of ['vivo', 'oplus', 'xiaomi', 'samsung', 'honor', 'other']) {
+    for (const sdk of [26, 33, 35, 36, 37]) assert.equal(reason({ vendor, sdk, hasCutout: false }), 'true ok');
+  }
 });
 
-test('missing or null input does not throw and defaults safely', () => {
-  assert.deepEqual(decideOverlay(), { show: false, reason: 'unsupported-sdk', locked: true });
-  assert.deepEqual(decideOverlay({}), { show: false, reason: 'unsupported-sdk', locked: true });
+test('nothing to go on: not shown, no error', () => {
+  assert.equal(decideOverlay().show, false);
+  assert.equal(decideOverlay({}).show, false);
 });

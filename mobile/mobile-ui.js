@@ -351,22 +351,30 @@
       ovRow.innerHTML = `
         <div class="setting-item-top" style="align-items: center;">
           <div style="display: flex; flex-direction: column; gap: 2px;">
-            <span class="setting-name" data-i18n>Camera island overlay</span>
-            <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n>Show a floating mini island near the camera cutout (Android 15 and below, requires overlay permission).</span>
+            <span class="setting-name" data-i18n>Island over other apps</span>
+            <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n>The song around the camera while you use other apps. Works on every phone. A new song opens it, a tap shows the buttons.</span>
+            <button class="btn-pill-primary overlay-fix" type="button" style="align-self: flex-start; margin-top: 6px; min-height: 44px; display: none;" data-i18n>Allow display over other apps</button>
           </div>
-          <button class="effect-switch-btn${ovOn ? ' active' : ''}" type="button" aria-label="Camera island overlay" data-i18n-attr="aria-label"><span class="thumb"></span></button>
+          <button class="effect-switch-btn${ovOn ? ' active' : ''}" type="button" aria-label="Island over other apps" data-i18n-attr="aria-label"><span class="thumb"></span></button>
         </div>`;
-      const ovSw = ovRow.querySelector('button');
-      ovSw.addEventListener('click', () => {
-        const on = !ovSw.classList.contains('active');
-        ovSw.classList.toggle('active', on);
-        localStorage.setItem('eclipse_di_overlay', on ? 'on' : 'off');
-        if (on && window.Capacitor?.Plugins?.MurielMedia?.requestOverlayPermission) {
-          window.Capacitor.Plugins.MurielMedia.getOverlayInfo?.().then((info) => {
-            if (info && !info.hasPermission) window.Capacitor.Plugins.MurielMedia.requestOverlayPermission();
-          }).catch(() => {});
-        }
-      });
+      const ovSw = ovRow.querySelector('.effect-switch-btn');
+      const ovFix = ovRow.querySelector('.overlay-fix');
+      const overlay = window.EclipseIsland && window.EclipseIsland.overlay;
+      const showOverlay = () => {
+        ovSw.classList.toggle('active', overlay.enabled());
+        return overlay.allowed().then((ok) => { ovFix.style.display = overlay.enabled() && !ok ? '' : 'none'; return ok; });
+      };
+      if (overlay) {
+        ovSw.addEventListener('click', () => {
+          overlay.setEnabled(!overlay.enabled());
+          showOverlay().then((ok) => { if (overlay.enabled() && !ok) overlay.allow(); });
+        });
+        ovFix.addEventListener('click', () => overlay.allow());
+        // back from the phone's settings, or switched on from the island row
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) showOverlay(); });
+        window.addEventListener('eclipse:overlay', showOverlay);
+        showOverlay();
+      }
       addPlaybackRow(ovRow);
       const erRow = document.createElement('div');
       erRow.className = 'setting-item';
@@ -539,9 +547,9 @@
     const isl = window.EclipseIsland;
     isl.status().then((s) => {
       if (!s.vendor || s.vendor === 'xiaomi' || s.vendor === 'samsung' || (!s.supported && s.vendor !== 'vivo')) return;
-      const name = { vivo: 'Origin Island (Android 16)', oplus: 'Fluid Cloud (Android 16)' }[s.vendor] || 'System Island (Android 16)';
+      const name = { vivo: 'Origin Island', oplus: 'Fluid Cloud (Android 16)' }[s.vendor] || 'System Island (Android 16)';
       const about = {
-        vivo: 'The song in the Origin Island at the top of the screen. vivo’s music capsule only takes apps on vivo’s list, so Eclipse shows there as a live update.',
+        vivo: 'The song in the Origin Island at the top of the screen.',
         oplus: 'The song in Fluid Cloud at the top of the screen, as a live update.',
       }[s.vendor] || 'The song as a live update in the status bar.';
       const row = document.createElement('div');
@@ -560,19 +568,25 @@
       const sw = row.querySelector('.effect-switch-btn');
       const show = (st) => {
         if (!st.supported) {
-          // OriginOS 5 and older: no live updates yet
-          hint.textContent = 'Needs OriginOS 6 (Android 16). vivo’s own music capsule only takes apps on vivo’s list.';
+          // before OriginOS 5: no island
+          hint.textContent = 'Needs OriginOS 5 or later. On this phone, use “Island over other apps” instead.';
           sw.style.display = 'none';
           return;
         }
         const on = isl.enabled(st);
         sw.classList.toggle('active', on);
         let need = '';
+        fix.dataset.what = '';
         if (on && !st.notifications) { need = ' Allow Eclipse’s notifications for it.'; fix.textContent = 'Allow'; }
         else if (on && !st.promoted) {
           need = st.vendor === 'oplus' ? ' Turn on “Show Live Updates on Live Alerts” for Eclipse in the phone’s settings.'
             : ' Live updates are turned off for Eclipse in the phone’s settings.';
           fix.textContent = 'Settings';
+        }
+        if (on && st.refused && !isl.overlay.enabled()) {
+          need = ' This phone refused Eclipse there: it only lets in apps its maker chose. Eclipse’s own island works instead.';
+          fix.textContent = 'Use Eclipse’s island';
+          fix.dataset.what = 'overlay';
         }
         hint.textContent = about + need;
         fix.style.display = need ? '' : 'none';
@@ -584,7 +598,12 @@
         // turning it on asks for what's missing right away
         (on ? isl.allow() : isl.status()).then(show);
       });
-      fix.addEventListener('click', () => isl.allow().then(show));
+      fix.addEventListener('click', () => {
+        if (fix.dataset.what !== 'overlay') { isl.allow().then(show); return; }
+        isl.overlay.setEnabled(true);
+        window.dispatchEvent(new Event('eclipse:overlay'));
+        isl.overlay.allowed().then((ok) => { if (!ok) isl.overlay.allow(); refresh(); });
+      });
       document.addEventListener('visibilitychange', () => { if (!document.hidden) { refresh(); isl.refresh(); } });
       show(s);
       addPlaybackRow(row);
