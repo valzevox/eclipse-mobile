@@ -115,7 +115,7 @@ jobs:
           path: build-artifacts/*.apk
 
   build-ipa:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
