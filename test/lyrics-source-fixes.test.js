@@ -109,7 +109,7 @@ test('official audio: "GIÓ - JANK" from a label channel finds "Gió" by JanK, a
   const ctx = {
     parseForLyrics: lm.parseForLyrics, norm: lm.norm,
     ...matchRules,
-    audioMatchCache: new Map(),
+    pickOfficialAudio: require('../src/server/audio-match-pick').pickOfficialAudio, audioMatchCache: new Map(),
     searchYtmSongs: async (q) => {
       queries.push(q);
       return [
@@ -132,7 +132,7 @@ test('official audio: with no song row, an "official audio" / lyrics upload of t
   const ctx = {
     parseForLyrics: lm.parseForLyrics, norm: lm.norm, require,
     ...matchRules,
-    audioMatchCache: new Map(),
+    pickOfficialAudio: require('../src/server/audio-match-pick').pickOfficialAudio, audioMatchCache: new Map(),
     YTM_VIDEOS_PARAMS: 'V',
     searchYtmSongs: async () => [{ id: 'lofi', title: 'Gió (Lofi)', artist: 'Jank', duration: 234 }],
     ytmSearchRequest: async (q, params) => (params ? 'videos' : 'songs'),
@@ -152,7 +152,7 @@ test('official audio: a fan channel "Audio Lyric Video" (a lofi version in fact)
   const ctx = {
     parseForLyrics: lm.parseForLyrics, norm: lm.norm, require,
     ...matchRules,
-    audioMatchCache: new Map(), YTM_VIDEOS_PARAMS: 'V',
+    pickOfficialAudio: require('../src/server/audio-match-pick').pickOfficialAudio, audioMatchCache: new Map(), YTM_VIDEOS_PARAMS: 'V',
     searchYtmSongs: async () => [],
     ytmSearchRequest: async (q, params) => (params ? 'videos' : 'songs'),
     parseYtmSongs: (r) => (r === 'videos' ? [

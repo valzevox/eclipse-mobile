@@ -64,3 +64,15 @@ test('a fresh "not found" is stamped with its time', async () => {
 test('the lookup gets 10 seconds (two searches on a phone)', () => {
   assert.match(extractFn('resolveAudioMatch'), /setTimeout\(\(\) => ac\.abort\(\), 10000\)/);
 });
+
+test('a match remembered under the old rules is asked for again, and kept only when there is no answer', async () => {
+  const was = { id: 'live1', url: 'u', duration: 224 };
+  const track = () => ({ id: 'mv1', platform: 'youtube', title: 'x', artist: 'y', duration: 305, _audio: { ...was } });
+  assert.equal((await load(FOUND).ctx.resolveAudioMatch(track())).id, 'aud1');
+  assert.equal(await load({ match: null, reason: 'not-found' }).ctx.resolveAudioMatch(track()), null);
+  assert.equal((await load({ match: null, reason: 'ytm-unavailable' }).ctx.resolveAudioMatch(track())).id, 'live1');
+  const again = track();
+  const { ctx, calls } = load(FOUND);
+  await ctx.resolveAudioMatch(again); await ctx.resolveAudioMatch(again);
+  assert.equal(calls.length, 1);
+});

@@ -94,7 +94,7 @@ test('d: cached in localStorage -> returns cached match without calling /api/aud
   const { ctx } = createHarness({
     storeInitial: {
       eclipse_audio_match: JSON.stringify({
-        mv4: { id: 'aud4', url: 'https://www.youtube.com/watch?v=aud4', duration: 240, at: Date.now() },
+        mv4: { id: 'aud4', url: 'https://www.youtube.com/watch?v=aud4', duration: 240, at: Date.now(), v: 2 },
       }),
     },
     fetchImpl: async () => { called++; return { json: async () => ({}) }; },

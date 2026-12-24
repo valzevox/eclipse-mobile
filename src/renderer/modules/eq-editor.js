@@ -473,24 +473,29 @@ function crossfadeOnTrackChange() {
   if (isPhoneApp && elementVolumeWorks()) { try { el.nativeAudio.volume = 1; } catch (e) {} }
 }
 
+// v: which rules found it. Before 2 (2026-12-25) a concert edition, a remix or a cover could be remembered for a song,
+// in the saved list and on the tracks of playlists alike: those are asked for again.
 async function resolveAudioMatch(track, signal) {
+  const RULES = 2;
+  let old = null; // still better than nothing when there is no answer
   if (track && track.exactSound) return null; // a live version or the sound of a video, chosen by hand (features/video-mode.js)
   try {
     if (localStorage.getItem('eclipse_prefer_official_audio') === '0') return null;
     const plat = (track && track.platform) || state.platform;
     if (plat !== 'youtube' || !track || !track.id) return null;
     const now = Date.now();
-    if (track._audio) return track._audio;
+    if (track._audio) {
+      if (track._audio.v === RULES || (typeof offline !== 'undefined' && offline && offline.down)) return track._audio;
+      old = track._audio;
+    }
     // "not found" is kept for half an hour only: a track saved with it (in the queue, a playlist, the history) was
     // never looked up again, so a song stayed on its music video after the lookup was fixed
     if (track._audio === null && track._audioMissAt && now - track._audioMissAt < 30 * 60000) return null;
     let cache = {};
     try { cache = JSON.parse(localStorage.getItem('eclipse_audio_match') || '{}'); } catch (_) {}
     const hit = cache[track.id];
-    // before 2026-12-24 a song could be remembered with a much shorter cover: those are asked for once more
-    const doubtful = hit && hit.at < 1798131600000 && track.duration > 0 && hit.duration < track.duration * 0.6;
-    if (hit && hit.at && !doubtful && now - hit.at < 7 * 86400000) {
-      track._audio = { id: hit.id, url: hit.url, duration: hit.duration };
+    if (hit && hit.at && hit.v === RULES && now - hit.at < 7 * 86400000) {
+      track._audio = { id: hit.id, url: hit.url, duration: hit.duration, v: RULES };
       return track._audio;
     }
     const ac = new AbortController();
@@ -505,12 +510,17 @@ async function resolveAudioMatch(track, signal) {
       const r = await fetch(u, { signal: ac.signal });
       const j = await r.json();
       if (j && j.match && j.match.id) {
-        track._audio = { id: j.match.id, url: j.match.url, duration: j.match.duration };
+        track._audio = { id: j.match.id, url: j.match.url, duration: j.match.duration, v: RULES };
         const keys = Object.keys(cache);
         if (keys.length >= 500) delete cache[keys[0]];
         cache[track.id] = { ...track._audio, at: now };
         try { localStorage.setItem('eclipse_audio_match', JSON.stringify(cache)); } catch (_) {}
         return track._audio;
+      }
+      if (old && (!j || j.reason === 'ytm-unavailable')) return old;
+      if (hit && hit.v !== RULES) {
+        delete cache[track.id];
+        try { localStorage.setItem('eclipse_audio_match', JSON.stringify(cache)); } catch (_) {}
       }
     } finally {
       clearTimeout(timer);
@@ -519,7 +529,7 @@ async function resolveAudioMatch(track, signal) {
     track._audioMissAt = now;
     return null;
   } catch (_) {
-    return null;
+    return old;
   }
 }
 

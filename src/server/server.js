@@ -324,6 +324,7 @@ class CappedSet extends Set {
   }
 }
 
+const { pickOfficialAudio } = require('./audio-match-pick');
 const canvasLookup = require('./canvas-lookup').createCanvasLookup({ max: 200 });
 // Canvas fallback from the song's YouTube music video (src/server/canvas-mv.js). The picture-only rendition comes
 // from mobile/extract.js (the phone's own YouTube client); the desktop dev shell has no __eclipseFetch, so there it
@@ -2013,7 +2014,7 @@ async function searchYtmSongs(query) {
   if (songs.length) return songs;
   const videos = parseYtmSongs(await ytmSearchRequest(query, YTM_VIDEOS_PARAMS));
   // a video row reads "Artist • 1.2B views • 4:08": the middle part is not an album
-  return videos.map((v) => (/\bviews?$/i.test(v.album) ? { ...v, album: '' } : v));
+  return videos.map((v) => ({ ...v, ...(/\bviews?$/i.test(v.album) ? { album: '' } : {}), isVideo: true }));
 }
 
 async function searchYtmTracks(query, limit = 16) {
@@ -5011,12 +5012,13 @@ async function handleAudioMatch(req, res, parsedUrl) {
   }
   if (!queries.length && titles[0]) queries.push({ q: titles[0], titleCand: titles[0], artistCand: artist });
 
+  const named = [title, artist, ...artists, ...((identity && identity.artists) || []).map((a) => (a && a.name) || a)].filter((x) => typeof x === 'string').join(' | ');
   let bestMatch = null;
   let ytmFailed = false;
   for (const item of queries) {
     try {
-      const list = await searchYtmSongs(item.q);
-      if (!Array.isArray(list)) continue;
+      // without a song row the search answers with videos, live performances among them: those are judged further down
+      const list = (await searchYtmSongs(item.q) || []).filter((s) => s && !s.isVideo);
       // the song itself is among the songs of the music service: it is the official audio already. Swapped anyway,
       // Blinding Lights (The Weeknd, 202 s) became a 113 s cover by The Retro Weeknd
       if (origId && list.some((s) => s && s.id === origId)) return send({ match: null, reason: 'already-official' });
@@ -5027,12 +5029,12 @@ async function handleAudioMatch(req, res, parsedUrl) {
         if (!isStrictLyricMatch(item.titleCand, item.artistCand, s.title || '', s.artist || '')) return false;
         const sd = Number(s.duration) || 0;
         if (sd <= 60) return false;
-        if (duration > 0 && (sd > duration + 5 || duration - sd > 180)) return false;
+        if (duration > 0 && (sd > duration + 5 || duration - sd > 480)) return false; // some videos are short films around the song
         return true;
       });
       if (valid.length) {
-        valid.sort((a, b) => (Number(b.duration) || 0) - (Number(a.duration) || 0));
-        const pick = valid[0];
+        const pick = pickOfficialAudio(valid, { asked: title, named });
+        if (!pick) continue;
         bestMatch = {
           id: pick.id,
           url: `https://www.youtube.com/watch?v=${pick.id}`,
@@ -5079,8 +5081,10 @@ async function handleAudioMatch(req, res, parsedUrl) {
           return true;
         });
         if (ok.length) {
-          ok.sort((x, y) => (Number(y.duration) || 0) - (Number(x.duration) || 0));
-          const pick = ok[0];
+          // the channel is checked above; the third column of a video row is its number of views
+          const pick = pickOfficialAudio(ok.map((v) => ({ ...v, artist: '', album: '' })), { asked: title, named: '' });
+          if (!pick) continue;
+          pick.artist = ok.find((v) => v.id === pick.id).artist;
           bestMatch = { id: pick.id, url: `https://www.youtube.com/watch?v=${pick.id}`, title: pick.title, artist: pick.artist, duration: Number(pick.duration) || 0, from: 'video' };
           break;
         }

@@ -46,6 +46,7 @@ function loadAudioMatch(mockSearch) {
     norm,
     isStrictLyricMatch: (t, a, st, sa) => norm(st) === norm(t) && (norm(sa).includes(norm(a)) || norm(a).includes(norm(sa))),
     ...matchRules,
+    pickOfficialAudio: require('../src/server/audio-match-pick').pickOfficialAudio,
     audioMatchCache: new Map(),
     searchYtmSongs: async (q) => {
       queries.push(q);
