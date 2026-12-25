@@ -89,6 +89,87 @@ jobs:
           echo "SHA-256 Checksum:"
           sha256sum "$APK"
 
+      - name: Inspect Debug APK Metadata
+        run: |
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          if [ ! -s "$APK" ]; then
+            echo "::error::Missing or empty debug APK at $APK"
+            exit 1
+          fi
+          EXPECTED_PKG="com.valzevox.eclipsemobile"
+          EXPECTED_VERSION="$(node -p "const v=require('./package.json').version; if(!/^\d+\.\d+\.\d+$/.test(v)) process.exit(1); v")"
+          EXPECTED_CODE="$(node -e "const m=require('./package.json').version.match(/^(\d+)\.(\d+)\.(\d+)$/); if(!m) process.exit(1); const maj=+m[1],min=+m[2],pat=+m[3]; if(min>=100||pat>=100) process.exit(1); console.log(maj*10000+min*100+pat)")"
+
+          AAPT_TOOL=""
+          for sdk in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}"; do
+            if [ -n "$sdk" ] && [ -d "$sdk/build-tools" ]; then
+              FOUND="$(find "$sdk/build-tools" -mindepth 2 -maxdepth 2 -type f \( -name aapt2 -o -name aapt \) -executable 2>/dev/null | sort -V | awk '/\/aapt2$/{a2=$0} /\/aapt$/{a1=$0} END{if(a2) print a2; else if(a1) print a1}')"
+              if [ -n "$FOUND" ]; then
+                AAPT_TOOL="$FOUND"
+                break
+              fi
+            fi
+          done
+          if [ -z "$AAPT_TOOL" ]; then
+            for cand in aapt2 aapt; do
+              if command -v "$cand" >/dev/null 2>&1; then
+                AAPT_TOOL="$(command -v "$cand")"
+                break
+              fi
+            done
+          fi
+
+          if [ -n "$AAPT_TOOL" ]; then
+            echo "Inspecting APK metadata with: $AAPT_TOOL"
+            BADGING="$("$AAPT_TOOL" dump badging "$APK")"
+            PKG_LINE="$(printf '%s\n' "$BADGING" | grep -m1 '^package:' || true)"
+            if [ -z "$PKG_LINE" ]; then
+              echo "::error::Failed to read package metadata line from $AAPT_TOOL dump badging $APK"
+              exit 1
+            fi
+            printf '%s\n' "$PKG_LINE"
+            ACTUAL_PKG="$(printf '%s\n' "$PKG_LINE" | sed -n "s/.*name='\([^']*\)'.*/\1/p")"
+            ACTUAL_CODE="$(printf '%s\n' "$PKG_LINE" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p")"
+            ACTUAL_VERSION="$(printf '%s\n' "$PKG_LINE" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")"
+          else
+            APKANALYZER_TOOL=""
+            for sdk in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}"; do
+              if [ -n "$sdk" ] && [ -d "$sdk/cmdline-tools" ]; then
+                FOUND="$(find "$sdk/cmdline-tools" -maxdepth 3 -type f -name apkanalyzer -executable 2>/dev/null | sort -V | tail -n 1)"
+                if [ -n "$FOUND" ]; then
+                  APKANALYZER_TOOL="$FOUND"
+                  break
+                fi
+              fi
+            done
+            if [ -z "$APKANALYZER_TOOL" ] && command -v apkanalyzer >/dev/null 2>&1; then
+              APKANALYZER_TOOL="$(command -v apkanalyzer)"
+            fi
+            if [ -z "$APKANALYZER_TOOL" ]; then
+              echo "::error::Could not locate Android SDK aapt2, aapt, or apkanalyzer to inspect $APK metadata"
+              exit 1
+            fi
+            echo "Inspecting APK metadata with: $APKANALYZER_TOOL"
+            ACTUAL_PKG="$("$APKANALYZER_TOOL" manifest application-id "$APK" | tr -d '\r\n')"
+            ACTUAL_CODE="$("$APKANALYZER_TOOL" manifest version-code "$APK" | tr -d '\r\n')"
+            ACTUAL_VERSION="$("$APKANALYZER_TOOL" manifest version-name "$APK" | tr -d '\r\n')"
+          fi
+
+          echo "APK metadata: packageName=$ACTUAL_PKG versionCode=$ACTUAL_CODE versionName=$ACTUAL_VERSION"
+          if [ "$ACTUAL_PKG" != "$EXPECTED_PKG" ]; then
+            echo "::error::APK packageName mismatch: expected '$EXPECTED_PKG', got '$ACTUAL_PKG'"
+            exit 1
+          fi
+          if [ "$ACTUAL_CODE" != "$EXPECTED_CODE" ]; then
+            echo "::error::APK versionCode mismatch: expected '$EXPECTED_CODE', got '$ACTUAL_CODE'"
+            exit 1
+          fi
+          if [ "$ACTUAL_VERSION" != "$EXPECTED_VERSION" ]; then
+            echo "::error::APK versionName mismatch: expected '$EXPECTED_VERSION', got '$ACTUAL_VERSION'"
+            exit 1
+          fi
+          echo "Verified APK metadata matches expected Universal package and semver version."
+
       - name: Verify Release Signing Fails Closed (No Secrets)
         run: |
           unset RELEASE_KEYSTORE_BASE64 ECLIPSE_KEYSTORE ECLIPSE_KEYSTORE_PASSWORD ECLIPSE_KEY_PASSWORD ECLIPSE_KEY_ALIAS

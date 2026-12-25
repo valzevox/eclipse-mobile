@@ -1,154 +1,164 @@
 # Eclipse Mobile v1.3.0 — Release Preparation Report
 
-> **Document Scope:** Pre-release engineering readiness record for `D:\Eclipse\eclipse-mobile-release-v1.3.0-prep` (`release/v1.3.0-prep`).
-> **Verification Status:** Populated with verified local checks, full `npm test`, live GitHub Actions `ci.yml` (`workflow_dispatch`, run `51839953888`), Backup PR #2 details, and post-run safety checks.
+> **Document Scope:** Live release-readiness record for `D:\Eclipse\eclipse-mobile-release-v1.3.0-prep` (`release/v1.3.0-prep`), regenerated from live GitHub state, merged PRs #1 and #2, security audit (`docs/release/eclipse-mobile-v1.3.0-security-audit.md`), Universal APK/updater audit, and main-only release CI hardening.
+> **Important:** Current working-tree hardening edits sit on top of `a6cbd45` (uncommitted pending QA and Coordinator push). Final live CI stamps for the pushed commit are clearly marked `PENDING_COORDINATOR_PUSH_AND_CI`.
 
 ---
 
 ## 1. Executive Status & Release Gate Verdict
 
-- **Release verdict:** **NOT READY TO PUBLISH (PREP ONLY — BLOCKED ON GATES)**
+- **Release verdict:** **NO-GO FOR PRODUCTION RELEASE (BLOCKED ON P0/P1, PUSHED CI, MERGE TO `main`, & REAL-DEVICE QA)**
 - **Target version:** `1.3.0` (`versionCode 10300` / iOS `CURRENT_PROJECT_VERSION = 10300`)
-- **Tag / Draft Release status:** No `v1.3.0` tag created; no Draft Release created; `release.yml` not executed.
+- **Tag / Draft Release status:** Zero `v1.3*` tags exist on `origin`; zero Draft Releases exist; latest published release is `v1.2.0` (`2026-12-21T08:52:16Z`); `release.yml` has **not** been executed for `v1.3.0`.
 - **Blocking gates remaining:**
-  1. Owner signing-key decision (keep existing signing key vs clean cutover to a new key; historical keystore exposure in Git history is not revoked by moving to GitHub Secrets or v3 lineage).
-  2. Merge order approval (PR #1 merged externally into `dev` at `4667ce6`; remaining: PR #2 `fix/backup-credential-safety-v1.3.0` -> `dev`, then `release/v1.3.0-prep` -> `dev`, then `dev` -> `main`).
-  3. Real-device QA across all 6 scenarios in `docs/release/universal-apk-migration-v1.3.0.md`.
-  4. Signed release build (`release.yml` Draft-only), dual-asset checksum verification, and owner-approved publish.
+  1. **P0-1 / P0-2 (Signing Key & Secrets):** Legacy `android/eclipse-release.jks` (`2,730` B, blob `8bbe1fe1...`) is compromised in public Git history; `RELEASE_KEYSTORE_BASE64` on GitHub predates rotation (`2026-11-29T19:26:08Z`); `ECLIPSE_KEYSTORE_PASSWORD`, `ECLIPSE_KEY_PASSWORD`, and `ECLIPSE_KEY_ALIAS` are **MISSING**. Requires new offline-generated keystore, owner approval for clean-break cutover, and secret population.
+  2. **P1-1 / P1-2 (Pre-Migration Server Hardening):** Register an Eclipse-owned Last.fm API application (or signing proxy) for `src/server/server.js:7907-7908`, and remove `rejectUnauthorized: false` at `src/server/server.js:4455` and `src/server/server.js:4497`.
+  3. **Final QA + Push + Live CI:** Run `@qa-verifier` full `npm test` on the current working tree, commit/push `release/v1.3.0-prep`, and record live GitHub Actions `ci.yml` results (including the new `Inspect Debug APK Metadata` check) below.
+  4. **Merge to `main`:** Open and merge PR `release/v1.3.0-prep` -> `dev`, then promote `dev` -> `main` before creating tag `v1.3.0` (enforced by the new main-only Draft Release guard).
+  5. **Real-device QA:** Execute and sign off all 6 scenarios in `docs/release/universal-apk-migration-v1.3.0.md` (currently all `UNVERIFIED`).
+  6. **Draft Release verification & publish:** Push tag `v1.3.0` (reachable from `origin/main`), verify signed single Universal APK (`Eclipse.apk` / `Eclipse-v1.3.0.apk`), `latest.json`, `sidestore.json`, unsigned `.ipa`, `release_notes_v1.3.0.md`, then manually promote from Draft.
 
-## 2. Repository, Branch, Worktree & PR Snapshot
+---
 
-- **Primary repo (`D:\Eclipse\eclipse-mobile`):** `main` at `92a1a8d5b1b382df4bc684f214973993feb2b231` (pre-existing local dirty files `src/renderer/build-info.js`, `src/renderer/ui/update-notifier.js` — untouched).
-- **PR #1 worktree (`D:\Eclipse\eclipse-mobile-remediation-v1.3.0`):** `fix/mobile-release-readiness-v1.3.0` at `30ec052ac87fe2814835e49a67f26e44940d1da7` (clean, untouched).
-- **PR #1 (`valzevox/eclipse-mobile`):** `OPEN` at pre-run snapshot (`headRefOid`: `30ec052ac87fe2814835e49a67f26e44940d1da7`); subsequently **merged externally by `valzevox`** at `2026-12-25T20:01:54Z` (`mergeCommit`: `4667ce6e63df6f29f4aefd90cda9c73f21e251d2`, not merged by automation).
-- **Remote branch heads:**
-  - `origin/main`: `049f48f36efe330daf7e3197a57a8edd834659e2` (untouched)
-  - `origin/dev`: `951c03932a12b2ca6f4bbd1ebe05d1ef0c47e43c` at snapshot -> `4667ce6e63df6f29f4aefd90cda9c73f21e251d2` after external PR #1 merge
-  - `origin/fix/mobile-release-readiness-v1.3.0`: `30ec052ac87fe2814835e49a67f26e44940d1da7` (untouched)
-  - `origin/fix/backup-credential-safety-v1.3.0`: `76cffc9555e19e8b5023f60aa65738764177614c` (PR #2 `OPEN`, unmerged)
-  - `refs/tags/v1.2.0` (lightweight tag, latest published stable): `b87fe681ebe12a9b87128c2aad01df2a0e4b2078` on `origin` (local tag in `D:\Eclipse\eclipse-mobile` resolves to `92a1a8d5b1b382df4bc684f214973993feb2b231`)
-- **Prep worktree (`D:\Eclipse\eclipse-mobile-release-v1.3.0-prep`):** `release/v1.3.0-prep` branched from `origin/fix/mobile-release-readiness-v1.3.0` (`30ec052ac87fe2814835e49a67f26e44940d1da7`). Verified code/CI commit: `2fb6f2333b93f1061c673022369d256bfe3fbe9b` (followed by this report-only doc commit recording run `51839953888` and post-run safety checks).
-- **Backup fix worktree (`D:\Eclipse\eclipse-mobile-backup-fix-v1.3.0`):** `fix/backup-credential-safety-v1.3.0` branched from `origin/dev` (`951c03932a12b2ca6f4bbd1ebe05d1ef0c47e43c`).
+## 2. Live GitHub, Branch, Worktree & PR Snapshot
+
+- **Remote branches (`git ls-remote origin`):**
+  - `origin/main`: `049f48f36efe330daf7e3197a57a8edd834659e2` (`2026-11-23`, `v1.1.0` baseline)
+  - `origin/dev`: `a28888e0dd18d6525cdf11efc002c0155d87d50e` (contains merged PR #1 and PR #2)
+  - `origin/release/v1.3.0-prep`: `21a5d7e38b68e191600efb3e0ca3aae48bb9f77e` (behind local integration merge `a6cbd45`)
+  - `refs/tags/v1.2.0` (on `origin`): `b87fe681ebe12a9b87128c2aad01df2a0e4b2078` (`2026-12-21`, version bump commit)
+  - `refs/tags/v1.2.0` (local tag object in worktree): `92a1a8d5b1b382df4bc684f214973993feb2b231` (child of `b87fe68`, CI double-quote fix)
+- **Merged Pull Requests (`valzevox/eclipse-mobile`):**
+  - **PR #1 — `MERGED`:** `fix(release): harden signing, updater integrity, SideStore, and bump v1.3.0`
+    - Branch: `fix/mobile-release-readiness-v1.3.0` (`headRefOid`: `30ec052ac87fe2814835e49a67f26e44940d1da7`) -> `dev`
+    - Merged at: `2026-12-25T20:01:54Z`
+    - Merge commit: `4667ce6e63df6f29f4aefd90cda9c73f21e251d2`
+    - Commits included: `cedb509`, `44b4504`, `30ec052`
+  - **PR #2 — `MERGED`:** `fix(backup): exclude ListenBrainz token and device-bound keys from backup/restore`
+    - Branch: `fix/backup-credential-safety-v1.3.0` (`headRefOid`: `76cffc9555e19e8b5023f60aa65738764177614c`) -> `dev`
+    - Merged at: `2026-12-25T20:03:44Z`
+    - Merge commit: `a28888e0dd18d6525cdf11efc002c0155d87d50e`
+- **Local worktrees (`git worktree list`):**
+  - `D:\Eclipse\eclipse-mobile`: `main` @ `92a1a8d`
+  - `D:\Eclipse\eclipse-mobile-remediation-v1.3.0`: `fix/mobile-release-readiness-v1.3.0` @ `30ec052`
+  - `D:\Eclipse\eclipse-mobile-backup-fix-v1.3.0`: `fix/backup-credential-safety-v1.3.0` @ `76cffc9`
+  - `D:\Eclipse\eclipse-mobile-release-v1.3.0-prep`: `release/v1.3.0-prep` @ `a6cbd454c00ca48598eae5d9a2efdce9743590da` (`chore(release): merge latest dev (PR #1 and PR #2) into release/v1.3.0-prep`, merging `21a5d7e` + `a28888e`), plus uncommitted audit/hardening edits from this round.
+- **Published GitHub Releases:** Latest = `v1.2.0` (`2026-12-21T08:52:16Z`); older = `dev-build` (Pre-release, `2026-11-29T19:31:47Z`), `v1.1.0`, `v1.0.51`, `v1.0.50`. Zero `v1.3.0` releases or drafts.
+
+---
 
 ## 3. Exact Source Commit Range & Version Alignment
 
-- **Latest published stable baseline:** `v1.2.0` (`92a1a8d5b1b382df4bc684f214973993feb2b231`; parent release-bump commit `b87fe681ebe12a9b87128c2aad01df2a0e4b2078`).
-- **`origin/dev` changes since `v1.2.0` (`v1.2.0..951c039`):** 41 total commits (40 non-merge commits excluding merge `bb553ee`).
-- **`origin/dev` commits since `b87fe68` (`b87fe68..951c039`):** 42 total commits (41 non-merge commits; includes `92a1a8d`, already part of `v1.2.0`).
+- **`b87fe68..a28888e` (`origin` `v1.2.0` -> `origin/dev`):** **48 total commits / 45 non-merge commits** (3 merges: `bb553ee`, `4667ce6`, `a28888e`; `171 files changed, +44318/-29340`).
+- **`92a1a8d..a28888e` (local `v1.2.0` tag -> `origin/dev`):** **47 total commits / 44 non-merge commits** (excludes `92a1a8d`, already present in local `v1.2.0` tag).
+- **`release/v1.3.0-prep` integration commits ahead of `origin/dev`:** `2fb6f23` (Universal APK migration), `21a5d7e` (prior prep report update), `a6cbd45` (merge of PR #1 + PR #2 from `origin/dev`), plus uncommitted working-tree hardening/audit/doc edits.
 - **Context vs `v1.1.0`:** `v1.1.0..v1.2.0` contained 161 commits already shipped in `v1.2.0`.
-- **PR #1 hardening commits (`951c039..30ec052`):** 3 commits (`cedb509`, `44b4504`, `30ec052`).
 - **Version alignment (`1.3.0` / `10300`):**
-  - `package.json`: `"version": "1.3.0"`
-  - `ios/App/App.xcodeproj/project.pbxproj`: `MARKETING_VERSION = 1.3.0`, `CURRENT_PROJECT_VERSION = 10300` (4 build config entries)
-  - `android/app/build.gradle`: single `applicationId "com.valzevox.eclipsemobile"`, semver-derived `versionCode` (`10300` for `1.3.0`; verified at `android/app/build.gradle:7,38-39`).
-  - `src/renderer/build-info.js`: version `1.3.0` (`node mobile/build.mjs` confirmed `www/build-info.js` has `"version": "1.3.0"`, `"channel": "android"`, and `www/meta.json` does not exist; timestamp-only `src/renderer/build-info.js` churn reverted).
+  - `package.json:3`: `"version": "1.3.0"`
+  - `ios/App/App.xcodeproj/project.pbxproj:409,416,431,438,452,461,477,486`: `MARKETING_VERSION = 1.3.0`, `CURRENT_PROJECT_VERSION = 10300` (4 build configs)
+  - `android/app/build.gradle:7,38`: single `applicationId "com.valzevox.eclipsemobile"`, semver-derived `versionCode` (`Math.max(envCode, semverCode)` -> `10300`)
 
-## 4. Single Universal Android APK Architecture Changes
+---
 
-- Removed `flavorDimensions = ['channel']` and `productFlavors` (`standard` and `vivo` / `com.spotify.music`) from `android/app/build.gradle` (`+2/-12`), and updated the flavorless release task regex to `/^(?:pre|validateSigning|package|assemble|bundle).*Release.*/`.
-- Zero flavor-only Android source-set directories existed (`android/app/src/` contained only `main`, `test`, `androidTest`).
-- `.github/workflows/release.yml` (`+130/-57`): migrated to single `./gradlew assembleRelease --no-daemon`; `Prepare APK Asset` asserts exact count === `1` (excluding `androidTest`), rejects `*vivo*`/`*standard*`/`*unsigned*`, requires `*release*.apk`, copies identical `Eclipse.apk` and `Eclipse-v1.3.0.apk` with matching SHA-256 and non-zero size, and sets `if-no-files-found: error` on `Upload APK Artifact`.
-- `.github/workflows/ci.yml` (`+26/-11`): added `workflow_dispatch`, asserted exact debug APK count === `1` (basename `app-debug.apk`, rejecting `*vivo*`/`*standard*`), prints `ls -lh` + `sha256sum`, and updated fail-closed signing verification task to `:app:validateSigningRelease --no-daemon`.
-- `docs/release-rules.md` (`+35/-23`): updated to document the single Universal Android APK policy, preserved Vivo/iQOO runtime detection, `latest.json` schema, exact-1 APK CI/release checks, `ci.yml` `workflow_dispatch`, separate signing/package migration gates, and `release_notes_vX.Y.Z.md` requirement.
-- Static & temp-dir dry-run checks by `@android-ci-universal`: YAML + `bash -n` (`ci.yml` 8 `run:` blocks / 0 `${{`, `release.yml` 18 `run:` blocks / 0 `${{`), `node --check` on extracted scripts, dry-runs for `Prepare Release Notes`, `latest.json`, `Prepare APK Asset`, and `ci.yml` APK check all exited `0`. Full post-integration verification passed (see Section 13).
+## 4. Single Universal Android APK & Updater Audit (Verified on `a6cbd45`)
 
-## 5. Preserved Vivo / iQOO Runtime Hardware Support
+Read-only audit by `@android-updater` confirmed **zero production defects** across the Universal APK and updater layers (zero production code churn; additional matrix assertions added to `test/updater-integrity.test.js`, `+94/-7`):
+- **`android/app/build.gradle`:** Single `applicationId "com.valzevox.eclipsemobile"`, zero `productFlavors`/`flavorDimensions`, single variant (`android/app/src/{main,test,androidTest}`), `versionName` from `package.json` (`1.3.0`), `versionCode = Math.max(envCode, 10300)`, fail-closed release signing in both `signingConfigs.release` and `tasks.matching(...Release...).configureEach { doFirst }`.
+- **`AppUpdater.java`:** Strict 64-byte Base64 SHA-512 validation in `status()`/`start()`/`download()`/`install()`, `size > 0` + exact `part.length() != size` check (`part.delete()`), HTTPS-only start/`download()`/redirect loop (`MAX_REDIRECTS = 5`, `setInstanceFollowRedirects(false)`, per-hop + post-loop protocol check), HTTP `200`/`206` + `parseContentRange` (`range[0] == have && range[2] == size`) + HTTP `200` reset, `verifyApk` (`packageName`, `versionCode >`, null-safe `sameSigner`), re-hash before install.
+- **`MediaControlsPlugin.java`:** Zero `downloadAndInstall`; `startUpdate` checks `https://`, `isValidSha512Base64`, `size > 0`; `installApk` enforces `isValidSha512Base64`, `sha512Base64(file)`, and `verifyApkSecurity` -> `AppUpdater.verifyApk`; `islandState()` reports `"universal"` / `"legacy-vivo"` / `"unknown"`.
+- **Vivo / iQOO runtime hardware support preserved:** `VivoIsland.java`, `IslandOverlay.java`, `MediaControlsPlugin.java` (`VENDOR`, `VIVO_CHANNEL`, `VIVO_MIN_SDK`, `VIVO_BUTTONS`/`VIVO_PLAIN`/`VIVO_LIVE`, `postVivo`, `readVivoAnswer`, `cancelIsland`, `defaultOn`, `promoted`, `refused`), `mobile/media-controls.js` (`s.vendor === 'vivo' && !s.supported`), and `mobile/mobile-ui.js` (`Origin Island`) remain intact.
+- **`src/renderer/ui/update-notifier.js`:** Canonical `com.valzevox.eclipsemobile`, `packages.universal` + `packages.standard` compat alias ONLY (zero `packages.vivo`), rejects `com.spotify.music` in-place (even blocked/mandatory) with Vietnamese migration modal + guide URL, fails closed on unknown/missing Android package IDs, checks `packageName` match across `universal`/`standard`/`ios`/legacy single-URL entries, preserves `minSupportedVersion || minSupported`, `sha512`, `size`, Unicode `•`, Vietnamese i18n, inline `Thử lại`, zero `openExternal` fallback, API fallback excluding `*vivo*.apk`.
+- **Test result (`@android-updater`):** `node --test test/updater-integrity.test.js test/android-updater.test.js test/vivo-island.test.js test/media-controls.test.js test/overlay-policy.test.js` -> **40 tests | 40 pass | 0 fail | 0 cancelled | 0 skipped | `4102.6286ms` | exit `0`**.
 
-All runtime OriginOS / Vivo hardware Island integration remains intact inside the single Universal APK:
-- `android/app/src/main/java/io/github/cloverscripts/muriel/VivoIsland.java`
-- `android/app/src/main/java/io/github/cloverscripts/muriel/IslandOverlay.java`
-- `android/app/src/main/java/io/github/cloverscripts/muriel/MediaControlsPlugin.java` (runtime `VENDOR` / `vendor()` hardware detection, `VIVO_CHANNEL`, `postVivo`, `readVivoAnswer`, `islandState` preserved; package flavor reporting audited by `@updater-and-tests`)
-- `mobile/media-controls.js` and `mobile/mobile-ui.js` (runtime `s.vendor === 'vivo'` Origin Island logic and settings)
-- `test/media-controls.test.js`, `test/overlay-policy.test.js`, `test/vivo-island.test.js`
+---
 
-## 6. Auto-Updater & `latest.json` Schema Changes
+## 5. Backup Credential Safety — Verified (PR #2 Merged)
 
-- Canonical Android package ID: `com.valzevox.eclipsemobile`.
-- `latest.json` sets `minSupportedVersion: "1.0.0"`, `blocked: []`, and emits `packages.universal` (`url`, `fallbackUrl`, `packageName`, `sha512`, `size`) plus an exact compatibility alias `packages.standard` (`{ ...universalPkg }`) pointing to the same binary, URL, SHA-512, and size. `packages.vivo` is removed, and the manifest step rejects any `*vivo*.apk` in `release-assets/`.
-- `src/renderer/ui/update-notifier.js`:
-  - Selects `packages.universal` first (falling back to `packages.standard` alias) only for `com.valzevox.eclipsemobile`.
-  - Refuses to download or install the Universal APK on legacy `com.spotify.music`, returning a legacy migration notice instead.
-  - Fails closed on unknown or mismatched Android package IDs.
-  - GitHub Releases API fallback excludes `*vivo*.apk` and returns `packages.universal` + `packages.standard` only.
-  - Preserves localized Vietnamese UI strings, `Retry`, `minSupportedVersion || minSupported`, fail-closed SHA-512 and HTTP `206` `Content-Range` checks, HTTPS-only redirect checks, `verifyApk` (`packageName`, `versionCode`, `sameSigner`), and zero `openExternal` fallback.
-- Exact test pass summary for updater/integrity tests: targeted suite (`release-hardening`, `updater-integrity`, `android-updater`, `sidestore-source`, `mobile-bridge-startup`, `vector-drawables`) passed **47/47** (`0` fail, `0` skipped, `3216.3589ms`, exit `0`); `@updater-and-tests` suite including `vivo-island`, `media-controls`, `overlay-policy` passed **63/63** (`0` fail, `0` skipped, `4110.1507ms`, exit `0`).
+PR #2 (`76cffc9`, merged into `dev` at `a28888e`, integrated into `release/v1.3.0-prep` at `a6cbd45`) is **VERIFIED PRESENT AND PASSING**:
+- `src/renderer/features/backup-core.js:144-147`: `NEVER` excludes `/^eclipse_listenbrainz_token$/` plus device-bound/installation-specific keys (`eclipse_exit_reports`, `eclipse_installed_(?:flavor|asset_pattern)`, `eclipse_downloaded_tracks`, `eclipse_cached_tracks`, `eclipse_first_launch_`, `eclipse_perm_intro_done`, `eclipse_island_(?:asked|refused_seen)`, `eclipse_durable_v1`, `eclipse_idb_migrated_v1`, `eclipse_accounts_synced_at`, `eclipse_yt_after_switch`).
+- `src/renderer/features/backup-core.js:219,233,235`: `fromRiff()` maps legacy `riff_listenbrainz_token` -> `eclipse_listenbrainz_token`, which `readBackup()` strips into `skipped` while preserving valid playlists, favorites, history, and settings (`version: 1` compatibility intact).
+- `src/renderer/features/profiles-core.js:26-27`: Adds only truly device-bound keys (`eclipse_exit_reports`, `eclipse_installed_flavor`, `eclipse_installed_asset_pattern`, `eclipse_durable_v1`, `eclipse_idb_migrated_v1`) to `DEVICE`. Keeps `eclipse_listenbrainz_token` **per-profile** (`isDevice('eclipse_listenbrainz_token') === false`), preventing cross-profile leakage on shared devices.
+- **Residual P2 limitation:** `eclipse_listenbrainz_token` still resides in plaintext profile-local WebView `localStorage` (`mobile/listenbrainz.js:4,26,29`) until migrated to Keystore/Keychain (Security Audit **P2-1**).
+- **Test result (`@sec-auditor`):** `node --test test/backup-core.test.js test/profiles-core.test.js` -> **22 tests | 22 pass | 0 fail | 0 skipped | exit `0`** (plus `node -e` behavioral check passed all assertions).
 
-## 7. Release Workflow & Security Hardening
+---
 
-- Preserved all PR #1 hardenings (`cedb509`, `44b4504`, `30ec052`):
-  - Top-level `permissions: contents: read`; `contents: write` scoped exclusively to `publish-release`.
-  - `draft: true`, `make_latest: 'false'` on release uploads (`softprops/action-gh-release@v2`).
-  - Step-scoped signing secrets and `if: always()` decoded keystore cleanup.
-  - Early `rel_tag` validation via `.github/validate-release-tag.js` strictly before JDK/build/keystore decode in `build-apk` and `build-ipa`, plus independent validation in `publish-release`.
-  - Zero `${{ }}` expression interpolations inside any `run:` block.
-  - `npm ci --no-audit --no-fund` across build jobs.
-  - SideStore `downloadURL` matches exact packaged IPA filename.
-- Added in `release/v1.3.0-prep`: `Prepare Release Notes` validates `TARGET_TAG` via `.github/validate-release-tag.js`, CRLF-normalizes `release_notes_${tag}.md`, fails closed (`exit 1`) when missing or empty for stable `vX.X.X` tags (falling back to `git log` only on `dev-build` with `isDispatch && prerelease`), and writes via random hex delimiter (`NOTES<<EOF_<32hex>`).
+## 6. Security & Secret Exposure Audit Summary
 
-## 8. Separate Backup Credential Safety PR Summary
+Full report: `docs/release/eclipse-mobile-v1.3.0-security-audit.md` (**2 P0 | 2 P1 | 6 P2**; zero secret values printed; `510` tracked files + `git log --all -G` history checked; `gitleaks`/`trufflehog` unavailable so redacted Node.js scanners used).
 
-- **Branch:** `fix/backup-credential-safety-v1.3.0` (base `origin/dev` `951c03932a12b2ca6f4bbd1ebe05d1ef0c47e43c`)
-- **PR URL:** https://github.com/valzevox/eclipse-mobile/pull/2 (`OPEN`, `base: dev` <- `head: fix/backup-credential-safety-v1.3.0`)
-- **Commit SHA:** `76cffc9555e19e8b5023f60aa65738764177614c`
-- **Scope:** Exclude `eclipse_listenbrainz_token` (plus legacy `riff_listenbrainz_token` via `fromRiff()`) and confirmed device-bound keys from backup/restore while keeping backup `version: 1` compatibility intact (`eclipse_listenbrainz_token` remains per-profile, not in `profiles-core.js` `DEVICE`, preventing cross-profile token leakage on shared devices).
-- **Test summary:** `node --test test/backup-core.test.js test/profiles-core.test.js`: **22 tests | 22 pass | 0 fail | 0 skipped | exit `0`**. Full `npm test` on raw `origin/dev` (without `www/` build or PR #1 fixes): `918` tests | `904` pass | `11` fail | `3` skipped | exit `1` (all 11 failures are pre-existing/unrelated on raw `origin/dev`). Note: GitHub Actions CI will not auto-run on PR #2 until PR #1 (which adds the `dev` trigger to `ci.yml`) merges into `dev`.
-- **Note:** PR remains `OPEN` (not merged). Until it merges and is included in the release branch, `release/v1.3.0-prep` still carries the `eclipse_listenbrainz_token` plaintext backup warning documented in `release_notes_v1.3.0.md` and `docs/release/universal-apk-migration-v1.3.0.md`.
+- **P0-1 (Blocks release):** Legacy `android/eclipse-release.jks` (`2,730` B, blob `8bbe1fe1...`) is absent from tracked files (`.gitignore:49-54`), but remains reachable in public Git history (`a1f3a88`, `e8026dd`, `8ead890`, `4ae8053`) across `origin/main`, `origin/dev`, `v1.0.12`–`v1.0.51`, `v1.1.0`, `v1.2.0`. Historic Elvis fallback literals in `android/app/build.gradle:27-29` were removed in `cedb509` (PR #1). **Action:** Generate a new keystore offline and approve clean-break cutover; do not rewrite public history without explicit owner decision.
+- **P0-2 (Blocks release):** Boolean-only `gh secret list -R valzevox/eclipse-mobile`:
+  - `RELEASE_KEYSTORE_BASE64`: **PRESENT** (`updatedAt: 2026-11-29T19:26:08Z`, predates new offline rotation — treat as stale/legacy)
+  - `ECLIPSE_KEYSTORE_PASSWORD`: **MISSING**
+  - `ECLIPSE_KEY_PASSWORD`: **MISSING**
+  - `ECLIPSE_KEY_ALIAS`: **MISSING**
+- **P1-1 (Fix before public migration):** `src/server/server.js:7907-7908` embeds upstream-published Last.fm application `LASTFM_API_KEY`/`LASTFM_API_SECRET` (not per-user session tokens; user `sk` lives in `lastfmVault()`). Register an Eclipse-owned app (or backend signing proxy).
+- **P1-2 (Fix before public migration):** `rejectUnauthorized: false` at `src/server/server.js:4455` (`ac.mp3.zing.vn`) and `src/server/server.js:4497` (`zingmp3.vn`, sends provider `Cookie` header).
+- **P2-1..P2-6 (Accepted / future hardening):** `eclipse_listenbrainz_token` WebView `localStorage` (PR #2 verified excluded from backups); mobile `__eclipseVault` (`eclipse_secret_*`, `mobile/bridge.js:116-124`) plaintext WebView `localStorage`; Zing MP3 public web-client signing constants (`src/server/server.js:4487-4488`, `scripts/probe-zing.js:17-18`, plus dev-only cookie print at `scripts/probe-zing.js:98`); public Discord `CLIENT_ID` (`src/main/discord.js:8`); fixed `.rfacc` packaging key (`src/renderer/features/backup-core.js:286`); 7 synthetic test fixtures in `test/`.
 
-## 9. Release Notes Summary & `renderMarkdown()` Compatibility
+---
 
-- **File:** `release_notes_v1.3.0.md` (note: `.gitignore:45` ignores `release-notes-*.md`, not `release_notes_v1.3.0.md`).
-- **Source range audited:** `v1.2.0` (`92a1a8d`) -> `origin/dev` (`951c039`, 40 non-merge commits) plus `release/v1.3.0-prep` hardening/Universal APK work, with context vs `v1.1.0` (161 earlier commits in `v1.2.0`).
-- **Format compatibility with `src/renderer/ui/update-notifier.js` `renderMarkdown()`:** Uses only `#`-`####` headings, `-` bullets, `**bold**`, `` `code` ``, and bare URLs (`https://github.com/valzevox/eclipse-mobile/compare/v1.2.0...v1.3.0`). Avoids `[text](url)` markdown links, numbered lists, tables, and single-asterisk italics.
-- **Branding check:** English-only, zero competitor prose brand names; references `com.spotify.music` strictly as the immutable legacy Vivo package ID for user safety.
+## 7. Main-Only Release Guard & CI APK Metadata Hardening
 
-## 10. Universal APK & Signing Migration Risk Summary
+Hardening implemented by `@ci-release-sec` on top of `a6cbd45` (4 files, pure CRLF, `+752/-135`):
+- **`.github/workflows/ci.yml` (`+81/-0`):** Keeps `push`/`pull_request` on `[main, dev]`, `workflow_dispatch:`, `permissions: contents: read`, `npm ci`, `node mobile/build.mjs`, `mobile-bridge-startup.test.js`, full `npm test`, `npx cap sync android`, `./gradlew assembleDebug --no-daemon`, exact-1 `app-debug.apk` check, and fail-closed `:app:validateSigningRelease --no-daemon`. **Added `Inspect Debug APK Metadata`**: locates `aapt2`/`aapt` (or `apkanalyzer` fallback), fails loudly if missing or unreadable, and asserts exact `packageName === 'com.valzevox.eclipsemobile'`, `versionCode === maj*10000+min*100+pat` (`10300` dynamically from `package.json`), and `versionName === pkg.version`.
+- **`.github/validate-release-tag.js` (`+219/-15`):** Keeps `validateReleaseTag()` backwards-compatible for `.github/sidestore-source.js`; adds `MAIN_BRANCH_REF`, `parseSemver()`, `checkAncestorOfMain()` (array-arg `git rev-parse` + `git merge-base --is-ancestor`, fails closed), and `validateReleaseSource()`. CLI supports `VALIDATE_MODE=source` and `OUTPUT_FORMAT=json`.
+- **`.github/workflows/release.yml` (`+106/-115`):**
+  - Removed `prerelease`/`release_tag` dispatch inputs, the `dev-build` draft publishing path, and the `git log` notes fallback completely.
+  - `workflow_dispatch` restricted strictly to `refs/heads/main` and **build/test-only** (`canPublish: false`).
+  - `push` restricted strictly to stable `vX.Y.Z` tags reachable from `origin/main` and matching `package.json` (`canPublish: true`).
+  - `build-apk`, `build-ipa`, and `publish-release` all check out with `fetch-depth: 0`, fetch `origin/main`, and validate via `VALIDATE_MODE: source` BEFORE JDK, `npm ci`, secrets, builds, or artifact downloads.
+  - `publish-release` gated by `if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')`, hardcodes `prerelease: false`, keeps `draft: true` and `make_latest: 'false'`, `contents: write` scoped exclusively to `publish-release`, step-scoped signing secrets, `if: always()` JKS cleanup, `npm ci`, zero `${{ }}` in `run:`.
+  - Both `Prepare Release Notes` and `Generate Auto-Updater latest.json Manifest` re-verify `origin/main` ancestry, reject empty notes and invalid `GITHUB_REPOSITORY`, reject `*vivo*.apk`, enforce identical Base64 SHA-512 & byte size on `Eclipse.apk` and `Eclipse-${TAG}.apk`, and emit `packages.universal` + `packages.standard` alias only.
+- **`test/release-hardening.test.js` (`+384/-39`):** Expanded assertions covering `Inspect Debug APK Metadata`, `validateReleaseSource()` unit + temp-git CLI tests, `Prepare Release Notes`, and `latest.json` fail-closed paths.
+- **Verification (`@ci-release-sec`):**
+  - `yaml.safe_load` + `bash -n` + `${{` scan: `ci.yml` (`9` `run:` blocks, `0` `${{`, `0` errors), `release.yml` (`18` `run:` blocks, `0` `${{`, `0` errors).
+  - `node --test test/release-hardening.test.js test/sidestore-source.test.js` -> **27 tests | 27 pass | 0 fail | 0 cancelled | 0 skipped | `4830.7811ms` | exit `0`**.
+  - `Inspect Debug APK Metadata` script stub matrix (`8` cases in Git Bash) -> **8/8 pass | exit `0`**.
 
-See `docs/release/universal-apk-migration-v1.3.0.md` for full matrix and step-by-step guide:
-- **Path 1 — Legacy Standard (`com.valzevox.eclipsemobile`), same signer:** Eligible for in-place OTA update (`10200 -> 10300`).
-- **Path 2 — Legacy Standard (`com.valzevox.eclipsemobile`), new signer:** Rejected by Android signature mismatch and `AppUpdater.sameSigner`; requires Backup -> Uninstall -> Install -> Restore.
-- **Path 3 — Legacy Vivo (`com.spotify.music`) -> Universal (`com.valzevox.eclipsemobile`):** Cross-package boundary cannot update in place; updater blocks Universal APK download on `com.spotify.music`. Requires Backup -> Uninstall -> Install -> Restore.
-- **High-visibility data risks:** Multi-profile backup exports active profile only; accounts/sessions, custom CSS/backgrounds, sync links, widgets, permissions, and raw audio files are excluded from JSON backups; Android 11+ Scoped Storage detaches ownership of `Music/Eclipse` files across uninstall/reinstall or package changes (`mobile/shims/store.js:245-247`); `eclipse_listenbrainz_token` plaintext leak caveat until backup PR merges.
+---
 
-## 11. Signing Key Decision & Key Compromise Notice
+## 8. Release Notes, Migration Guide & Release Rules Status
 
-- `android/app/build.gradle` fails closed with `GradleException` when any required signing input is absent.
-- Moving a previously committed keystore into GitHub Secrets does **not** revoke the historical blob in Git history.
-- **APK Signature Scheme v3 lineage does NOT revoke compromise:** v3 rotation establishes forward trust without untrusting the old compromised key on un-updated installs.
-- **Action required (owner):** Explicitly decide whether to (a) continue with the existing signing key (Path 1 for Standard installs, accepting historical exposure risk) or (b) perform a clean cutover to a new unrelated signing keystore (Path 2 for all Standard installs). No keystore was generated or modified during prep.
+- `release_notes_v1.3.0.md`: Re-audited across all `48` total / `45` non-merge commits (`b87fe68..a28888e`), PR #1, PR #2, and `release/v1.3.0-prep`. Removed stale `eclipse_listenbrainz_token` leak warning and replaced with verified PR #2 behavior; `renderMarkdown()` compatible (no `[text](url)`, numbered lists, tables, or single-asterisk italics); bare changelog URL `https://github.com/valzevox/eclipse-mobile/compare/v1.2.0...v1.3.0`.
+- `docs/release/universal-apk-migration-v1.3.0.md`: Updated to reflect merged PR #2 backup credential safety behavior and residual P2 `localStorage` limitation; covers all 3 upgrade paths, complete excluded-items list, and all 6 scenarios marked **`UNVERIFIED (pending real-device QA)`**.
+- `docs/release-rules.md`: Documents the main-only Draft Release source policy, removed `dev-build` path, CI APK metadata inspection gate, and PR #2 backup credential safety invariant.
+- `.gitignore:45` ignores `release-notes-*.md` (hyphen), not `release_notes_v1.3.0.md` (underscore).
 
-## 12. iOS Unsigned IPA & Build Runner Notes
+---
 
-- `.github/workflows/release.yml` builds iOS on `macos-15-intel` (`ce22342`) with `CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""`.
+## 9. iOS Unsigned IPA & Build Notes
+
+- `.github/workflows/release.yml` builds iOS on `macos-15-intel` (`523a9b2`, `30b9f7d`, `ce22342`) with `CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""`.
 - Both `Eclipse.ipa` and `Eclipse-v1.3.0.ipa` are **unsigned** packages for sideloading via **SideStore**, **AltStore**, or **Sideloadly**.
-- `ios/App/App.xcodeproj/project.pbxproj` aligns `MARKETING_VERSION = 1.3.0` and `CURRENT_PROJECT_VERSION = 10300`.
+- `.github/sidestore-source.js` aligns `downloadURL` with the exact selected IPA filename (`44b4504`).
 - Physical iOS sideload installation, native OAuth pop-up sign-in, and `.m4a` lyric timing were **not** executed during prep.
 
-## 13. Local Verification Results
+---
 
-- `git status -s` / `git -c core.whitespace=cr-at-eol diff --check`: exit `0` (8 modified tracked files + `release_notes_v1.3.0.md` + `docs/release/`).
-- `node --check` across modified/added JS files (`src/renderer/ui/update-notifier.js`, `test/release-hardening.test.js`, `test/updater-integrity.test.js`): all exit `0`.
-- YAML `yaml.safe_load` + Git Bash `bash -n` + `${{` scan on `ci.yml` & `release.yml`: `ci.yml` (`YAML_OK=True`, `top_perms={'contents': 'read'}`, 8 `run:` blocks, 0 `${{`, 0 `bash -n` errors), `release.yml` (`YAML_OK=True`, `top_perms={'contents': 'read'}`, 18 `run:` blocks, 0 `${{`, 0 `bash -n` errors), exit `0`.
-- Brand / secret scan on all added lines vs `30ec052` plus all 3 new docs (`1336` scanned lines): `SECRET_HITS=0`; `36` legacy/package/path matches verified strictly as immutable `com.spotify.music` package ID refs, existing Java path `io/github/cloverscripts/muriel`, or `riff_listenbrainz_token`/`fromRiff()` legacy key ref (zero competitor prose brand names).
-- `node mobile/build.mjs`: `www/ ready`, exit `0`; `www/meta.json` absent (`False`); `www/build-info.js` confirmed `"version": "1.3.0"`, `"channel": "android"`; timestamp-only `src/renderer/build-info.js` churn reverted.
-- Targeted tests (`release-hardening`, `updater-integrity`, `android-updater`, `sidestore-source`, `mobile-bridge-startup`, `vector-drawables`): **47 tests | 47 pass | 0 fail | 0 skipped | `3216.3589ms` | exit `0`**.
-- Full `npm test` (137 of 137 test files): **950 tests | 947 pass | 0 fail | 3 skipped | `22650.2724ms` | exit `0`**.
+## 10. GitHub Actions CI Record (Prior Runs vs Pending Current Tree)
 
-## 14. Live GitHub Actions CI Verification
+### Prior Completed Runs (Context Only — Predate Current Uncommitted Tree)
+- **Run `51840653820` (`CI`, `push`, `dev` @ `a28888e`):** `completed / success` (`2026-12-25T20:03:46Z` -> `2026-12-25T20:07:21Z`, post-PR #2 merge; predates Universal APK migration and `Inspect Debug APK Metadata`).
+- **Run `51840437472` (`CI`, `push`, `dev` @ `4667ce6`):** `completed / cancelled` (`2026-12-25T20:01:56Z`, superseded by PR #2 merge push).
+- **Run `51839953888` (`CI`, `workflow_dispatch`, `release/v1.3.0-prep` @ `2fb6f23`):** `completed / success` (`2026-12-25T19:57:51Z` -> `2026-12-25T20:01:26Z`, prior to PR #2 integration and prior to `Inspect Debug APK Metadata` / main-only release guard).
+- **Run `51812284829` (`CI`, `pull_request`, `fix/mobile-release-readiness-v1.3.0` @ `30ec052`):** `completed / success` (`2026-12-25T16:09:59Z`).
 
-- **Workflow:** `ci.yml` via `workflow_dispatch` on `release/v1.3.0-prep` (`headSha`: `2fb6f2333b93f1061c673022369d256bfe3fbe9b`)
-- **Run ID / URL:** `51839953888` — https://github.com/valzevox/eclipse-mobile/actions/runs/51839953888 (`test` job `160268197545`, `completed / success`, `2026-12-25T19:58:01Z` -> `2026-12-25T20:01:26Z`)
-- **CI `npm test` result:** 137 of 137 test files — **950 tests | 949 pass | 0 fail | 0 cancelled | 1 skipped (`# SKIP no ffmpeg/ffprobe`) | `34646.511228ms`**
-- **CI `mobile-bridge-startup.test.js` result:** **5 tests | 5 pass | 0 fail | 0 skipped | `2057.31498ms`**
-- **Single Universal Android Debug APK (`app-debug.apk`):**
-  - Gradle build: `:app:compileDebugJavaWithJavac`, `:app:packageDebug`, `:app:assembleDebug` — **`BUILD SUCCESSFUL in 2m 15s`** (`184 actionable tasks: 184 executed`; zero flavor tasks)
-  - Exact built APK count (`=== 1`): **1** (`android/app/build/outputs/apk/debug/app-debug.apk`; zero `*vivo*` or `*standard*` APKs)
-  - Size: `9.8M` (`ls -lh` in runner log); uploaded artifact `eclipse-android-debug-apks` (ID `17869449490`) zip size `9559357` bytes, zip digest `sha256:821eb42a8dc51ffcee1a28bcd0716c0cbafb21692830ae9de777eec5b4bb301c`
-  - SHA-256: `e2ea2702798636a3c73930c880cf28790e6a4bbd71f4ac3e49052dc79793eb7a`
-- **Isolated `:app:validateSigningRelease` fail-closed step:** **PASSED** — Gradle exited `1` in `7s` at `android/app/build.gradle` line `72` with `Release signing is fail-closed. Missing required input(s): keystore file (eclipse-release.jks), ECLIPSE_KEYSTORE_PASSWORD, ECLIPSE_KEY_ALIAS, ECLIPSE_KEY_PASSWORD` (`Verified: release signing fails closed without secrets (exit 1).`)
+### Current Updated `release/v1.3.0-prep` Verification Stamps (Coordinator / QA to Fill Before Promotion)
+- **Final QA full `npm test` (current tree, 137+ files):** `PENDING_QA_VERIFIER_RUN`
+- **Final pushed commit SHA (`release/v1.3.0-prep`):** `PENDING_COORDINATOR_PUSH_AND_CI`
+- **Live `ci.yml` Run ID / URL / conclusion:** `PENDING_COORDINATOR_PUSH_AND_CI`
+- **Live `Inspect Debug APK Metadata` (`packageName`, `versionCode`, `versionName`):** `PENDING_COORDINATOR_PUSH_AND_CI`
+- **Live `app-debug.apk` size / SHA-256 / artifact ID:** `PENDING_COORDINATOR_PUSH_AND_CI`
+- **Live `:app:validateSigningRelease` fail-closed result:** `PENDING_COORDINATOR_PUSH_AND_CI`
+- **PR `release/v1.3.0-prep` -> `dev` & `dev` -> `main`:** `PENDING_COORDINATOR_AND_OWNER`
 
-## 15. Unverified Items & Real-Device QA Matrix
+---
 
-All items below are explicitly **UNVERIFIED (pending real-device QA)** or **not executed**:
+## 11. Unverified Items & Real-Device QA Matrix
+
+All items below are explicitly **UNVERIFIED (pending real-device QA)** or **NOT RUN**:
 - Scenario 1: Legacy Standard (`com.valzevox.eclipsemobile`) same-signer -> Universal `v1.3.0` — **UNVERIFIED (pending real-device QA)**
 - Scenario 2: Legacy Standard (`com.valzevox.eclipsemobile`) new-signer -> Universal `v1.3.0` — **UNVERIFIED (pending real-device QA)**
 - Scenario 3: Legacy Vivo (`com.spotify.music`) -> Universal (`com.valzevox.eclipsemobile`) — **UNVERIFIED (pending real-device QA)**
@@ -157,22 +167,5 @@ All items below are explicitly **UNVERIFIED (pending real-device QA)** or **not 
 - Scenario 6: Samsung / Xiaomi / Pixel device running new Universal APK — **UNVERIFIED (pending real-device QA)**
 - Signed release APK build (`release.yml`): **NOT RUN**
 - Draft Release upload, `latest.json` checksum verification, and live updater E2E test: **NOT RUN**
-- Physical iOS sideload / SideStore install & sign-in QA: **NOT RUN**
+- Physical iOS sideload / SideStore install, OAuth pop-up sign-in, & `.m4a` lyric timing QA: **NOT RUN**
 - Real audio listening / visual UI QA: **NOT PERFORMED**
-
-## 16. Remaining Actions Before Publishing `v1.3.0` & Safety Confirmation
-
-### Remaining Actions
-1. **PR #1** (`fix/mobile-release-readiness-v1.3.0` -> `dev`) was merged externally by `valzevox` (`4667ce6e63df6f29f4aefd90cda9c73f21e251d2` at `2026-12-25T20:01:54Z`).
-2. Owner reviews and merges **Backup Credential Safety PR #2** (`fix/backup-credential-safety-v1.3.0` -> `dev`), then rebase/sync `release/v1.3.0-prep` so the ListenBrainz token exclusion fix lands before release notes drop the warning.
-3. Owner decides signing-key strategy (same key vs clean cutover to new key) and updates GitHub Secrets if rotating.
-4. Execute and sign off all 6 real-device QA scenarios in `docs/release/universal-apk-migration-v1.3.0.md`.
-5. Merge `release/v1.3.0-prep` -> `dev` -> `main`, tag `v1.3.0` strictly, run `release.yml` to produce a **Draft Release**, verify SHA-512 / asset count (no `*vivo*.apk`) / `latest.json` / `sidestore.json` / unsigned IPA / `release_notes_v1.3.0.md`, then manually publish as Latest.
-
-### Safety Confirmation
-- `origin/main` untouched: **YES** (`049f48f36efe330daf7e3197a57a8edd834659e2`).
-- `origin/dev` untouched: **NO — external merge by `valzevox` during CI watch**: moved from `951c03932a12b2ca6f4bbd1ebe05d1ef0c47e43c` to `4667ce6e63df6f29f4aefd90cda9c73f21e251d2` (`Merge pull request #1` at `2026-12-25T20:01:54Z`; NOT touched by this swarm).
-- PR #1 untouched: **NO — externally merged by `valzevox`** at `2026-12-25T20:01:54Z` (`headRefOid` stayed `30ec052ac87fe2814835e49a67f26e44940d1da7`; `origin/fix/mobile-release-readiness-v1.3.0` unchanged).
-- `D:\Eclipse\eclipse-mobile` & `D:\Eclipse\eclipse-mobile-remediation-v1.3.0` untouched: **YES** (`eclipse-mobile` `main` `92a1a8d5b1b382df4bc684f214973993feb2b231` with original dirty `src/renderer/build-info.js`, `src/renderer/ui/update-notifier.js`; `eclipse-mobile-remediation-v1.3.0` clean at `30ec052ac87fe2814835e49a67f26e44940d1da7`).
-- Backup PR #2 (`fix/backup-credential-safety-v1.3.0` -> `dev`) `OPEN` (not merged): **YES** (https://github.com/valzevox/eclipse-mobile/pull/2, `headRefOid` `76cffc9555e19e8b5023f60aa65738764177614c`, `mergedAt: null`).
-- Zero `v1.3.0` tags and zero Draft Releases on GitHub: **YES** (`ls-remote --tags origin 'refs/tags/v1.3*'` empty; GitHub Releases API shows `draft: false` on all existing releases, latest `v1.2.0`).

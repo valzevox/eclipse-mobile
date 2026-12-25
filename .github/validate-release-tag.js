@@ -1,8 +1,15 @@
 // .github/validate-release-tag.js
-// Zero-dependency release tag validator shared by GitHub Actions and tests.
+// Zero-dependency release tag and source-policy validator shared by GitHub Actions and tests.
+const { execFileSync } = require('child_process');
+
 const STABLE_TAG_RE = /^v[0-9]+\.[0-9]+\.[0-9]+$/;
+const SEMVER_RE = /^([0-9]+)\.([0-9]+)\.([0-9]+)$/;
 const DEV_BUILD_TAG = 'dev-build';
 const FORBIDDEN_CHARS_RE = /[\x00-\x1f\x7f\s/\\]/;
+const COMMIT_SHA_RE = /^[0-9a-fA-F]{7,64}$/;
+const SAFE_GIT_REF_RE = /^[A-Za-z0-9._/-]+$/;
+const MAIN_BRANCH_REF = 'refs/heads/main';
+const TAG_REF_PREFIX = 'refs/tags/';
 
 function parseBooleanFlag(value, name) {
   if (value === undefined || value === null || value === '') return false;
@@ -12,14 +19,72 @@ function parseBooleanFlag(value, name) {
   throw new Error(`Invalid boolean for ${name}: ${JSON.stringify(String(value))}`);
 }
 
+function assertNoForbiddenChars(value, label) {
+  if (FORBIDDEN_CHARS_RE.test(value) || value.includes('..')) {
+    throw new Error(`Invalid ${label} (forbidden characters or path segment): ${JSON.stringify(value)}`);
+  }
+}
+
+function parseSemver(pkgVersion) {
+  const version = pkgVersion === undefined || pkgVersion === null ? '' : String(pkgVersion);
+  const m = version.match(SEMVER_RE);
+  if (!m) {
+    throw new Error(`Invalid package.json version (expected strict X.Y.Z): ${JSON.stringify(version)}`);
+  }
+  const major = Number(m[1]);
+  const minor = Number(m[2]);
+  const patch = Number(m[3]);
+  if (minor >= 100 || patch >= 100) {
+    throw new Error(`Invalid version components for semver versionCode (minor and patch must be < 100): ${JSON.stringify(version)}`);
+  }
+  return {
+    version,
+    tag: `v${version}`,
+    versionCode: major * 10000 + minor * 100 + patch,
+  };
+}
+
+function checkAncestorOfMain(sha, mainRef = 'origin/main', cwd = process.cwd()) {
+  const cleanSha = sha === undefined || sha === null ? '' : String(sha).trim();
+  const cleanMainRef = mainRef === undefined || mainRef === null ? '' : String(mainRef).trim();
+  if (!COMMIT_SHA_RE.test(cleanSha)) {
+    throw new Error(`Invalid commit SHA for main ancestry check: ${JSON.stringify(cleanSha)}`);
+  }
+  if (!cleanMainRef || cleanMainRef.startsWith('-') || cleanMainRef.includes('..') || !SAFE_GIT_REF_RE.test(cleanMainRef)) {
+    throw new Error(`Invalid main reference for ancestry check: ${JSON.stringify(cleanMainRef)}`);
+  }
+
+  let mainSha;
+  try {
+    mainSha = execFileSync('git', ['rev-parse', '--verify', `${cleanMainRef}^{commit}`], {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim();
+  } catch (err) {
+    throw new Error(`Required main branch ref ${JSON.stringify(cleanMainRef)} is missing or unresolvable: ${err.message}`);
+  }
+
+  try {
+    execFileSync('git', ['merge-base', '--is-ancestor', cleanSha, cleanMainRef], {
+      cwd,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    return { isAncestor: true, mainSha };
+  } catch (err) {
+    if (err && err.status === 1) {
+      return { isAncestor: false, mainSha };
+    }
+    throw new Error(`Failed to verify main ancestry for ${cleanSha} against ${cleanMainRef}: ${err.message}`);
+  }
+}
+
 function validateReleaseTag({ rawTag, isDispatch = false, prerelease = false, pkgVersion } = {}) {
   const dispatch = parseBooleanFlag(isDispatch, 'isDispatch');
   const isPre = parseBooleanFlag(prerelease, 'prerelease');
   const raw = rawTag === undefined || rawTag === null ? '' : String(rawTag);
 
-  if (FORBIDDEN_CHARS_RE.test(raw) || raw.includes('..')) {
-    throw new Error(`Invalid release tag (forbidden characters or path segment): ${JSON.stringify(raw)}`);
-  }
+  assertNoForbiddenChars(raw, 'release tag');
 
   let candidate = raw;
   if (!dispatch && (raw === '' || raw === 'main' || raw === 'dev')) {
@@ -52,22 +117,153 @@ function validateReleaseTag({ rawTag, isDispatch = false, prerelease = false, pk
   return candidate;
 }
 
+function validateReleaseSource({
+  eventName,
+  ref,
+  sha,
+  mainSha,
+  isAncestorOfMain,
+  rawTag,
+  pkgVersion,
+} = {}) {
+  const { version, tag: expectedTag, versionCode } = parseSemver(pkgVersion);
+  const event = eventName === undefined || eventName === null ? '' : String(eventName).trim();
+  const gitRef = ref === undefined || ref === null ? '' : String(ref).trim();
+  const raw = rawTag === undefined || rawTag === null ? '' : String(rawTag);
+
+  if (/[\x00-\x1f\x7f\s]/.test(gitRef) || gitRef.includes('..')) {
+    throw new Error(`Invalid git ref (forbidden characters or path segment): ${JSON.stringify(gitRef)}`);
+  }
+  if (raw !== '') {
+    assertNoForbiddenChars(raw, 'release tag');
+  }
+
+  if (event === 'workflow_dispatch') {
+    if (gitRef !== MAIN_BRANCH_REF) {
+      throw new Error(
+        `workflow_dispatch is restricted to ${MAIN_BRANCH_REF} (got ${JSON.stringify(gitRef || '<empty>')}); ` +
+          'refusing to run release workflow from a non-main branch'
+      );
+    }
+    if (raw === DEV_BUILD_TAG) {
+      throw new Error('Tag "dev-build" draft publishing path has been removed; workflow_dispatch is build/test-only on main');
+    }
+    if (raw !== '' && raw !== expectedTag) {
+      throw new Error(
+        `workflow_dispatch tag ${JSON.stringify(raw)} does not match package.json version ${JSON.stringify(version)} (expected ${expectedTag})`
+      );
+    }
+    if (isAncestorOfMain === false) {
+      throw new Error(
+        `Commit ${sha || '<unknown>'} is not reachable from origin/main${mainSha ? ` (${mainSha})` : ''}; refusing workflow_dispatch build`
+      );
+    }
+    return {
+      tag: expectedTag,
+      version,
+      versionCode,
+      eventName: 'workflow_dispatch',
+      ref: gitRef,
+      canPublish: false,
+      isPrerelease: false,
+    };
+  }
+
+  if (event === 'push') {
+    if (!gitRef.startsWith(TAG_REF_PREFIX)) {
+      throw new Error(`Unsupported push ref ${JSON.stringify(gitRef || '<empty>')}: expected refs/tags/vX.Y.Z`);
+    }
+    const refTag = gitRef.slice(TAG_REF_PREFIX.length);
+    assertNoForbiddenChars(refTag, 'push tag');
+
+    if (refTag === DEV_BUILD_TAG) {
+      throw new Error('Tag "dev-build" is forbidden for release pushes; only stable vX.Y.Z tags on origin/main are allowed');
+    }
+    if (!STABLE_TAG_RE.test(refTag)) {
+      throw new Error(`Invalid push release tag ${JSON.stringify(refTag)}: expected strict vX.Y.Z`);
+    }
+    if (raw !== '' && raw !== refTag) {
+      throw new Error(`Release tag mismatch: rawTag ${JSON.stringify(raw)} does not match push ref tag ${JSON.stringify(refTag)}`);
+    }
+    if (refTag !== expectedTag) {
+      throw new Error(
+        `Release tag ${JSON.stringify(refTag)} does not match package.json version ${JSON.stringify(version)} (expected ${expectedTag})`
+      );
+    }
+    if (isAncestorOfMain !== true) {
+      throw new Error(
+        `Tag ${refTag} (${sha || '<unknown>'}) is not reachable from origin/main${mainSha ? ` (${mainSha})` : ''}; ` +
+          'refusing to build or release a non-main commit'
+      );
+    }
+    return {
+      tag: refTag,
+      version,
+      versionCode,
+      eventName: 'push',
+      ref: gitRef,
+      canPublish: true,
+      isPrerelease: false,
+    };
+  }
+
+  throw new Error(
+    `Unsupported release workflow event ${JSON.stringify(event || '<empty>')}: expected "push" or "workflow_dispatch"`
+  );
+}
+
 if (require.main === module) {
   try {
-    const isDispatch = parseBooleanFlag(process.env.IS_DISPATCH, 'IS_DISPATCH');
-    const prerelease = parseBooleanFlag(
-      process.env.PRERELEASE !== undefined ? process.env.PRERELEASE : process.env.INPUT_PRERELEASE,
-      'PRERELEASE'
-    );
-    const rawTag =
-      process.env.RAW_TAG !== undefined
-        ? process.env.RAW_TAG
-        : isDispatch
-          ? process.env.DISPATCH_TAG
-          : process.env.GITHUB_REF_NAME;
+    const mode = process.env.VALIDATE_MODE || 'tag';
     const pkgVersion = process.env.PKG_VERSION || require('../package.json').version;
-    const validated = validateReleaseTag({ rawTag, isDispatch, prerelease, pkgVersion });
-    process.stdout.write(`${validated}\n`);
+
+    if (mode === 'source') {
+      const eventName = process.env.EVENT_NAME !== undefined ? process.env.EVENT_NAME : process.env.GITHUB_EVENT_NAME;
+      const ref = process.env.REF !== undefined ? process.env.REF : process.env.GITHUB_REF;
+      const sha = process.env.COMMIT_SHA !== undefined ? process.env.COMMIT_SHA : process.env.GITHUB_SHA;
+      const rawTag = process.env.RAW_TAG !== undefined ? process.env.RAW_TAG : process.env.DISPATCH_TAG;
+      const mainRef = process.env.MAIN_REF || 'origin/main';
+
+      const cleanEvent = String(eventName || '').trim();
+      const cleanRef = String(ref || '').trim();
+      let isAncestorOfMain;
+      let mainSha;
+
+      if (cleanEvent === 'push' && cleanRef.startsWith(TAG_REF_PREFIX)) {
+        const refTag = cleanRef.slice(TAG_REF_PREFIX.length);
+        const { tag: expectedTag } = parseSemver(pkgVersion);
+        if (STABLE_TAG_RE.test(refTag) && refTag === expectedTag) {
+          const checked = checkAncestorOfMain(sha, mainRef, process.cwd());
+          isAncestorOfMain = checked.isAncestor;
+          mainSha = checked.mainSha;
+        }
+      } else if (cleanEvent === 'workflow_dispatch' && cleanRef === MAIN_BRANCH_REF && sha) {
+        const checked = checkAncestorOfMain(sha, mainRef, process.cwd());
+        isAncestorOfMain = checked.isAncestor;
+        mainSha = checked.mainSha;
+      }
+
+      const result = validateReleaseSource({ eventName, ref, sha, mainSha, isAncestorOfMain, rawTag, pkgVersion });
+      if (process.env.OUTPUT_FORMAT === 'json') {
+        process.stdout.write(`${JSON.stringify(result)}\n`);
+      } else {
+        process.stdout.write(`${result.tag}\n`);
+      }
+    } else {
+      const isDispatch = parseBooleanFlag(process.env.IS_DISPATCH, 'IS_DISPATCH');
+      const prerelease = parseBooleanFlag(
+        process.env.PRERELEASE !== undefined ? process.env.PRERELEASE : process.env.INPUT_PRERELEASE,
+        'PRERELEASE'
+      );
+      const rawTag =
+        process.env.RAW_TAG !== undefined
+          ? process.env.RAW_TAG
+          : isDispatch
+            ? process.env.DISPATCH_TAG
+            : process.env.GITHUB_REF_NAME;
+      const validated = validateReleaseTag({ rawTag, isDispatch, prerelease, pkgVersion });
+      process.stdout.write(`${validated}\n`);
+    }
   } catch (err) {
     console.error(err && err.message ? err.message : String(err));
     process.exit(1);
@@ -77,5 +273,9 @@ if (require.main === module) {
 module.exports = {
   STABLE_TAG_RE,
   DEV_BUILD_TAG,
+  MAIN_BRANCH_REF,
+  parseSemver,
+  checkAncestorOfMain,
   validateReleaseTag,
+  validateReleaseSource,
 };

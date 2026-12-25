@@ -41,21 +41,31 @@ test('AppUpdater.java enforces HTTPS (including redirects), validates Content-Ra
   const src = read(`${JAVA_DIR}/AppUpdater.java`);
   const dlBody = src.slice(src.indexOf('private static void download('), src.indexOf('static boolean resumeAppends('));
 
-  // HTTPS-only initial URL and redirect hops
+  // HTTPS-only initial URL, redirect loop guards, missing Location, and hop cap
   assert.match(dlBody, /if \(urlString == null \|\| !urlString\.startsWith\("https:\/\/"\)\)[\s\S]*?throw new SecurityException\("https url required"\);/);
   assert.match(dlBody, /setInstanceFollowRedirects\(false\)/);
+  assert.match(dlBody, /if \(location == null \|\| location\.trim\(\)\.isEmpty\(\)\)[\s\S]*?throw new SecurityException\("redirect missing Location header"\);/);
+  assert.match(dlBody, /if \(hop == MAX_REDIRECTS\)[\s\S]*?throw new Exception\("too many redirects"\);/);
   assert.match(dlBody, /if \(!"https"\.equalsIgnoreCase\(nextUrl\.getProtocol\(\)\)\)[\s\S]*?part\.delete\(\);[\s\S]*?throw new SecurityException\("insecure redirect blocked"\);/);
+  assert.match(dlBody, /conn\.getURL\(\)\.getProtocol\(\)\)[\s\S]*?part\.delete\(\);[\s\S]*?throw new SecurityException\("insecure redirect blocked"\);/);
+
+  // Size validation (size <= 0 and exact post-download byte count match)
+  assert.match(dlBody, /if \(size <= 0\)[\s\S]*?part\.delete\(\);[\s\S]*?throw new SecurityException\("invalid size"\);/);
+  assert.match(dlBody, /if \(part\.length\(\) != size\)[\s\S]*?part\.delete\(\);[\s\S]*?throw new Exception\("size "/);
 
   // Strict Content-Range validation on HTTP 206 and reset on HTTP 200
+  assert.match(dlBody, /if \(code != 200 && code != 206\) throw new Exception\("HTTP " \+ code\);/);
   assert.match(src, /static long\[\] parseContentRange\(String header\)/);
   assert.match(dlBody, /if \(code == 206\)[\s\S]*?parseContentRange\(contentRange\)[\s\S]*?range\[0\] != have \|\| range\[2\] != size[\s\S]*?part\.delete\(\);[\s\S]*?throw new SecurityException\("invalid Content-Range: "/);
   assert.match(dlBody, /else\s*\{\s*append = false;\s*have = 0;/);
 
-  // verifyApk invariants preserved
+  // verifyApk invariants preserved (packageName, versionCode >, sameSigner null-safe)
   const verifyBody = src.slice(src.indexOf('static void verifyApk('), src.indexOf('private static Signature[] signers('));
-  assert.match(verifyBody, /!pkg\.equals\(archive\.packageName\)/);
-  assert.match(verifyBody, /next <= cur/);
-  assert.match(verifyBody, /!sameSigner\(signers\(current\), signers\(archive\)\)/);
+  assert.match(verifyBody, /!pkg\.equals\(archive\.packageName\)\) throw new SecurityException\("packageName mismatch: "/);
+  assert.match(verifyBody, /next <= cur\) throw new IllegalStateException\("versionCode must be greater:/);
+  assert.match(verifyBody, /!sameSigner\(signers\(current\), signers\(archive\)\)\)[\s\S]*?throw new SecurityException\("signature mismatch:/);
+  const sameSignerBody = src.slice(src.indexOf('private static boolean sameSigner('), src.indexOf('// ---- page + notification'));
+  assert.match(sameSignerBody, /if \(a == null \|\| b == null\) return false;/);
 });
 
 test('MediaControlsPlugin.java cannot bypass sha512 via downloadAndInstall and validates startUpdate/installApk inputs', () => {
@@ -71,10 +81,13 @@ test('MediaControlsPlugin.java cannot bypass sha512 via downloadAndInstall and v
   assert.match(startUpdateBody, /size == null \|\| size\.isNaN\(\) \|\| size\.isInfinite\(\) \|\| size\.longValue\(\) <= 0/);
   assert.match(startUpdateBody, /AppUpdater\.start\(getContext\(\), url, sha512\.trim\(\), call\.getString\("version", "0"\), size\.longValue\(\)\)/);
 
-  // installApk also enforces sha512 integrity gate
-  const installApkBody = src.slice(src.indexOf('public void installApk('), src.indexOf('public void installApk(') + 1800);
+  // installApk also enforces sha512 integrity gate, exact hash match, and verifyApkSecurity delegation
+  const installApkBody = src.slice(src.indexOf('public void installApk('), src.indexOf('public void fetchWithCookie('));
   assert.match(installApkBody, /!AppUpdater\.isValidSha512Base64\(sha512\)/);
   assert.match(installApkBody, /INTEGRITY_REQUIRED: use startUpdate with sha512/);
+  assert.match(installApkBody, /!sha512\.trim\(\)\.equals\(AppUpdater\.sha512Base64\(file\)\)[\s\S]*?sha512 mismatch/);
+  assert.match(installApkBody, /verifyApkSecurity\(context, file\);/);
+  assert.match(src, /private void verifyApkSecurity\([^)]*\) throws Exception \{\s*AppUpdater\.verifyApk\(context, apkFile\);\s*\}/);
 });
 
 test('mobile/media-controls.js passes { url, sha512, version, size } intact and never redirects to location.href on install failure', async () => {
@@ -416,6 +429,35 @@ test('Universal package selection supports packages.standard compatibility alias
   assert.equal(mismatched.url, '');
   assert.equal(mismatched.unsupportedPackage, true);
 
+  // Mismatched packageName on packages.standard compatibility alias or vivo URL must be rejected
+  const badStandardPkg = api.selectPackageForEnvironment({
+    version: '1.3.0',
+    packages: {
+      standard: {
+        packageName: 'com.spotify.music',
+        url: 'https://github.com/valzevox/eclipse-mobile/releases/download/v1.3.0/Eclipse.apk',
+        sha512: sha,
+        size: 8888888,
+      },
+    },
+  }, env);
+  assert.equal(badStandardPkg.url, '');
+  assert.equal(badStandardPkg.unsupportedPackage, true);
+
+  const badStandardUrl = api.selectPackageForEnvironment({
+    version: '1.3.0',
+    packages: {
+      standard: {
+        packageName: 'com.valzevox.eclipsemobile',
+        url: 'https://github.com/valzevox/eclipse-mobile/releases/download/v1.3.0/Eclipse-v1.3.0-vivo.apk',
+        sha512: sha,
+        size: 8888888,
+      },
+    },
+  }, env);
+  assert.equal(badStandardUrl.url, '');
+  assert.equal(badStandardUrl.unsupportedPackage, true);
+
   // Legacy single-url manifest pointing to a vivo APK or wrong packageName must be rejected
   const badSingleUrl = api.selectPackageForEnvironment({
     version: '1.3.0',
@@ -425,6 +467,34 @@ test('Universal package selection supports packages.standard compatibility alias
   }, env);
   assert.equal(badSingleUrl.url, '');
   assert.equal(badSingleUrl.unsupportedPackage, true);
+
+  const badSinglePkg = api.selectPackageForEnvironment({
+    version: '1.3.0',
+    packageName: 'com.example.other',
+    url: 'https://github.com/valzevox/eclipse-mobile/releases/download/v1.3.0/Eclipse.apk',
+    sha512: sha,
+    size: 8888888,
+  }, env);
+  assert.equal(badSinglePkg.url, '');
+  assert.equal(badSinglePkg.unsupportedPackage, true);
+  assert.equal(badSinglePkg.reason, 'package_name_mismatch');
+
+  // iOS packageName mismatch must also fail closed
+  const iosEnv = { isIOS: true, packageName: 'com.valzevox.eclipsemobile', flavor: 'ios', legacyVivo: false, unsupportedPackage: false };
+  const badIosPkg = api.selectPackageForEnvironment({
+    version: '1.3.0',
+    packages: {
+      ios: {
+        packageName: 'com.example.other',
+        url: 'https://github.com/valzevox/eclipse-mobile/releases/download/v1.3.0/Eclipse.ipa',
+        sha512: sha,
+        size: 2000000,
+      },
+    },
+  }, iosEnv);
+  assert.equal(badIosPkg.url, '');
+  assert.equal(badIosPkg.unsupportedPackage, true);
+  assert.equal(badIosPkg.reason, 'package_name_mismatch');
 });
 
 test('Legacy com.spotify.music refuses Universal APK (even when blocked/mandatory) and shows Vietnamese migration notice', async () => {
@@ -561,4 +631,21 @@ test('fetchManifest API fallback selects only Universal APK, emits universal + s
   const emptyM = await vivoOnlyApi.fetchManifest();
   assert.equal(emptyM.url, '');
   assert.deepEqual(Object.keys(emptyM.packages), []);
+});
+
+test('Vivo/iQOO runtime hardware integrations remain intact in Universal APK build', () => {
+  const pluginSrc = read(`${JAVA_DIR}/MediaControlsPlugin.java`);
+  const vivoIslandSrc = read(`${JAVA_DIR}/VivoIsland.java`);
+  const overlaySrc = read(`${JAVA_DIR}/IslandOverlay.java`);
+  const mcJs = read('mobile/media-controls.js');
+  const uiJs = read('mobile/mobile-ui.js');
+
+  assert.match(pluginSrc, /who\.contains\("vivo"\) \|\| who\.contains\("iqoo"\)\) return "vivo";/);
+  assert.match(pluginSrc, /private void postVivo\(/);
+  assert.match(pluginSrc, /private void readVivoAnswer\(/);
+  assert.match(pluginSrc, /nm\.cancel\(VivoIsland\.TAG, ISLAND_ID\);/);
+  assert.match(vivoIslandSrc, /TAG = "VIVO_SUPERX_TAG"/);
+  assert.match(overlaySrc, /class IslandOverlay/);
+  assert.match(mcJs, /s\.vendor === 'vivo' && !s\.supported/);
+  assert.match(uiJs, /vivo:\s*'Origin Island'/);
 });

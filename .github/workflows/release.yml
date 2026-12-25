@@ -5,16 +5,6 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
-    inputs:
-      prerelease:
-        description: 'Publish as Pre-release (dev-build)?'
-        required: true
-        type: boolean
-        default: true
-      release_tag:
-        description: 'Custom Tag (e.g. dev-build or v1.1.1)'
-        required: false
-        default: 'dev-build'
 
 permissions:
   contents: read
@@ -31,6 +21,8 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -38,16 +30,18 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
-      - name: Resolve & Validate Release Tag
+      - name: Validate Release Source & Ref
         id: rel_tag
         env:
-          IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
-          PRERELEASE: ${{ inputs.prerelease }}
-          DISPATCH_TAG: ${{ inputs.release_tag }}
+          VALIDATE_MODE: source
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          COMMIT_SHA: ${{ github.sha }}
         run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
           TARGET_TAG="$(node .github/validate-release-tag.js)"
           echo "target_tag=$TARGET_TAG" >> "$GITHUB_OUTPUT"
-          echo "Validated release tag: $TARGET_TAG"
+          echo "Validated release source and tag: $TARGET_TAG"
 
       - name: Setup Java JDK
         uses: actions/setup-java@v4
@@ -178,6 +172,8 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -185,16 +181,18 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
-      - name: Resolve & Validate Release Tag
+      - name: Validate Release Source & Ref
         id: rel_tag
         env:
-          IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
-          PRERELEASE: ${{ inputs.prerelease }}
-          DISPATCH_TAG: ${{ inputs.release_tag }}
+          VALIDATE_MODE: source
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          COMMIT_SHA: ${{ github.sha }}
         run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
           TARGET_TAG="$(node .github/validate-release-tag.js)"
           echo "target_tag=$TARGET_TAG" >> "$GITHUB_OUTPUT"
-          echo "Validated release tag: $TARGET_TAG"
+          echo "Validated release source and tag: $TARGET_TAG"
 
       - name: Install Dependencies
         run: npm ci --no-audit --no-fund
@@ -239,7 +237,7 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
           IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
-          PRERELEASE: ${{ inputs.prerelease }}
+          PRERELEASE: 'false'
           TAG: ${{ steps.rel_tag.outputs.target_tag }}
         run: node .github/sidestore-source.js
 
@@ -251,6 +249,7 @@ jobs:
 
   publish-release:
     needs: [build-apk, build-ipa]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -260,49 +259,55 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Validate Release Source & Tag
+        id: rel_meta
+        env:
+          VALIDATE_MODE: source
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          TARGET_TAG="$(node .github/validate-release-tag.js)"
+          echo "target_tag=$TARGET_TAG" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=false" >> "$GITHUB_OUTPUT"
+          echo "Release Meta: Tag = $TARGET_TAG, Prerelease = false"
+
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
           path: release-assets
           merge-multiple: true
 
-      - name: Prepare Release Tag & Title
-        id: rel_meta
-        env:
-          IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
-          PRERELEASE: ${{ inputs.prerelease }}
-          DISPATCH_TAG: ${{ inputs.release_tag }}
-        run: |
-          TARGET_TAG="$(node .github/validate-release-tag.js)"
-          IS_PRERELEASE="false"
-          if [ "$IS_DISPATCH" = "true" ] && [ "$PRERELEASE" = "true" ]; then
-            IS_PRERELEASE="true"
-          fi
-          echo "target_tag=$TARGET_TAG" >> "$GITHUB_OUTPUT"
-          echo "is_prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
-          echo "Release Meta: Tag = $TARGET_TAG, Prerelease = $IS_PRERELEASE"
-
       - name: Prepare Release Notes
         id: release_notes
         env:
           TARGET_TAG: ${{ steps.rel_meta.outputs.target_tag }}
-          IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
-          PRERELEASE: ${{ inputs.prerelease }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          COMMIT_SHA: ${{ github.sha }}
         run: |
           ls -la release-assets/
           node -e '
             const fs = require("fs");
             const crypto = require("crypto");
-            const { execFileSync } = require("child_process");
             const pkg = require("./package.json");
-            const { STABLE_TAG_RE, DEV_BUILD_TAG, validateReleaseTag } = require("./.github/validate-release-tag.js");
+            const { checkAncestorOfMain, validateReleaseSource } = require("./.github/validate-release-tag.js");
 
-            const isDispatch = process.env.IS_DISPATCH === "true";
-            const prerelease = process.env.PRERELEASE === "true";
-            const tag = validateReleaseTag({
+            const checked = checkAncestorOfMain(process.env.COMMIT_SHA, "origin/main", process.cwd());
+            const { tag } = validateReleaseSource({
+              eventName: process.env.EVENT_NAME,
+              ref: process.env.REF,
+              sha: process.env.COMMIT_SHA,
+              mainSha: checked.mainSha,
+              isAncestorOfMain: checked.isAncestor,
               rawTag: process.env.TARGET_TAG,
-              isDispatch,
-              prerelease,
               pkgVersion: pkg.version,
             });
 
@@ -312,28 +317,8 @@ jobs:
               notes = fs.readFileSync(notesFile, "utf8").replace(/\r\n/g, "\n").trim();
             }
 
-            if (STABLE_TAG_RE.test(tag)) {
-              if (!notes) {
-                throw new Error(`Missing or empty required release notes file for stable tag ${tag}: ${notesFile}`);
-              }
-            } else if (tag === DEV_BUILD_TAG && isDispatch && prerelease) {
-              if (!notes) {
-                let prevTag = "";
-                try {
-                  prevTag = execFileSync("git", ["describe", "--tags", "--abbrev=0", "HEAD^"], {
-                    encoding: "utf8",
-                    stdio: ["ignore", "pipe", "ignore"],
-                  }).trim();
-                } catch {
-                  prevTag = "";
-                }
-                const args = prevTag
-                  ? ["log", `${prevTag}..HEAD`, "--pretty=format:* %s", "--reverse"]
-                  : ["log", "-n", "10", "--pretty=format:* %s", "--reverse"];
-                notes = execFileSync("git", args, { encoding: "utf8" }).replace(/\r\n/g, "\n").trim();
-              }
-            } else {
-              throw new Error(`Unsupported release tag for release notes resolution: ${tag}`);
+            if (!notes) {
+              throw new Error(`Missing or empty required release notes file for stable tag ${tag}: ${notesFile}`);
             }
 
             let delim = `EOF_${crypto.randomBytes(16).toString("hex")}`;
@@ -348,8 +333,9 @@ jobs:
       - name: Generate Auto-Updater latest.json Manifest
         env:
           TARGET_TAG: ${{ steps.rel_meta.outputs.target_tag }}
-          IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
-          PRERELEASE: ${{ inputs.prerelease }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          COMMIT_SHA: ${{ github.sha }}
           RELEASE_NOTES: ${{ steps.release_notes.outputs.NOTES }}
         run: |
           cd release-assets
@@ -357,13 +343,22 @@ jobs:
             const fs = require("fs");
             const crypto = require("crypto");
             const pkg = require("../package.json");
-            const { validateReleaseTag } = require("../.github/validate-release-tag.js");
+            const { checkAncestorOfMain, validateReleaseSource } = require("../.github/validate-release-tag.js");
 
-            const m = String(pkg.version || "").match(/^(\d+)\.(\d+)\.(\d+)/);
-            if (!m) throw new Error(`Invalid package.json version: ${pkg.version}`);
-            const maj = Number(m[1]), min = Number(m[2]), pat = Number(m[3]);
-            if (min >= 100 || pat >= 100) {
-              throw new Error(`Invalid version components for versionCode: ${pkg.version}`);
+            const checked = checkAncestorOfMain(process.env.COMMIT_SHA, "origin/main", "..");
+            const { tag, version, versionCode } = validateReleaseSource({
+              eventName: process.env.EVENT_NAME,
+              ref: process.env.REF,
+              sha: process.env.COMMIT_SHA,
+              mainSha: checked.mainSha,
+              isAncestorOfMain: checked.isAncestor,
+              rawTag: process.env.TARGET_TAG,
+              pkgVersion: pkg.version,
+            });
+
+            const notes = String(process.env.RELEASE_NOTES || "").trim();
+            if (!notes) {
+              throw new Error(`Missing or empty release notes for stable tag ${tag}`);
             }
 
             const entries = fs.readdirSync(".");
@@ -381,14 +376,10 @@ jobs:
             const hashFile = (p) => crypto.createHash("sha512").update(fs.readFileSync(p)).digest("base64");
             const sizeFile = (p) => fs.statSync(p).size;
 
-            const tag = validateReleaseTag({
-              rawTag: process.env.TARGET_TAG,
-              isDispatch: process.env.IS_DISPATCH === "true",
-              prerelease: process.env.PRERELEASE === "true",
-              pkgVersion: pkg.version,
-            });
-            const repo = process.env.GITHUB_REPOSITORY;
-            if (!repo) throw new Error("Missing GITHUB_REPOSITORY");
+            const repo = String(process.env.GITHUB_REPOSITORY || "").trim();
+            if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
+              throw new Error(`Missing or invalid GITHUB_REPOSITORY: ${JSON.stringify(repo)}`);
+            }
 
             const baseUrl = `https://github.com/${repo}/releases/download/${tag}`;
             const pageUrl = `https://github.com/${repo}/releases/tag/${tag}`;
@@ -415,12 +406,12 @@ jobs:
             };
 
             const manifest = {
-              version: pkg.version,
-              versionCode: maj * 10000 + min * 100 + pat,
+              version,
+              versionCode,
               minSupportedVersion: "1.0.0",
               releaseDate: new Date().toISOString(),
               page: pageUrl,
-              notes: (process.env.RELEASE_NOTES || "").trim(),
+              notes,
               blocked: [],
               packages: {
                 universal: { ...universalPkg },
@@ -439,6 +430,6 @@ jobs:
           name: ${{ steps.rel_meta.outputs.target_tag }}
           body: ${{ steps.release_notes.outputs.NOTES }}
           draft: true
-          prerelease: ${{ steps.rel_meta.outputs.is_prerelease == 'true' }}
+          prerelease: false
           make_latest: 'false'
           files: release-assets/*
