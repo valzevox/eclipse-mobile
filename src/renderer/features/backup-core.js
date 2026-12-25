@@ -139,7 +139,12 @@
   // logins, phone logs, and things that only mean something on the device they were made on
   // (a Eclipse file also carries its Last.fm login in plain text: Eclipse keeps logins in the server's vault instead)
   const NEVER = [/^eclipse_sync_/, /^eclipse_p:/, /^eclipse_secret_/, /^eclipse_profiles?(?:_|$)/, /^eclipse_debug_log$/,
-    /^eclipse_custom_css/, /^eclipse_bg_(?:url|vpath)$/, /^eclipse_banner_media$/, /^eclipse_lastfm_(?!enabled$)/];
+    /^eclipse_custom_css/, /^eclipse_bg_(?:url|vpath)$/, /^eclipse_banner_media$/, /^eclipse_lastfm_(?!enabled$)/,
+    // plaintext scrobble token and device-bound / installation-specific state
+    /^eclipse_listenbrainz_token$/, /^eclipse_exit_reports$/, /^eclipse_installed_(?:flavor|asset_pattern)$/,
+    /^eclipse_downloaded_tracks$/, /^eclipse_cached_tracks$/, /^eclipse_first_launch_/, /^eclipse_perm_intro_done$/,
+    /^eclipse_island_(?:asked|refused_seen)$/, /^eclipse_durable_v1$/, /^eclipse_idb_migrated_v1$/,
+    /^eclipse_accounts_synced_at$/, /^eclipse_yt_after_switch$/];
   const neverKey = (k) => NEVER.some((re) => re.test(k));
   function backupKeyAllowed(key, isDevice) {
     if (typeof key !== 'string' || !KEY_RE.test(key) || neverKey(key)) return false;

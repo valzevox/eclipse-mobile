@@ -22,6 +22,9 @@
     // asked, shown or done once per device
     'eclipse_update_found', 'eclipse_update_last', 'eclipse_update_snooze', 'eclipse_welcome_done', 'eclipse_bg_asked', 'eclipse_holiday_seen',
     'eclipse_scale_rebased_v2', 'eclipse_debug_log',
+    // installation-specific state, exit diagnostics, and durable storage migration markers
+    'eclipse_exit_reports', 'eclipse_installed_flavor', 'eclipse_installed_asset_pattern',
+    'eclipse_durable_v1', 'eclipse_idb_migrated_v1',
     // a copy of the open language's translations for a quick start (i18n.js); which language is per profile
     'eclipse_i18n_snap',
   ]);
