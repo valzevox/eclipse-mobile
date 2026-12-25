@@ -16,9 +16,10 @@ body:not(.mv-on) .mv-video { visibility: hidden; }
 .drawer-tabs .mv-pill:not([hidden]) + #btn-close-right-panel { margin-left: 4px; }
 .tv-top .mv-pill { margin: 0 auto; align-self: center; }
 
-/* Now Playing */
-#mv-in-sheet { display: none; }
-body.mv-on #mv-in-sheet { display: block; position: relative; flex: 0 0 auto; width: 100%; aspect-ratio: 16 / 9; max-height: 38vh; border-radius: 14px; overflow: hidden; margin: 8px 0; background: #000; }
+/* Now Playing. The frame has the shape of the picture (--mv-ratio, hls-engine.js) and is never taller than its room
+   (--mv-tall): the width follows the height, so it is neither squashed nor cut off by the controls. */
+#mv-in-sheet { display: none; --mv-tall: 30vh; }
+body.mv-on #mv-in-sheet { display: block; position: relative; flex: 0 0 auto; align-self: center; width: min(100%, calc(var(--mv-tall) * var(--mv-ratio, 1.7778))); aspect-ratio: var(--mv-ratio, 1.7778); border-radius: 14px; overflow: hidden; margin: 8px 0; background: #000; }
 
 /* the fullscreen page: the whole picture, the words over it */
 #mv-in-tv { display: none; position: absolute; inset: 0; z-index: 1; }
@@ -34,7 +35,7 @@ body.mv-on.mv-no-words #tv-karaoke-content { visibility: hidden; }
 body.mv-on .tv-karaoke .lyric-line { filter: drop-shadow(0 0 1px rgba(0, 0, 0, .7)) drop-shadow(0 1px 5px rgba(0, 0, 0, .8)) !important; }
 
 /* the small window */
-#mv-mini { display: none; position: fixed; z-index: 3450; right: 12px; bottom: calc(var(--chrome-bottom, 90px) + 12px); width: min(46vw, 220px); aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; background: #000; box-shadow: 0 8px 26px rgba(0, 0, 0, .5); touch-action: none; }
+#mv-mini { display: none; position: fixed; z-index: 3450; right: 12px; bottom: calc(var(--chrome-bottom, 90px) + 12px); width: min(46vw, 220px, calc(150px * var(--mv-ratio, 1.7778))); aspect-ratio: var(--mv-ratio, 1.7778); border-radius: 12px; overflow: hidden; background: #000; box-shadow: 0 8px 26px rgba(0, 0, 0, .5); touch-action: none; }
 body.mv-mini-on #mv-mini { display: block; }
 #mv-mini-x { position: absolute; z-index: 2; top: 0; right: 0; width: 44px; height: 44px; border: 0; background: none; color: #fff; display: grid; place-items: center; filter: drop-shadow(0 0 3px #000); }
 #mv-mini-x svg { width: 18px; height: 18px; }
@@ -113,8 +114,9 @@ body.mv-pip-on #mv-pip { display: block; }
 
 /* fullscreen page held upright: the picture on top, the words under it instead of across it */
 @media (max-aspect-ratio: 1/1) {
-  body.mv-on #mv-in-tv { inset: calc(var(--tv-top) + 58px) 0 auto; height: 56.25vw; }
-  body.mv-on #tv-karaoke .tv-karaoke-content { margin-top: calc(56.25vw + 12px); }
+  body.mv-on #tv-karaoke { --mv-tall: min(75vw, calc(100vw / var(--mv-ratio, 1.7778))); }
+  body.mv-on #mv-in-tv { inset: calc(var(--tv-top) + 58px) 0 auto; height: var(--mv-tall); }
+  body.mv-on #tv-karaoke .tv-karaoke-content { margin-top: calc(var(--mv-tall) + 12px); }
 }
 
 /* Now Playing with the video: the picture, one short row for the song, the rest for the words */
@@ -129,6 +131,18 @@ body.mv-pip-on #mv-pip { display: block; }
 body.mv-on .tv-top .mv-size:not(:empty) { display: block; }
 .tv-top .mv-sizes { left: 0; right: 0; top: 52px; bottom: auto; }
 body:not(.mv-on) .tv-top .mv-sizes { display: none; }
+/* sideways: what the tabs above and the controls below leave (mobile.css: 170px of controls) */
+@media (orientation: landscape) {
+  html.is-mobile #mv-in-sheet { --mv-tall: calc(100vh - var(--safe-top, 0px) - var(--safe-bottom, 0px) - 390px); }
+}
+/* on a phone the lyrics buttons stand above the lyrics then, or the picture would be ~100px high */
+@media (orientation: landscape) and (max-height: 600px) {
+  html.is-mobile #mv-in-sheet { --mv-tall: calc(100vh - var(--safe-top, 0px) - var(--safe-bottom, 0px) - 236px); }
+  html.is-mobile body.mv-on #mv-in-sheet { margin: 0; }
+  html.is-mobile body.mv-on #right-panel .right-panel-artwork-box { display: none !important; }
+  html.is-mobile body.mv-on #right-panel .right-panel-header { position: fixed !important; z-index: 2; top: calc(var(--safe-top, 0px) + 6px); left: 50vw; right: calc(env(safe-area-inset-right, 0px) + 12px); }
+  html.is-mobile body.mv-on #right-panel .lyrics-container { top: calc(var(--safe-top, 0px) + 54px) !important; }
+}
 @media (orientation: portrait) {
   html.is-mobile body.mv-on #mv-in-sheet { margin: 0 0 8px; }
   html.is-mobile body.mv-on #right-panel .right-panel-artwork-box { flex: 0 0 auto !important; flex-direction: row !important; align-items: center !important; justify-content: flex-start !important; gap: 12px !important; margin: 0 !important; padding: 0 !important; min-height: 0 !important; }

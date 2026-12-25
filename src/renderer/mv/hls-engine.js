@@ -25,6 +25,10 @@
     const seen = () => { if (!url || shown || !video.videoWidth) return; shown = true; onFrame(); };
     video.addEventListener('loadeddata', seen);
     video.addEventListener('playing', seen);
+    // the frames in video.css take the shape of the picture: an MV can be 16:9, 4:3 or wide as a film (an upright one stays inside a square)
+    const shape = () => { if (video.videoWidth && video.videoHeight) document.documentElement.style.setProperty('--mv-ratio', Math.max(1, Math.min(2.4, video.videoWidth / video.videoHeight)).toFixed(4)); };
+    video.addEventListener('loadedmetadata', shape);
+    video.addEventListener('resize', shape);
     video.addEventListener('seeked', () => { if (seekAt) { late = late * 0.5 + Math.min(2, (performance.now() - seekAt) / 1000) * 0.5; seekAt = 0; } });
     video.addEventListener('error', () => { if (video.getAttribute('src') || hls) fail('video'); });
 

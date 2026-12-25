@@ -28,3 +28,14 @@ test('the seek bar is drawn again when its canvas changes size while the music i
   assert.match(resize, /isRightPanelOpen && !animationFrameId\) startVisualizers\(\)/);
   assert.match(src, /1000 \/ fpsCap - 1\) \{ hasDrawnPausedFrame = false; return; \}/);
 });
+
+test('the frame of a music video has the shape of its picture and stays inside its room', () => {
+  const mv = read('src/renderer/mv/video.css');
+  const frame = mv.match(/body\.mv-on #mv-in-sheet \{ display: block;[^}]*\}/)[0];
+  assert.match(frame, /width: min\(100%, calc\(var\(--mv-tall\) \* var\(--mv-ratio, 1\.7778\)\)\); aspect-ratio: var\(--mv-ratio, 1\.7778\)/);
+  assert.doesNotMatch(frame, /max-height/); // with a full width it squashed the frame
+  assert.match(mv, /\(orientation: landscape\) and \(max-height: 600px\) \{\s*html\.is-mobile #mv-in-sheet \{ --mv-tall: calc\(100vh - [^}]*236px\)/);
+  const engine = read('src/renderer/mv/hls-engine.js');
+  assert.match(engine, /setProperty\('--mv-ratio'/);
+  assert.match(engine, /addEventListener\('resize', shape\)/);
+});
