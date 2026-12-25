@@ -4376,6 +4376,10 @@ function fetchZingCookies() {
       },
       timeout: 5000
     }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400) {
+        if (typeof res.resume === 'function') res.resume();
+        return resolve('');
+      }
       // Node gives a list; on mobile the headers come through fetch, where several cookies arrive as one string
       const rawCookies = res.headers['set-cookie'] || [];
       const setCookies = Array.isArray(rawCookies) ? rawCookies : String(rawCookies).split(/,(?=\s*[^;,=\s]+=)/).map((c) => c.trim());
@@ -4416,8 +4420,8 @@ function fetchZingMp3Lyrics(title, artist) {
 
       let foundSongId = null;
       let foundDuration = 0;
-      // the search of zingmp3.vn itself, signed like its lyrics request: the old ac.mp3.zing.vn address serves a
-      // certificate for other names, which the phone refuses (only the desktop skipped the check)
+      // Query zingmp3.vn directly (signed like its lyrics request); legacy ac.mp3.zing.vn
+      // serves a mismatched certificate and fails closed under standard TLS verification.
       try {
         const cookieS = await fetchZingCookies();
         for (const query of candidates) {
@@ -4426,11 +4430,21 @@ function fetchZingMp3Lyrics(title, artist) {
           const sigS = crypto.createHmac('sha512', '2aa2d1c561e809b267f3638c4a307aab')
             .update(Buffer.from(pathS + crypto.createHash('sha256').update(`ctime=${ctimeS}version=1.6.34`).digest('hex'), 'utf8')).digest('hex');
           const searchUrl = `https://zingmp3.vn${pathS}?q=${encodeURIComponent(query)}&ctime=${ctimeS}&version=1.6.34&apiKey=88265e23d4284f25963e6eedac8fbfa3&sig=${sigS}`;
+          const searchHeaders = {
+            'Accept-Encoding': 'identity',
+            'Referer': 'https://zingmp3.vn/',
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+          };
+          if (cookieS) searchHeaders.Cookie = cookieS;
           const songs = await new Promise((resSearch) => {
             const r = https.get(searchUrl, {
-              headers: { 'Accept-Encoding': 'identity', 'Cookie': cookieS || '', 'Referer': 'https://zingmp3.vn/', 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36' },
+              headers: searchHeaders,
               timeout: 5000
             }, (res) => {
+              if (res.statusCode >= 300 && res.statusCode < 400) {
+                if (typeof res.resume === 'function') res.resume();
+                return resSearch([]);
+              }
               let raw = '';
               res.on('data', (c) => { raw += c; });
               res.on('end', () => {
@@ -4452,12 +4466,15 @@ function fetchZingMp3Lyrics(title, artist) {
           const searchUrl = `https://ac.mp3.zing.vn/complete?type=artist,song,key,hub&num=5&query=${encodeURIComponent(query)}`;
           const songs = await new Promise((resSearch) => {
             const searchReq = https.get(searchUrl, {
-              rejectUnauthorized: false,
               headers: {
                 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
               },
               timeout: 5000
             }, (res) => {
+              if (res.statusCode >= 300 && res.statusCode < 400) {
+                if (typeof res.resume === 'function') res.resume();
+                return resSearch([]);
+              }
               let raw = '';
               res.on('data', c => raw += c);
               res.on('end', () => {
@@ -4493,15 +4510,19 @@ function fetchZingMp3Lyrics(title, artist) {
       const cookie = await fetchZingCookies();
 
       const lyricUrl = `https://zingmp3.vn${path}?id=${foundSongId}&ctime=${ctime}&version=${VERSION}&apiKey=${API_KEY}&sig=${sig}`;
+      const lyricHeaders = {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'Referer': 'https://zingmp3.vn/'
+      };
+      if (cookie) lyricHeaders.Cookie = cookie;
       const lyricReq = https.get(lyricUrl, {
-        rejectUnauthorized: false,
-        headers: {
-          'Cookie': cookie || '',
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-          'Referer': 'https://zingmp3.vn/'
-        },
+        headers: lyricHeaders,
         timeout: 6000
       }, (lRes) => {
+        if (lRes.statusCode >= 300 && lRes.statusCode < 400) {
+          if (typeof lRes.resume === 'function') lRes.resume();
+          return resolve(null);
+        }
         const chunks = [];
         // on mobile the body comes as text, not Buffers: Buffer.concat threw on it and the lookup never answered
         lRes.on('data', c => chunks.push(typeof c === 'string' ? Buffer.from(c, 'utf8') : c));
@@ -4527,7 +4548,14 @@ function fetchZingMp3Lyrics(title, artist) {
               if (lrc && lrc.trim().length > 0) return resolve({ syncedLyrics: lrc, plainLyrics: '', duration: foundDuration });
             }
             if (jsonObj?.data?.file) {
-              https.get(jsonObj.data.file, { timeout: 5000 }, (fRes) => {
+              let fileUrl;
+              try { fileUrl = new URL(jsonObj.data.file); } catch (_) { return resolve(null); }
+              if (fileUrl.protocol !== 'https:') return resolve(null);
+              const fileReq = https.get(fileUrl.href, { timeout: 5000 }, (fRes) => {
+                if (fRes.statusCode >= 300 && fRes.statusCode < 400) {
+                  if (typeof fRes.resume === 'function') fRes.resume();
+                  return resolve(null);
+                }
                 let fData = '';
                 fRes.on('data', c => fData += c);
                 fRes.on('end', () => {
@@ -4536,7 +4564,9 @@ function fetchZingMp3Lyrics(title, artist) {
                   const isSync = /\[\d{2}:\d{2}/.test(t);
                   resolve({ syncedLyrics: isSync ? fData : '', plainLyrics: isSync ? '' : fData, duration: foundDuration });
                 });
-              }).on('error', () => resolve(null));
+              });
+              fileReq.on('error', () => resolve(null));
+              fileReq.on('timeout', () => { fileReq.destroy(); resolve(null); });
               return;
             }
             resolve(null);
