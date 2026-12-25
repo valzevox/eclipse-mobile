@@ -1,7 +1,7 @@
 # Eclipse Mobile v1.3.0 — Release Preparation Report
 
 > **Document Scope:** Pre-release engineering readiness record for `D:\Eclipse\eclipse-mobile-release-v1.3.0-prep` (`release/v1.3.0-prep`).
-> **Note:** Fields marked `PENDING_FINAL_VERIFICATION` will be populated by `@prep-verifier` after all worker edits, backup PR creation, full local `npm test`, and live GitHub Actions `ci.yml` (`workflow_dispatch`) complete.
+> **Verification Status:** Populated with verified local checks, full `npm test`, live GitHub Actions `ci.yml` (`workflow_dispatch`, run `51839953888`), Backup PR #2 details, and post-run safety checks.
 
 ---
 
@@ -12,7 +12,7 @@
 - **Tag / Draft Release status:** No `v1.3.0` tag created; no Draft Release created; `release.yml` not executed.
 - **Blocking gates remaining:**
   1. Owner signing-key decision (keep existing signing key vs clean cutover to a new key; historical keystore exposure in Git history is not revoked by moving to GitHub Secrets or v3 lineage).
-  2. Merge order approval (`PR #1` -> `fix/backup-credential-safety-v1.3.0` -> `release/v1.3.0-prep` into `dev`, then `dev` -> `main`).
+  2. Merge order approval (PR #1 merged externally into `dev` at `4667ce6`; remaining: PR #2 `fix/backup-credential-safety-v1.3.0` -> `dev`, then `release/v1.3.0-prep` -> `dev`, then `dev` -> `main`).
   3. Real-device QA across all 6 scenarios in `docs/release/universal-apk-migration-v1.3.0.md`.
   4. Signed release build (`release.yml` Draft-only), dual-asset checksum verification, and owner-approved publish.
 
@@ -20,13 +20,14 @@
 
 - **Primary repo (`D:\Eclipse\eclipse-mobile`):** `main` at `92a1a8d5b1b382df4bc684f214973993feb2b231` (pre-existing local dirty files `src/renderer/build-info.js`, `src/renderer/ui/update-notifier.js` — untouched).
 - **PR #1 worktree (`D:\Eclipse\eclipse-mobile-remediation-v1.3.0`):** `fix/mobile-release-readiness-v1.3.0` at `30ec052ac87fe2814835e49a67f26e44940d1da7` (clean, untouched).
-- **PR #1 (`valzevox/eclipse-mobile`):** `OPEN`, `dev` <- `fix/mobile-release-readiness-v1.3.0`, `headRefOid`: `30ec052ac87fe2814835e49a67f26e44940d1da7`.
-- **Remote branch heads at snapshot:**
-  - `origin/main`: `049f48f36efe330daf7e3197a57a8edd834659e2`
-  - `origin/dev`: `951c03932a12b2ca6f4bbd1ebe05d1ef0c47e43c`
-  - `origin/fix/mobile-release-readiness-v1.3.0`: `30ec052ac87fe2814835e49a67f26e44940d1da7`
-  - `refs/tags/v1.2.0` (lightweight tag, latest published stable): `92a1a8d5b1b382df4bc684f214973993feb2b231`
-- **Prep worktree (`D:\Eclipse\eclipse-mobile-release-v1.3.0-prep`):** `release/v1.3.0-prep` branched from `origin/fix/mobile-release-readiness-v1.3.0` (`30ec052ac87fe2814835e49a67f26e44940d1da7`). Final HEAD SHA: `PENDING_FINAL_VERIFICATION`.
+- **PR #1 (`valzevox/eclipse-mobile`):** `OPEN` at pre-run snapshot (`headRefOid`: `30ec052ac87fe2814835e49a67f26e44940d1da7`); subsequently **merged externally by `valzevox`** at `2026-12-25T20:01:54Z` (`mergeCommit`: `4667ce6e63df6f29f4aefd90cda9c73f21e251d2`, not merged by automation).
+- **Remote branch heads:**
+  - `origin/main`: `049f48f36efe330daf7e3197a57a8edd834659e2` (untouched)
+  - `origin/dev`: `951c03932a12b2ca6f4bbd1ebe05d1ef0c47e43c` at snapshot -> `4667ce6e63df6f29f4aefd90cda9c73f21e251d2` after external PR #1 merge
+  - `origin/fix/mobile-release-readiness-v1.3.0`: `30ec052ac87fe2814835e49a67f26e44940d1da7` (untouched)
+  - `origin/fix/backup-credential-safety-v1.3.0`: `76cffc9555e19e8b5023f60aa65738764177614c` (PR #2 `OPEN`, unmerged)
+  - `refs/tags/v1.2.0` (lightweight tag, latest published stable): `b87fe681ebe12a9b87128c2aad01df2a0e4b2078` on `origin` (local tag in `D:\Eclipse\eclipse-mobile` resolves to `92a1a8d5b1b382df4bc684f214973993feb2b231`)
+- **Prep worktree (`D:\Eclipse\eclipse-mobile-release-v1.3.0-prep`):** `release/v1.3.0-prep` branched from `origin/fix/mobile-release-readiness-v1.3.0` (`30ec052ac87fe2814835e49a67f26e44940d1da7`). Verified code/CI commit: `2fb6f2333b93f1061c673022369d256bfe3fbe9b` (followed by this report-only doc commit recording run `51839953888` and post-run safety checks).
 - **Backup fix worktree (`D:\Eclipse\eclipse-mobile-backup-fix-v1.3.0`):** `fix/backup-credential-safety-v1.3.0` branched from `origin/dev` (`951c03932a12b2ca6f4bbd1ebe05d1ef0c47e43c`).
 
 ## 3. Exact Source Commit Range & Version Alignment
@@ -134,15 +135,16 @@ See `docs/release/universal-apk-migration-v1.3.0.md` for full matrix and step-by
 
 ## 14. Live GitHub Actions CI Verification
 
-- **Workflow:** `ci.yml` via `workflow_dispatch` on `release/v1.3.0-prep`
-- **Run ID / URL:** `PENDING_FINAL_VERIFICATION`
-- **CI `npm test` result:** `PENDING_FINAL_VERIFICATION`
-- **CI `mobile-bridge-startup.test.js` result:** `PENDING_FINAL_VERIFICATION`
+- **Workflow:** `ci.yml` via `workflow_dispatch` on `release/v1.3.0-prep` (`headSha`: `2fb6f2333b93f1061c673022369d256bfe3fbe9b`)
+- **Run ID / URL:** `51839953888` — https://github.com/valzevox/eclipse-mobile/actions/runs/51839953888 (`test` job `160268197545`, `completed / success`, `2026-12-25T19:58:01Z` -> `2026-12-25T20:01:26Z`)
+- **CI `npm test` result:** 137 of 137 test files — **950 tests | 949 pass | 0 fail | 0 cancelled | 1 skipped (`# SKIP no ffmpeg/ffprobe`) | `34646.511228ms`**
+- **CI `mobile-bridge-startup.test.js` result:** **5 tests | 5 pass | 0 fail | 0 skipped | `2057.31498ms`**
 - **Single Universal Android Debug APK (`app-debug.apk`):**
-  - Exact built APK count (`=== 1`): `PENDING_FINAL_VERIFICATION`
-  - Size (bytes): `PENDING_FINAL_VERIFICATION`
-  - SHA-256: `PENDING_FINAL_VERIFICATION`
-- **Isolated `:app:validateSigningRelease` fail-closed step:** `PENDING_FINAL_VERIFICATION`
+  - Gradle build: `:app:compileDebugJavaWithJavac`, `:app:packageDebug`, `:app:assembleDebug` — **`BUILD SUCCESSFUL in 2m 15s`** (`184 actionable tasks: 184 executed`; zero flavor tasks)
+  - Exact built APK count (`=== 1`): **1** (`android/app/build/outputs/apk/debug/app-debug.apk`; zero `*vivo*` or `*standard*` APKs)
+  - Size: `9.8M` (`ls -lh` in runner log); uploaded artifact `eclipse-android-debug-apks` (ID `17869449490`) zip size `9559357` bytes, zip digest `sha256:821eb42a8dc51ffcee1a28bcd0716c0cbafb21692830ae9de777eec5b4bb301c`
+  - SHA-256: `e2ea2702798636a3c73930c880cf28790e6a4bbd71f4ac3e49052dc79793eb7a`
+- **Isolated `:app:validateSigningRelease` fail-closed step:** **PASSED** — Gradle exited `1` in `7s` at `android/app/build.gradle` line `72` with `Release signing is fail-closed. Missing required input(s): keystore file (eclipse-release.jks), ECLIPSE_KEYSTORE_PASSWORD, ECLIPSE_KEY_ALIAS, ECLIPSE_KEY_PASSWORD` (`Verified: release signing fails closed without secrets (exit 1).`)
 
 ## 15. Unverified Items & Real-Device QA Matrix
 
@@ -161,16 +163,16 @@ All items below are explicitly **UNVERIFIED (pending real-device QA)** or **not 
 ## 16. Remaining Actions Before Publishing `v1.3.0` & Safety Confirmation
 
 ### Remaining Actions
-1. Owner reviews and approves **PR #1** (`fix/mobile-release-readiness-v1.3.0` -> `dev`).
-2. Owner reviews and merges **Backup Credential Safety PR** (`fix/backup-credential-safety-v1.3.0` -> `dev`), then rebase/sync `release/v1.3.0-prep` so the ListenBrainz token exclusion fix lands before release notes drop the warning.
+1. **PR #1** (`fix/mobile-release-readiness-v1.3.0` -> `dev`) was merged externally by `valzevox` (`4667ce6e63df6f29f4aefd90cda9c73f21e251d2` at `2026-12-25T20:01:54Z`).
+2. Owner reviews and merges **Backup Credential Safety PR #2** (`fix/backup-credential-safety-v1.3.0` -> `dev`), then rebase/sync `release/v1.3.0-prep` so the ListenBrainz token exclusion fix lands before release notes drop the warning.
 3. Owner decides signing-key strategy (same key vs clean cutover to new key) and updates GitHub Secrets if rotating.
 4. Execute and sign off all 6 real-device QA scenarios in `docs/release/universal-apk-migration-v1.3.0.md`.
 5. Merge `release/v1.3.0-prep` -> `dev` -> `main`, tag `v1.3.0` strictly, run `release.yml` to produce a **Draft Release**, verify SHA-512 / asset count (no `*vivo*.apk`) / `latest.json` / `sidestore.json` / unsigned IPA / `release_notes_v1.3.0.md`, then manually publish as Latest.
 
 ### Safety Confirmation
-- `origin/main` untouched: `PENDING_FINAL_VERIFICATION`
-- `origin/dev` untouched: `PENDING_FINAL_VERIFICATION`
-- PR #1 untouched (`OPEN`, head `30ec052`): `PENDING_FINAL_VERIFICATION`
-- `D:\Eclipse\eclipse-mobile` & `D:\Eclipse\eclipse-mobile-remediation-v1.3.0` untouched: `PENDING_FINAL_VERIFICATION`
-- Backup PR (`fix/backup-credential-safety-v1.3.0` -> `dev`) `OPEN` (not merged): `PENDING_FINAL_VERIFICATION`
-- Zero `v1.3.0` tags and zero Draft Releases on GitHub: `PENDING_FINAL_VERIFICATION`
+- `origin/main` untouched: **YES** (`049f48f36efe330daf7e3197a57a8edd834659e2`).
+- `origin/dev` untouched: **NO — external merge by `valzevox` during CI watch**: moved from `951c03932a12b2ca6f4bbd1ebe05d1ef0c47e43c` to `4667ce6e63df6f29f4aefd90cda9c73f21e251d2` (`Merge pull request #1` at `2026-12-25T20:01:54Z`; NOT touched by this swarm).
+- PR #1 untouched: **NO — externally merged by `valzevox`** at `2026-12-25T20:01:54Z` (`headRefOid` stayed `30ec052ac87fe2814835e49a67f26e44940d1da7`; `origin/fix/mobile-release-readiness-v1.3.0` unchanged).
+- `D:\Eclipse\eclipse-mobile` & `D:\Eclipse\eclipse-mobile-remediation-v1.3.0` untouched: **YES** (`eclipse-mobile` `main` `92a1a8d5b1b382df4bc684f214973993feb2b231` with original dirty `src/renderer/build-info.js`, `src/renderer/ui/update-notifier.js`; `eclipse-mobile-remediation-v1.3.0` clean at `30ec052ac87fe2814835e49a67f26e44940d1da7`).
+- Backup PR #2 (`fix/backup-credential-safety-v1.3.0` -> `dev`) `OPEN` (not merged): **YES** (https://github.com/valzevox/eclipse-mobile/pull/2, `headRefOid` `76cffc9555e19e8b5023f60aa65738764177614c`, `mergedAt: null`).
+- Zero `v1.3.0` tags and zero Draft Releases on GitHub: **YES** (`ls-remote --tags origin 'refs/tags/v1.3*'` empty; GitHub Releases API shows `draft: false` on all existing releases, latest `v1.2.0`).
