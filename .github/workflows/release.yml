@@ -108,27 +108,56 @@ jobs:
         env:
           TARGET_TAG: ${{ steps.rel_tag.outputs.target_tag }}
         run: |
+          rm -rf build-artifacts
           mkdir -p build-artifacts
-          echo "Searching for APKs..."
-          find android/app/build/outputs/apk -type f -name "*.apk"
-
-          STD_APK=$(find android/app/build/outputs/apk -type f -name "*standard*release*.apk" | head -n 1)
-          if [ -z "$STD_APK" ]; then
-            STD_APK=$(find android/app/build/outputs/apk -type f -name "*.apk" ! -name "*vivo*" | head -n 1)
+          echo "Searching for release APKs..."
+          mapfile -t RELEASE_APKS < <(find android/app/build/outputs/apk -type f -name "*.apk" ! -path "*/androidTest/*" | sort)
+          count="${#RELEASE_APKS[@]}"
+          if [ "$count" -ne 1 ]; then
+            echo "::error::Expected exact count of 1 release APK under android/app/build/outputs/apk (excluding androidTest), found $count"
+            printf '%s\n' "${RELEASE_APKS[@]}"
+            exit 1
           fi
 
-          VIVO_APK=$(find android/app/build/outputs/apk -type f -name "*vivo*release*.apk" | head -n 1)
+          UNIVERSAL_APK="${RELEASE_APKS[0]}"
+          case "$UNIVERSAL_APK" in
+            *vivo*|*standard*)
+              echo "::error::Unexpected flavor APK detected: $UNIVERSAL_APK"
+              exit 1
+              ;;
+          esac
+          case "$(basename "$UNIVERSAL_APK")" in
+            *release*.apk) ;;
+            *)
+              echo "::error::Expected a release APK binary, found: $UNIVERSAL_APK"
+              exit 1
+              ;;
+          esac
+          case "$(basename "$UNIVERSAL_APK")" in
+            *unsigned*)
+              echo "::error::Refusing to package unsigned release APK: $UNIVERSAL_APK"
+              exit 1
+              ;;
+          esac
 
-          if [ -n "$STD_APK" ]; then
-            cp "$STD_APK" "build-artifacts/Eclipse-${TARGET_TAG}.apk"
-            cp "$STD_APK" "build-artifacts/Eclipse.apk"
+          cp "$UNIVERSAL_APK" "build-artifacts/Eclipse-${TARGET_TAG}.apk"
+          cp "$UNIVERSAL_APK" "build-artifacts/Eclipse.apk"
+
+          if find build-artifacts -type f -iname "*vivo*.apk" | grep -q .; then
+            echo "::error::Forbidden legacy flavor APK asset detected in build-artifacts/"
+            exit 1
           fi
 
-          if [ -n "$VIVO_APK" ]; then
-            cp "$VIVO_APK" "build-artifacts/Eclipse-${TARGET_TAG}-vivo.apk"
-            cp "$VIVO_APK" "build-artifacts/Eclipse-vivo.apk"
+          HASH_TAGGED="$(sha256sum "build-artifacts/Eclipse-${TARGET_TAG}.apk" | awk '{print $1}')"
+          HASH_LATEST="$(sha256sum "build-artifacts/Eclipse.apk" | awk '{print $1}')"
+          SIZE_TAGGED="$(wc -c < "build-artifacts/Eclipse-${TARGET_TAG}.apk" | tr -d ' ')"
+          SIZE_LATEST="$(wc -c < "build-artifacts/Eclipse.apk" | tr -d ' ')"
+          if [ "$HASH_TAGGED" != "$HASH_LATEST" ] || [ "$SIZE_TAGGED" != "$SIZE_LATEST" ] || [ "$SIZE_LATEST" -le 0 ]; then
+            echo "::error::Universal APK copy verification failed (hash or byte size mismatch)"
+            exit 1
           fi
 
+          echo "Verified universal APK copies: Eclipse.apk and Eclipse-${TARGET_TAG}.apk (size=${SIZE_LATEST} bytes, sha256=${HASH_LATEST})"
           ls -la build-artifacts/
 
       - name: Upload APK Artifact
@@ -136,6 +165,7 @@ jobs:
         with:
           name: Eclipse-apk
           path: build-artifacts/*.apk
+          if-no-files-found: error
 
       - name: Cleanup Decoded Keystore
         if: always()
@@ -254,27 +284,57 @@ jobs:
 
       - name: Prepare Release Notes
         id: release_notes
+        env:
+          TARGET_TAG: ${{ steps.rel_meta.outputs.target_tag }}
+          IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
+          PRERELEASE: ${{ inputs.prerelease }}
         run: |
           ls -la release-assets/
           node -e '
             const fs = require("fs");
             const crypto = require("crypto");
             const { execFileSync } = require("child_process");
+            const pkg = require("./package.json");
+            const { STABLE_TAG_RE, DEV_BUILD_TAG, validateReleaseTag } = require("./.github/validate-release-tag.js");
 
-            let prevTag = "";
-            try {
-              prevTag = execFileSync("git", ["describe", "--tags", "--abbrev=0", "HEAD^"], {
-                encoding: "utf8",
-                stdio: ["ignore", "pipe", "ignore"],
-              }).trim();
-            } catch {
-              prevTag = "";
+            const isDispatch = process.env.IS_DISPATCH === "true";
+            const prerelease = process.env.PRERELEASE === "true";
+            const tag = validateReleaseTag({
+              rawTag: process.env.TARGET_TAG,
+              isDispatch,
+              prerelease,
+              pkgVersion: pkg.version,
+            });
+
+            const notesFile = `release_notes_${tag}.md`;
+            let notes = "";
+            if (fs.existsSync(notesFile) && fs.statSync(notesFile).isFile()) {
+              notes = fs.readFileSync(notesFile, "utf8").replace(/\r\n/g, "\n").trim();
             }
 
-            const args = prevTag
-              ? ["log", `${prevTag}..HEAD`, "--pretty=format:* %s", "--reverse"]
-              : ["log", "-n", "10", "--pretty=format:* %s", "--reverse"];
-            const notes = execFileSync("git", args, { encoding: "utf8" });
+            if (STABLE_TAG_RE.test(tag)) {
+              if (!notes) {
+                throw new Error(`Missing or empty required release notes file for stable tag ${tag}: ${notesFile}`);
+              }
+            } else if (tag === DEV_BUILD_TAG && isDispatch && prerelease) {
+              if (!notes) {
+                let prevTag = "";
+                try {
+                  prevTag = execFileSync("git", ["describe", "--tags", "--abbrev=0", "HEAD^"], {
+                    encoding: "utf8",
+                    stdio: ["ignore", "pipe", "ignore"],
+                  }).trim();
+                } catch {
+                  prevTag = "";
+                }
+                const args = prevTag
+                  ? ["log", `${prevTag}..HEAD`, "--pretty=format:* %s", "--reverse"]
+                  : ["log", "-n", "10", "--pretty=format:* %s", "--reverse"];
+                notes = execFileSync("git", args, { encoding: "utf8" }).replace(/\r\n/g, "\n").trim();
+              }
+            } else {
+              throw new Error(`Unsupported release tag for release notes resolution: ${tag}`);
+            }
 
             let delim = `EOF_${crypto.randomBytes(16).toString("hex")}`;
             while (notes.includes(delim)) {
@@ -282,6 +342,7 @@ jobs:
             }
 
             fs.appendFileSync(process.env.GITHUB_OUTPUT, `NOTES<<${delim}\n${notes}\n${delim}\n`);
+            console.log(`Prepared release notes for ${tag} (${notes.length} chars).`);
           '
 
       - name: Generate Auto-Updater latest.json Manifest
@@ -305,10 +366,17 @@ jobs:
               throw new Error(`Invalid version components for versionCode: ${pkg.version}`);
             }
 
-            const requireAsset = (candidates) => {
-              const found = candidates.find((p) => fs.existsSync(p) && fs.statSync(p).size > 0);
-              if (!found) throw new Error(`Missing or empty release asset: ${candidates.join(" or ")}`);
-              return found;
+            const entries = fs.readdirSync(".");
+            const forbiddenVivo = entries.filter((name) => /vivo.*\.apk$/i.test(name));
+            if (forbiddenVivo.length > 0) {
+              throw new Error(`Forbidden legacy vivo APK asset(s) present in release-assets/: ${forbiddenVivo.join(", ")}`);
+            }
+
+            const requireExactAsset = (name) => {
+              if (!fs.existsSync(name) || !fs.statSync(name).isFile() || fs.statSync(name).size <= 0) {
+                throw new Error(`Missing or empty required release asset: ${name}`);
+              }
+              return name;
             };
             const hashFile = (p) => crypto.createHash("sha512").update(fs.readFileSync(p)).digest("base64");
             const sizeFile = (p) => fs.statSync(p).size;
@@ -324,10 +392,27 @@ jobs:
 
             const baseUrl = `https://github.com/${repo}/releases/download/${tag}`;
             const pageUrl = `https://github.com/${repo}/releases/tag/${tag}`;
-            const stdApkName = `Eclipse-${tag}.apk`;
-            const vivoApkName = `Eclipse-${tag}-vivo.apk`;
-            const stdFile = requireAsset(["Eclipse.apk", stdApkName]);
-            const vivoFile = requireAsset(["Eclipse-vivo.apk", vivoApkName]);
+            const universalApkName = `Eclipse-${tag}.apk`;
+            const stableApkFile = requireExactAsset("Eclipse.apk");
+            const taggedApkFile = requireExactAsset(universalApkName);
+
+            const stableHash = hashFile(stableApkFile);
+            const taggedHash = hashFile(taggedApkFile);
+            const stableSize = sizeFile(stableApkFile);
+            const taggedSize = sizeFile(taggedApkFile);
+            if (stableHash !== taggedHash || stableSize !== taggedSize) {
+              throw new Error(
+                `Universal APK mismatch: Eclipse.apk (size=${stableSize}, sha512=${stableHash}) != ${universalApkName} (size=${taggedSize}, sha512=${taggedHash})`
+              );
+            }
+
+            const universalPkg = {
+              packageName: "com.valzevox.eclipsemobile",
+              url: `${baseUrl}/Eclipse.apk`,
+              fallbackUrl: `${baseUrl}/${universalApkName}`,
+              sha512: stableHash,
+              size: stableSize
+            };
 
             const manifest = {
               version: pkg.version,
@@ -338,20 +423,8 @@ jobs:
               notes: (process.env.RELEASE_NOTES || "").trim(),
               blocked: [],
               packages: {
-                standard: {
-                  packageName: "com.valzevox.eclipsemobile",
-                  url: `${baseUrl}/Eclipse.apk`,
-                  fallbackUrl: `${baseUrl}/${stdApkName}`,
-                  sha512: hashFile(stdFile),
-                  size: sizeFile(stdFile)
-                },
-                vivo: {
-                  packageName: "com.spotify.music",
-                  url: `${baseUrl}/Eclipse-vivo.apk`,
-                  fallbackUrl: `${baseUrl}/${vivoApkName}`,
-                  sha512: hashFile(vivoFile),
-                  size: sizeFile(vivoFile)
-                }
+                universal: { ...universalPkg },
+                standard: { ...universalPkg }
               }
             };
             fs.writeFileSync("latest.json", JSON.stringify(manifest, null, 2));

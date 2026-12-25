@@ -7,6 +7,7 @@ const path = require('node:path');
 const Module = require('node:module');
 
 const ROOT = path.resolve(__dirname, '..');
+const vm = require('node:vm');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n');
 
 const JAVA_DIR = 'android/app/src/main/java/io/github/cloverscripts/muriel';
@@ -135,11 +136,12 @@ test('mobile/media-controls.js passes { url, sha512, version, size } intact and 
 test('src/renderer/ui/update-notifier.js preserves Vietnamese localization, propagates size, reads minSupportedVersion || minSupported, avoids &bull; in textContent, and shows inline Retry without openExternal fallback', () => {
   const src = read('src/renderer/ui/update-notifier.js');
 
-  // Every packages branch in selectPackageForEnvironment propagates size: ...
+  // Every Universal packages branch in selectPackageForEnvironment propagates size: ... and never selects pkgs.vivo
   const selectBody = src.slice(src.indexOf('function selectPackageForEnvironment('), src.indexOf('const store ='));
-  assert.match(selectBody, /if \(pkgs\[flavor\] && pkgs\[flavor\]\.url\)[\s\S]*?size:\s*entry\.size \|\| 0/);
-  assert.match(selectBody, /if \(entry && entry\.packageName && entry\.packageName === pkgName && entry\.url\)[\s\S]*?size:\s*entry\.size \|\| 0/);
-  assert.match(selectBody, /if \(pkgs\.standard && pkgs\.standard\.url\)[\s\S]*?size:\s*pkgs\.standard\.size \|\| 0/);
+  assert.match(selectBody, /if \(pkgs\.universal && isValidUniversalEntry\(pkgs\.universal\)\)[\s\S]*?size:\s*entry\.size \|\| 0/);
+  assert.match(selectBody, /if \(pkgs\.standard && isValidUniversalEntry\(pkgs\.standard\)\)[\s\S]*?size:\s*entry\.size \|\| 0/);
+  assert.doesNotMatch(selectBody, /pkgs\.vivo\b/, 'selectPackageForEnvironment must never select packages.vivo');
+  assert.doesNotMatch(selectBody, /Eclipse-vivo\.apk/, 'selectPackageForEnvironment must not reference Eclipse-vivo.apk');
 
   // minSupportedVersion || minSupported check
   assert.match(src, /const minSupported = manifest\.minSupportedVersion \|\| manifest\.minSupported;/);
@@ -182,4 +184,381 @@ test('src/renderer/ui/update-notifier.js preserves Vietnamese localization, prop
   assert.match(nativeSection, /PLAYBACK_ACTIVE[\s\S]*?tạm dừng phát nhạc/);
   assert.match(nativeSection, /Cập nhật thất bại: /);
   assert.doesNotMatch(nativeSection, /openExternal/, 'Native APK update failures must never fall back to openExternal');
+});
+
+function loadUpdateNotifier({
+  platform = 'android',
+  userAgent = 'Mozilla/5.0 Android 15',
+  currentVersion = '1.2.0',
+  nativeEnv = undefined,
+  appInfo = undefined,
+  islandState = undefined,
+  initialStorage = {},
+  fetchImpl = async () => ({ ok: false }),
+} = {}) {
+  const src = read('src/renderer/ui/update-notifier.js');
+  const storageMap = new Map(Object.entries(initialStorage));
+  const localStorage = {
+    getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
+    setItem: (k, v) => { storageMap.set(k, String(v)); },
+    removeItem: (k) => { storageMap.delete(k); },
+  };
+  const statusEl = { textContent: '', classes: new Set(), classList: { toggle(name, on) { if (on) statusEl.classes.add(name); else statusEl.classes.delete(name); } } };
+  const checkBtn = { textContent: '', listeners: {}, addEventListener(ev, fn) { this.listeners[ev] = fn; } };
+  const aboutVerEl = { textContent: '' };
+  const creditsVerEl = { textContent: '' };
+  const modals = [];
+  const startCalls = [];
+  const body = {
+    appendChild(el) { modals.push(el); },
+    contains(el) { return modals.includes(el); },
+  };
+  const document = {
+    hidden: false,
+    body,
+    getElementById: (id) => {
+      if (id === 'update-status') return statusEl;
+      if (id === 'btn-check-updates') return checkBtn;
+      if (id === 'about-version') return aboutVerEl;
+      return null;
+    },
+    querySelector: (sel) => (sel === '.settings-version-tag' ? creditsVerEl : null),
+    createElement: () => {
+      const listeners = {};
+      const buttons = {};
+      const el = {
+        id: '',
+        innerHTML: '',
+        style: {},
+        remove() {
+          const i = modals.indexOf(el);
+          if (i >= 0) modals.splice(i, 1);
+        },
+        querySelector(sel) {
+          if (sel === '#eclipse-upd-go' || sel === '#eclipse-upd-later') {
+            if (!buttons[sel]) {
+              buttons[sel] = {
+                textContent: '',
+                disabled: false,
+                dataset: {},
+                style: {},
+                listeners: {},
+                addEventListener(ev, fn) { this.listeners[ev] = fn; },
+              };
+            }
+            return buttons[sel];
+          }
+          return null;
+        },
+        listeners,
+      };
+      return el;
+    },
+    addEventListener: () => {},
+  };
+  const eclipseNative = {
+    updater: {
+      status: async () => ({ state: 'idle', canInstall: true }),
+      start: async (opts) => { startCalls.push(opts); return { state: 'downloading', canInstall: true }; },
+      install: async () => {},
+      openPermission: async () => {},
+      onState: () => {},
+    },
+  };
+  if (nativeEnv !== undefined) {
+    eclipseNative.getAppEnvironment = async () => nativeEnv;
+  }
+  if (islandState !== undefined) {
+    eclipseNative.islandState = async () => islandState;
+  }
+  const window = {
+    ECLIPSE_BUILD: { repo: 'valzevox/eclipse-mobile', version: currentVersion },
+    Capacitor: {
+      getPlatform: () => platform,
+      Plugins: appInfo !== undefined ? { App: { getInfo: async () => appInfo } } : {},
+    },
+    EclipseNative: eclipseNative,
+    EclipseUpdateFlow: require('../src/renderer/ui/update-flow.js'),
+  };
+  const context = {
+    window,
+    document,
+    localStorage,
+    navigator: { userAgent },
+    location: { href: 'http://localhost/' },
+    fetch: fetchImpl,
+    AbortController,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    Date,
+    console,
+  };
+  vm.runInNewContext(src, context, { filename: 'src/renderer/ui/update-notifier.js' });
+  return { api: window.EclipseUpdates, statusEl, modals, startCalls, storageMap };
+}
+
+test('MediaControlsPlugin.java reports universal flavor for canonical package while preserving vivo hardware vendor detection', () => {
+  const src = read(`${JAVA_DIR}/MediaControlsPlugin.java`);
+  const islandStateBody = src.slice(src.indexOf('private JSObject islandState()'), src.indexOf('public void getAppEnvironment('));
+
+  assert.match(islandStateBody, /"com\.valzevox\.eclipsemobile"\.equals\(pkgName\)\s*\?\s*"universal"/);
+  assert.match(islandStateBody, /"com\.spotify\.music"\.equals\(pkgName\)\s*\?\s*"legacy-vivo"\s*:\s*"unknown"/);
+  assert.match(islandStateBody, /r\.put\("flavor", flavor\);/);
+  assert.match(islandStateBody, /r\.put\("vendor", VENDOR\);/);
+  assert.match(islandStateBody, /"vivo"\.equals\(VENDOR\)/);
+  assert.doesNotMatch(islandStateBody, /pkgName\.contains\("vivo"\)\)\s*\?\s*"vivo"/);
+});
+
+test('Universal APK package selection prefers packages.universal, ignores stale vivo localStorage, and keeps hardware vendor intact', async () => {
+  const sha = 'B'.repeat(86) + '==';
+  const manifest = {
+    version: '1.3.0',
+    tag: 'v1.3.0',
+    packages: {
+      universal: {
+        packageName: 'com.valzevox.eclipsemobile',
+        assetName: 'Eclipse.apk',
+        url: 'https://github.com/valzevox/eclipse-mobile/releases/download/v1.3.0/Eclipse.apk',
+        fallbackUrl: 'https://github.com/valzevox/eclipse-mobile/releases/download/v1.3.0/Eclipse-v1.3.0.apk',
+        sha512: sha,
+        size: 10240000,
+      },
+      standard: {
+        packageName: 'com.valzevox.eclipsemobile',
+        assetName: 'Eclipse-alias.apk',
+        url: 'https://github.com/valzevox/eclipse-mobile/releases/download/v1.3.0/Eclipse.apk',
+        sha512: sha,
+        size: 10240000,
+      },
+      vivo: {
+        packageName: 'com.spotify.music',
+        assetName: 'Eclipse-v1.3.0-vivo.apk',
+        url: 'https://github.com/valzevox/eclipse-mobile/releases/download/v1.3.0/Eclipse-v1.3.0-vivo.apk',
+        sha512: 'C'.repeat(86) + '==',
+        size: 9999999,
+      },
+    },
+  };
+
+  const { api, storageMap } = loadUpdateNotifier({
+    nativeEnv: { packageName: 'com.valzevox.eclipsemobile', flavor: 'vivo', vendor: 'vivo', versionName: '1.2.0' },
+    initialStorage: { eclipse_installed_flavor: 'vivo', eclipse_installed_asset_pattern: 'vivo' },
+  });
+
+  const env = await api.resolveAppEnvironment();
+  assert.equal(env.packageName, 'com.valzevox.eclipsemobile');
+  assert.equal(env.flavor, 'universal');
+  assert.equal(env.vendor, 'vivo');
+  assert.equal(env.legacyVivo, false);
+  assert.equal(env.unsupportedPackage, false);
+  assert.equal(storageMap.get('eclipse_installed_flavor'), 'universal');
+  assert.equal(storageMap.get('eclipse_installed_asset_pattern'), 'universal');
+
+  const selected = api.selectPackageForEnvironment(manifest, env);
+  assert.equal(selected.flavorKey, 'universal');
+  assert.equal(selected.assetName, 'Eclipse.apk');
+  assert.equal(selected.sha512, sha);
+  assert.equal(selected.size, 10240000);
+  assert.equal(selected.legacyVivo, false);
+  assert.equal(selected.unsupportedPackage, false);
+});
+
+test('Universal package selection supports packages.standard compatibility alias and rejects vivo-only or mismatched packageName entries', () => {
+  const { api } = loadUpdateNotifier();
+  const env = { isIOS: false, packageName: 'com.valzevox.eclipsemobile', flavor: 'universal', legacyVivo: false, unsupportedPackage: false };
+  const sha = 'D'.repeat(86) + '==';
+
+  // Legacy manifest with only packages.standard (compatibility alias)
+  const compat = api.selectPackageForEnvironment({
+    version: '1.3.0',
+    packages: {
+      standard: {
+        packageName: 'com.valzevox.eclipsemobile',
+        url: 'https://github.com/valzevox/eclipse-mobile/releases/download/v1.3.0/Eclipse.apk',
+        sha512: sha,
+        size: 8888888,
+      },
+    },
+  }, env);
+  assert.equal(compat.flavorKey, 'standard');
+  assert.equal(compat.sha512, sha);
+  assert.equal(compat.size, 8888888);
+  assert.equal(compat.unsupportedPackage, false);
+
+  // Vivo-only manifest must fail closed and never select packages.vivo
+  const vivoOnly = api.selectPackageForEnvironment({
+    version: '1.3.0',
+    packages: {
+      vivo: {
+        packageName: 'com.spotify.music',
+        url: 'https://github.com/valzevox/eclipse-mobile/releases/download/v1.3.0/Eclipse-v1.3.0-vivo.apk',
+        sha512: sha,
+        size: 8888888,
+      },
+    },
+  }, env);
+  assert.equal(vivoOnly.url, '');
+  assert.equal(vivoOnly.unsupportedPackage, true);
+  assert.equal(vivoOnly.reason, 'no_universal_package');
+
+  // Mismatched packageName on packages.universal must be rejected
+  const mismatched = api.selectPackageForEnvironment({
+    version: '1.3.0',
+    packages: {
+      universal: {
+        packageName: 'com.example.other',
+        url: 'https://github.com/valzevox/eclipse-mobile/releases/download/v1.3.0/Eclipse.apk',
+        sha512: sha,
+        size: 8888888,
+      },
+    },
+  }, env);
+  assert.equal(mismatched.url, '');
+  assert.equal(mismatched.unsupportedPackage, true);
+
+  // Legacy single-url manifest pointing to a vivo APK or wrong packageName must be rejected
+  const badSingleUrl = api.selectPackageForEnvironment({
+    version: '1.3.0',
+    url: 'https://github.com/valzevox/eclipse-mobile/releases/download/v1.3.0/Eclipse-v1.3.0-vivo.apk',
+    sha512: sha,
+    size: 8888888,
+  }, env);
+  assert.equal(badSingleUrl.url, '');
+  assert.equal(badSingleUrl.unsupportedPackage, true);
+});
+
+test('Legacy com.spotify.music refuses Universal APK (even when blocked/mandatory) and shows Vietnamese migration notice', async () => {
+  const sha = 'E'.repeat(86) + '==';
+  const manifest = {
+    version: '1.3.0',
+    tag: 'v1.3.0',
+    minSupportedVersion: '1.3.0',
+    blocked: ['1.2.0'],
+    packages: {
+      universal: {
+        packageName: 'com.valzevox.eclipsemobile',
+        url: 'https://github.com/valzevox/eclipse-mobile/releases/download/v1.3.0/Eclipse.apk',
+        sha512: sha,
+        size: 10240000,
+      },
+      vivo: {
+        packageName: 'com.spotify.music',
+        url: 'https://github.com/valzevox/eclipse-mobile/releases/download/v1.3.0/Eclipse-v1.3.0-vivo.apk',
+        sha512: sha,
+        size: 10240000,
+      },
+    },
+  };
+
+  const { api, statusEl, modals, startCalls } = loadUpdateNotifier({
+    currentVersion: '1.2.0',
+    nativeEnv: { packageName: 'com.spotify.music', flavor: 'universal', vendor: 'vivo', versionName: '1.2.0' },
+    fetchImpl: async () => ({ ok: true, json: async () => manifest }),
+  });
+
+  const env = await api.resolveAppEnvironment();
+  assert.equal(env.packageName, 'com.spotify.music');
+  assert.equal(env.legacyVivo, true);
+  assert.equal(env.unsupportedPackage, true);
+
+  const selected = api.selectPackageForEnvironment(manifest, env);
+  assert.equal(selected.url, '');
+  assert.equal(selected.legacyVivo, true);
+  assert.equal(selected.unsupportedPackage, true);
+  assert.match(selected.message, /com\.spotify\.music/);
+  assert.match(selected.message, /com\.valzevox\.eclipsemobile/);
+  assert.match(selected.migrationUrl, /universal-apk-migration-v1\.3\.0\.md/);
+
+  await api.check();
+  assert.equal(startCalls.length, 0, 'legacy Vivo package must never start Universal APK download');
+  assert.match(statusEl.textContent, /Vivo cũ/);
+  assert.equal(modals.length, 1);
+  assert.match(modals[0].innerHTML, /Cần Chuyển Đổi Sang Bản Universal/);
+  assert.match(modals[0].innerHTML, /Đã Hiểu/);
+  assert.match(modals[0].innerHTML, /com\.spotify\.music/);
+  assert.match(modals[0].innerHTML, /com\.valzevox\.eclipsemobile/);
+});
+
+test('Unknown or missing Android package ID fails closed and never starts updater download', async () => {
+  const manifest = {
+    version: '1.3.0',
+    tag: 'v1.3.0',
+    packages: {
+      universal: {
+        packageName: 'com.valzevox.eclipsemobile',
+        url: 'https://github.com/valzevox/eclipse-mobile/releases/download/v1.3.0/Eclipse.apk',
+        sha512: 'F'.repeat(86) + '==',
+        size: 10240000,
+      },
+    },
+  };
+
+  for (const nativeEnv of [
+    { packageName: 'com.example.unauthorized' },
+    {},
+  ]) {
+    const { api, modals, startCalls, statusEl } = loadUpdateNotifier({
+      nativeEnv,
+      fetchImpl: async () => ({ ok: true, json: async () => manifest }),
+    });
+    const env = await api.resolveAppEnvironment();
+    assert.equal(env.unsupportedPackage, true);
+    const sel = api.selectPackageForEnvironment(manifest, env);
+    assert.equal(sel.url, '');
+    assert.equal(sel.unsupportedPackage, true);
+
+    await api.check();
+    assert.equal(startCalls.length, 0);
+    assert.match(statusEl.textContent, /Không thể xác minh/);
+    assert.equal(modals.length, 1);
+    assert.match(modals[0].innerHTML, /Cập Nhật Bị Chặn/);
+  }
+});
+
+test('fetchManifest API fallback selects only Universal APK, emits universal + standard alias, excludes packages.vivo, and fails closed when only vivo APK exists', async () => {
+  const { api } = loadUpdateNotifier({
+    fetchImpl: async (url) => {
+      if (url.endsWith('/latest.json')) return { ok: false };
+      return {
+        ok: true,
+        json: async () => ({
+          tag_name: 'v1.3.0',
+          body: 'Release notes',
+          html_url: 'https://github.com/valzevox/eclipse-mobile/releases/tag/v1.3.0',
+          assets: [
+            { name: 'Eclipse-v1.3.0-vivo.apk', size: 111, browser_download_url: 'https://github.com/valzevox/eclipse-mobile/releases/download/v1.3.0/Eclipse-v1.3.0-vivo.apk' },
+            { name: 'Eclipse-v1.3.0.apk', size: 222, browser_download_url: 'https://github.com/valzevox/eclipse-mobile/releases/download/v1.3.0/Eclipse-v1.3.0.apk' },
+          ],
+        }),
+      };
+    },
+  });
+
+  const m = await api.fetchManifest();
+  assert.equal(m.version, '1.3.0');
+  assert.equal(m.packages.vivo, undefined);
+  assert.equal(m.packages.universal.packageName, 'com.valzevox.eclipsemobile');
+  assert.equal(m.packages.universal.assetName, 'Eclipse-v1.3.0.apk');
+  assert.equal(m.packages.universal.size, 222);
+  assert.deepEqual(m.packages.standard, m.packages.universal);
+
+  const vivoOnlyApi = loadUpdateNotifier({
+    fetchImpl: async (url) => {
+      if (url.endsWith('/latest.json')) return { ok: false };
+      return {
+        ok: true,
+        json: async () => ({
+          tag_name: 'v1.3.0',
+          body: 'Legacy vivo only',
+          assets: [
+            { name: 'Eclipse-v1.3.0-vivo.apk', size: 111, browser_download_url: 'https://github.com/valzevox/eclipse-mobile/releases/download/v1.3.0/Eclipse-v1.3.0-vivo.apk' },
+          ],
+        }),
+      };
+    },
+  }).api;
+
+  const emptyM = await vivoOnlyApi.fetchManifest();
+  assert.equal(emptyM.url, '');
+  assert.deepEqual(Object.keys(emptyM.packages), []);
 });

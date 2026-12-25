@@ -9,6 +9,7 @@ on:
     branches:
       - main
       - dev
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -64,15 +65,29 @@ jobs:
 
       - name: Verify and Inspect Built APKs
         run: |
-          count=$(find android/app/build/outputs/apk -name "*.apk" | wc -l)
-          if [ "$count" -eq 0 ]; then
-            echo "::error::No APK files found under android/app/build/outputs/apk"
+          mapfile -t APKS < <(find android/app/build/outputs/apk -type f -name "*.apk" ! -path "*/androidTest/*" | sort)
+          count="${#APKS[@]}"
+          if [ "$count" -ne 1 ]; then
+            echo "::error::Expected exact count of 1 built Android debug APK, found $count"
+            printf '%s\n' "${APKS[@]}"
             exit 1
           fi
-          echo "Found $count APK files:"
-          find android/app/build/outputs/apk -name "*.apk" -exec ls -lh {} \;
-          echo "SHA-256 Checksums:"
-          find android/app/build/outputs/apk -name "*.apk" -exec sha256sum {} \;
+          APK="${APKS[0]}"
+          BASE_NAME="$(basename "$APK")"
+          if [ "$BASE_NAME" != "app-debug.apk" ]; then
+            echo "::error::Expected single universal debug APK named app-debug.apk, found $BASE_NAME ($APK)"
+            exit 1
+          fi
+          case "$APK" in
+            *vivo*|*standard*)
+              echo "::error::Unexpected flavor APK path detected: $APK"
+              exit 1
+              ;;
+          esac
+          echo "Found exact 1 universal debug APK:"
+          ls -lh "$APK"
+          echo "SHA-256 Checksum:"
+          sha256sum "$APK"
 
       - name: Verify Release Signing Fails Closed (No Secrets)
         run: |
@@ -84,12 +99,12 @@ jobs:
           cd android
           chmod +x ./gradlew
           set +e
-          OUTPUT="$(./gradlew :app:validateSigningStandardRelease --no-daemon 2>&1)"
+          OUTPUT="$(./gradlew :app:validateSigningRelease --no-daemon 2>&1)"
           STATUS=$?
           set -e
           printf '%s\n' "$OUTPUT"
           if [ "$STATUS" -eq 0 ]; then
-            echo "::error::Expected :app:validateSigningStandardRelease to fail closed without signing secrets, but it exited 0"
+            echo "::error::Expected :app:validateSigningRelease to fail closed without signing secrets, but it exited 0"
             exit 1
           fi
           if ! printf '%s\n' "$OUTPUT" | grep -Eq "Release signing is fail-closed\. Missing required input\(s\):"; then

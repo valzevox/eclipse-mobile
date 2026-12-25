@@ -80,17 +80,7 @@ android {
             }
         }
     }
-    flavorDimensions = ['channel']
-    productFlavors {
-        standard {
-            dimension 'channel'
-        }
-        vivo {
-            dimension 'channel'
-            applicationId 'com.spotify.music'
-        }
-    }
-
+    // Single universal Android APK (com.valzevox.eclipsemobile); vendor hardware support is detected at runtime.
     buildTypes {
         release {
             if (isReleaseRequested || hasCompleteSigningConfig) {
@@ -102,7 +92,7 @@ android {
     }
 }
 
-tasks.matching { it.name ==~ /^(?:pre|validateSigning|package).*Release.*/ }.configureEach {
+tasks.matching { it.name ==~ /^(?:pre|validateSigning|package|assemble|bundle).*Release.*/ }.configureEach {
     doFirst {
         def missing = []
         def ksPathCheck = (System.getenv("ECLIPSE_KEYSTORE") ?: "eclipse-release.jks").trim()
