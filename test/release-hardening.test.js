@@ -408,3 +408,138 @@ test('P2-B: release.yml (build-apk and build-ipa) and ci.yml use npm ci', () => 
     assert.doesNotMatch(body, /run:\s*npm install\b/, `${label} must not use npm install`);
   }
 });
+
+function getStepName(stepText) {
+  const m = stepText.match(/^      - name:\s*(.+?)\s*$/m);
+  return m ? m[1] : '';
+}
+
+function getStepIndex(steps, name, jobLabel) {
+  const matches = [];
+  for (let i = 0; i < steps.length; i++) {
+    if (getStepName(steps[i]) === name) matches.push(i);
+  }
+  assert.equal(matches.length, 1, `${jobLabel} must contain exactly one step named "${name}", found ${matches.length}`);
+  return matches[0];
+}
+
+function getStepEnvSection(stepText) {
+  const lines = stepText.split('\n');
+  const start = lines.findIndex((l) => /^        env:\s*$/.test(l));
+  if (start < 0) return '';
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i++) {
+    if (lines[i].trim() !== '' && !/^          /.test(lines[i])) {
+      end = i;
+      break;
+    }
+  }
+  return lines.slice(start, end).join('\n');
+}
+
+test('release.yml validates release tag before builds/keystore decode and independently in publish-release', () => {
+  const releaseYml = read('.github/workflows/release.yml');
+  const jobs = sliceJobs(releaseYml);
+
+  // build-apk: validate tag immediately after Setup Node.js, strictly before JDK/install/build/keystore/prepare
+  const apkSteps = extractSteps(jobs['build-apk']);
+  const apkCheckout = getStepIndex(apkSteps, 'Checkout Repository', 'build-apk');
+  const apkSetupNode = getStepIndex(apkSteps, 'Setup Node.js', 'build-apk');
+  const apkRelTag = getStepIndex(apkSteps, 'Resolve & Validate Release Tag', 'build-apk');
+  const apkSetupJava = getStepIndex(apkSteps, 'Setup Java JDK', 'build-apk');
+  const apkInstall = getStepIndex(apkSteps, 'Install Dependencies', 'build-apk');
+  const apkWebBundle = getStepIndex(apkSteps, 'Stamp Build Info & Build Web Bundle', 'build-apk');
+  const apkCapSync = getStepIndex(apkSteps, 'Sync Capacitor Android', 'build-apk');
+  const apkDecode = getStepIndex(apkSteps, 'Decode Release Keystore', 'build-apk');
+  const apkBuild = getStepIndex(apkSteps, 'Build Android Release APK', 'build-apk');
+  const apkPrepare = getStepIndex(apkSteps, 'Prepare APK Asset', 'build-apk');
+  const apkCleanup = getStepIndex(apkSteps, 'Cleanup Decoded Keystore', 'build-apk');
+
+  assert.ok(apkCheckout < apkSetupNode, 'build-apk: Checkout Repository must precede Setup Node.js');
+  assert.equal(apkRelTag, apkSetupNode + 1, 'build-apk: Resolve & Validate Release Tag must immediately follow Setup Node.js');
+  for (const [label, idx] of [
+    ['Setup Java JDK', apkSetupJava],
+    ['Install Dependencies', apkInstall],
+    ['Stamp Build Info & Build Web Bundle', apkWebBundle],
+    ['Sync Capacitor Android', apkCapSync],
+    ['Decode Release Keystore', apkDecode],
+    ['Build Android Release APK', apkBuild],
+    ['Prepare APK Asset', apkPrepare],
+    ['Cleanup Decoded Keystore', apkCleanup],
+  ]) {
+    assert.ok(apkRelTag < idx, `build-apk: Resolve & Validate Release Tag must run before ${label}`);
+  }
+  assert.match(apkSteps[apkRelTag], /^\s+id:\s*rel_tag\s*$/m, 'build-apk: tag step must have id: rel_tag');
+  assert.match(apkSteps[apkRelTag], /node\s+\.github\/validate-release-tag\.js/);
+  assert.match(apkSteps[apkRelTag], /target_tag=\$TARGET_TAG/);
+  assert.match(
+    getStepEnvSection(apkSteps[apkPrepare]),
+    /^\s+TARGET_TAG:\s*\$\{\{\s*steps\.rel_tag\.outputs\.target_tag\s*\}\}\s*$/m,
+    'build-apk: Prepare APK Asset must consume steps.rel_tag.outputs.target_tag via env:'
+  );
+  assert.ok(apkBuild < apkCleanup, 'build-apk: Cleanup Decoded Keystore must run after Build Android Release APK');
+
+  // build-ipa: validate tag immediately after Setup Node.js, strictly before install/bundle/sync/compile/package/sidestore
+  const ipaSteps = extractSteps(jobs['build-ipa']);
+  const ipaCheckout = getStepIndex(ipaSteps, 'Checkout Repository', 'build-ipa');
+  const ipaSetupNode = getStepIndex(ipaSteps, 'Setup Node.js', 'build-ipa');
+  const ipaRelTag = getStepIndex(ipaSteps, 'Resolve & Validate Release Tag', 'build-ipa');
+  const ipaInstall = getStepIndex(ipaSteps, 'Install Dependencies', 'build-ipa');
+  const ipaWebBundle = getStepIndex(ipaSteps, 'Stamp Build Info & Build Web Bundle', 'build-ipa');
+  const ipaCapSync = getStepIndex(ipaSteps, 'Sync Capacitor iOS', 'build-ipa');
+  const ipaCompile = getStepIndex(ipaSteps, 'Compile iOS (unsigned)', 'build-ipa');
+  const ipaPackage = getStepIndex(ipaSteps, 'Package Eclipse.ipa', 'build-ipa');
+  const ipaSideStore = getStepIndex(ipaSteps, 'Write SideStore / AltStore source', 'build-ipa');
+
+  assert.ok(ipaCheckout < ipaSetupNode, 'build-ipa: Checkout Repository must precede Setup Node.js');
+  assert.equal(ipaRelTag, ipaSetupNode + 1, 'build-ipa: Resolve & Validate Release Tag must immediately follow Setup Node.js');
+  for (const [label, idx] of [
+    ['Install Dependencies', ipaInstall],
+    ['Stamp Build Info & Build Web Bundle', ipaWebBundle],
+    ['Sync Capacitor iOS', ipaCapSync],
+    ['Compile iOS (unsigned)', ipaCompile],
+    ['Package Eclipse.ipa', ipaPackage],
+    ['Write SideStore / AltStore source', ipaSideStore],
+  ]) {
+    assert.ok(ipaRelTag < idx, `build-ipa: Resolve & Validate Release Tag must run before ${label}`);
+  }
+  assert.match(ipaSteps[ipaRelTag], /^\s+id:\s*rel_tag\s*$/m, 'build-ipa: tag step must have id: rel_tag');
+  assert.match(ipaSteps[ipaRelTag], /node\s+\.github\/validate-release-tag\.js/);
+  assert.match(ipaSteps[ipaRelTag], /target_tag=\$TARGET_TAG/);
+  assert.match(
+    getStepEnvSection(ipaSteps[ipaPackage]),
+    /^\s+TARGET_TAG:\s*\$\{\{\s*steps\.rel_tag\.outputs\.target_tag\s*\}\}\s*$/m,
+    'build-ipa: Package Eclipse.ipa must consume steps.rel_tag.outputs.target_tag via env:'
+  );
+  assert.match(
+    getStepEnvSection(ipaSteps[ipaSideStore]),
+    /^\s+TAG:\s*\$\{\{\s*steps\.rel_tag\.outputs\.target_tag\s*\}\}\s*$/m,
+    'build-ipa: Write SideStore / AltStore source must consume steps.rel_tag.outputs.target_tag via env:'
+  );
+
+  // publish-release: independent validation before manifest generation and release upload; never trust earlier job outputs
+  const pubJob = jobs['publish-release'];
+  assert.doesNotMatch(
+    pubJob,
+    /needs\.(build-apk|build-ipa)\.outputs/,
+    'publish-release must never consume tag outputs from build-apk or build-ipa'
+  );
+  const pubSteps = extractSteps(pubJob);
+  const pubRelMeta = getStepIndex(pubSteps, 'Prepare Release Tag & Title', 'publish-release');
+  const pubManifest = getStepIndex(pubSteps, 'Generate Auto-Updater latest.json Manifest', 'publish-release');
+  const pubUpload = getStepIndex(pubSteps, 'Upload or Replace GitHub Release Asset', 'publish-release');
+
+  assert.ok(pubRelMeta < pubManifest, 'publish-release: tag validation must run before latest.json manifest generation');
+  assert.ok(pubManifest < pubUpload, 'publish-release: latest.json manifest generation must run before release upload');
+  assert.match(pubSteps[pubRelMeta], /^\s+id:\s*rel_meta\s*$/m);
+  assert.match(pubSteps[pubRelMeta], /node\s+\.github\/validate-release-tag\.js/);
+  assert.match(
+    getStepEnvSection(pubSteps[pubManifest]),
+    /^\s+TARGET_TAG:\s*\$\{\{\s*steps\.rel_meta\.outputs\.target_tag\s*\}\}\s*$/m,
+    'publish-release: latest.json step must receive independently validated tag via env:'
+  );
+  assert.match(pubSteps[pubManifest], /require\("\.\.\/\.github\/validate-release-tag\.js"\)/);
+  assert.match(pubSteps[pubManifest], /const tag = validateReleaseTag\(/);
+  assert.match(pubSteps[pubManifest], /requireAsset\(\["Eclipse\.apk", stdApkName\]\)/);
+  assert.match(pubSteps[pubManifest], /requireAsset\(\["Eclipse-vivo\.apk", vivoApkName\]\)/);
+});

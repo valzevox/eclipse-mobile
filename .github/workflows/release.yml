@@ -38,6 +38,17 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
+      - name: Resolve & Validate Release Tag
+        id: rel_tag
+        env:
+          IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
+          PRERELEASE: ${{ inputs.prerelease }}
+          DISPATCH_TAG: ${{ inputs.release_tag }}
+        run: |
+          TARGET_TAG="$(node .github/validate-release-tag.js)"
+          echo "target_tag=$TARGET_TAG" >> "$GITHUB_OUTPUT"
+          echo "Validated release tag: $TARGET_TAG"
+
       - name: Setup Java JDK
         uses: actions/setup-java@v4
         with:
@@ -93,17 +104,6 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
 
-      - name: Resolve & Validate Release Tag
-        id: rel_tag
-        env:
-          IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
-          PRERELEASE: ${{ inputs.prerelease }}
-          DISPATCH_TAG: ${{ inputs.release_tag }}
-        run: |
-          TARGET_TAG="$(node .github/validate-release-tag.js)"
-          echo "target_tag=$TARGET_TAG" >> "$GITHUB_OUTPUT"
-          echo "Validated release tag: $TARGET_TAG"
-
       - name: Prepare APK Asset
         env:
           TARGET_TAG: ${{ steps.rel_tag.outputs.target_tag }}
@@ -155,6 +155,17 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
+      - name: Resolve & Validate Release Tag
+        id: rel_tag
+        env:
+          IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
+          PRERELEASE: ${{ inputs.prerelease }}
+          DISPATCH_TAG: ${{ inputs.release_tag }}
+        run: |
+          TARGET_TAG="$(node .github/validate-release-tag.js)"
+          echo "target_tag=$TARGET_TAG" >> "$GITHUB_OUTPUT"
+          echo "Validated release tag: $TARGET_TAG"
+
       - name: Install Dependencies
         run: npm ci --no-audit --no-fund
 
@@ -181,17 +192,6 @@ jobs:
             MARKETING_VERSION="$IOS_VERSION" \
             CURRENT_PROJECT_VERSION="$IOS_BUILD" \
             build
-
-      - name: Resolve & Validate Release Tag
-        id: rel_tag
-        env:
-          IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
-          PRERELEASE: ${{ inputs.prerelease }}
-          DISPATCH_TAG: ${{ inputs.release_tag }}
-        run: |
-          TARGET_TAG="$(node .github/validate-release-tag.js)"
-          echo "target_tag=$TARGET_TAG" >> "$GITHUB_OUTPUT"
-          echo "Validated release tag: $TARGET_TAG"
 
       - name: Package Eclipse.ipa
         env:
