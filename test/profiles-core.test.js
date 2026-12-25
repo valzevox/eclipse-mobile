@@ -210,3 +210,33 @@ test('a profile keeps the YouTube account it is linked to, and can be unlinked',
   Core.update(store, p.id, { ytAccountId: '' });
   assert.equal(Core.list(store).find((x) => x.id === p.id).ytAccountId, undefined);
 });
+
+test('device-bound keys are shared across profiles while ListenBrainz token stays per-profile', () => {
+  const deviceBound = [
+    'eclipse_exit_reports',
+    'eclipse_installed_flavor',
+    'eclipse_installed_asset_pattern',
+    'eclipse_durable_v1',
+    'eclipse_idb_migrated_v1',
+  ];
+  const store = memory({
+    eclipse_exit_reports: '["exit"]',
+    eclipse_installed_flavor: 'standard',
+    eclipse_installed_asset_pattern: 'standard',
+    eclipse_durable_v1: '1',
+    eclipse_idb_migrated_v1: '1',
+    eclipse_listenbrainz_token: 'fake-profile-a-token',
+  });
+  const b = P.create(store, { name: 'B' });
+  const vb = P.view(store, b.id);
+  for (const k of deviceBound) {
+    assert.strictEqual(P.isDevice(k), true, `${k} must be device-scoped`);
+    assert.strictEqual(vb.getItem(k), store.get(k));
+  }
+  // mobile/listenbrainz.js uses profile-scoped localStorage after profiles-core.js loads
+  assert.strictEqual(P.isDevice('eclipse_listenbrainz_token'), false);
+  assert.strictEqual(vb.getItem('eclipse_listenbrainz_token'), null);
+  vb.setItem('eclipse_listenbrainz_token', 'fake-profile-b-token');
+  assert.strictEqual(store.get('eclipse_listenbrainz_token'), 'fake-profile-a-token');
+  assert.strictEqual(store.get(`eclipse_p:${b.id}:eclipse_listenbrainz_token`), 'fake-profile-b-token');
+});
