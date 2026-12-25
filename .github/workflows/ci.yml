@@ -128,9 +128,9 @@ jobs:
               exit 1
             fi
             printf '%s\n' "$PKG_LINE"
-            ACTUAL_PKG="$(printf '%s\n' "$PKG_LINE" | sed -n "s/.*name='\([^']*\)'.*/\1/p")"
-            ACTUAL_CODE="$(printf '%s\n' "$PKG_LINE" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p")"
-            ACTUAL_VERSION="$(printf '%s\n' "$PKG_LINE" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")"
+            ACTUAL_PKG="$(PKG_LINE="$PKG_LINE" node -e "const m=(process.env.PKG_LINE||'').match(/(?:^|\s)name='([^']*)'/); process.stdout.write(m?m[1]:'')")"
+            ACTUAL_CODE="$(PKG_LINE="$PKG_LINE" node -e "const m=(process.env.PKG_LINE||'').match(/(?:^|\s)versionCode='([^']*)'/); process.stdout.write(m?m[1]:'')")"
+            ACTUAL_VERSION="$(PKG_LINE="$PKG_LINE" node -e "const m=(process.env.PKG_LINE||'').match(/(?:^|\s)versionName='([^']*)'/); process.stdout.write(m?m[1]:'')")"
           else
             APKANALYZER_TOOL=""
             for sdk in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}"; do

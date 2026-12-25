@@ -726,6 +726,27 @@ test('ci.yml inspects app-debug.apk metadata strictly and fails loudly when aapt
   assert.match(metaStep, /APK packageName mismatch[\s\S]*?exit 1/);
   assert.match(metaStep, /APK versionCode mismatch[\s\S]*?exit 1/);
   assert.match(metaStep, /APK versionName mismatch[\s\S]*?exit 1/);
+  assert.doesNotMatch(metaStep, /sed -n "s\/\.\*(?:name|versionCode|versionName)=/, 'must not use greedy sed matching on aapt2 badging line');
+
+  // Verify the exact attribute regexes extracted from ci.yml against the real aapt2 line (incl. *Codename/*BuildVersion* suffixes).
+  const parseAttr = (envVar, line) => {
+    const m = metaStep.match(new RegExp(`${envVar}="\\$\\(PKG_LINE="\\$PKG_LINE" node -e "([^"]+)"\\)"`));
+    assert.ok(m, `Inspect Debug APK Metadata must extract ${envVar} with exact-boundary Node regex`);
+    const res = spawnSync(process.execPath, ['-e', m[1]], {
+      env: { ...process.env, PKG_LINE: line },
+      encoding: 'utf8',
+    });
+    assert.equal(res.status, 0, `${envVar} parser failed: ${res.stderr}`);
+    return res.stdout;
+  };
+  const realAapt2Line = "package: name='com.valzevox.eclipsemobile' versionCode='10300' versionName='1.3.0' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'";
+  assert.equal(parseAttr('ACTUAL_PKG', realAapt2Line), 'com.valzevox.eclipsemobile');
+  assert.equal(parseAttr('ACTUAL_CODE', realAapt2Line), '10300');
+  assert.equal(parseAttr('ACTUAL_VERSION', realAapt2Line), '1.3.0');
+  const suffixedOnly = "package: platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersionCodename='16'";
+  assert.equal(parseAttr('ACTUAL_PKG', suffixedOnly), '');
+  assert.equal(parseAttr('ACTUAL_CODE', suffixedOnly), '');
+  assert.equal(parseAttr('ACTUAL_VERSION', suffixedOnly), '');
 });
 
 test('validateReleaseSource() and CLI enforce main-only release policy and exact semver tag match', () => {
