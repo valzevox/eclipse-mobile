@@ -1,186 +1,188 @@
 # Eclipse Mobile v1.3.0 — Security & Secret Exposure Audit
 
 - **Audit Date (UTC):** 2026-12-25
-- **Repository:** `valzevox/eclipse-mobile` (local worktree: `D:\Eclipse\eclipse-mobile-release-v1.3.0-prep`)
-- **Mode:** Strictly read-only audit (no application, workflow, test code, or Git history modified)
-- **Redaction Policy:** Zero secret, password, key, alias, token, or credential values appear in this report. Findings record `file:line`, secret type, metadata, reachability, and classification only.
-- **Tooling Note:** Neither `gitleaks` nor `trufflehog` is installed in this environment. Scanning used custom redacted Node.js scanners covering all **510** tracked files (`git ls-files`), a secondary authorization/URL/cookie rule pass, redacted `git log --all -G` history checks, targeted metadata-only line inspections, `gh secret list` (names and `updatedAt` timestamps only), and behavioral verification via `node -e` and `node --test`.
+- **Repository:** `valzevox/eclipse-mobile`
+- **Audited Base Commit:** `2656d502cbee9eab15c8dba6454b1c7ceba9e4bb` (`origin/dev`, merged PR #3 `release/v1.3.0-prep`)
+- **Audit Branch / Worktree:** `fix/mobile-security-evidence-v1.3.0` (`D:\Eclipse\eclipse-mobile-sec-audit-v1.3.0`)
+- **Post-Merge Integration SHA:** `[PENDING LIVE POST-MERGE SHA]`
+- **PR #4 Diff Range Audited:** `049f48f..2656d50` (`origin/main..origin/dev`, `72,252` added lines)
+- **Redaction Policy:** Zero secret, password, key, alias, token, cookie, or credential values appear in this report. Findings record `file:line`, identifier/category, length/format metadata, reachability, and classification only.
+- **Scanner Availability & Limitations:** `gitleaks`, `trufflehog`, `semgrep`, and `detect-secrets` are **not installed** in this environment. Coverage uses custom redacted Node.js scanners (`git ls-files` over all **511** tracked files: **451** text scanned, **60** binary skipped), a full `049f48f..2656d50` diff scan, targeted `git log --all -G` / `-S` metadata checks, `gh secret list` (names and `updatedAt` timestamps only), manual line-by-line review of `.github/workflows/release.yml`, `.github/workflows/ci.yml`, and `mobile/shims/crypto.js`, and behavioral verification via `node --test` and `mobile/build.mjs`. Because dedicated entropy/history scanners are absent, this report does **not** claim "zero secrets" exist anywhere in the repo or history.
 
-## 1. Audited Git Refs
+## 1. Audited Git Refs & PR #4 ECC Tools Status
 
 | Ref | Full SHA | Short SHA | Notes |
 | --- | --- | --- | --- |
-| `release/v1.3.0-prep` (`HEAD`) | `a6cbd454c00ca48598eae5d9a2efdce9743590da` | `a6cbd45` | Integration branch containing merged PR #1 (`4667ce6`) and PR #2 (`a28888e`) |
-| `origin/dev` | `a28888e0dd18d6525cdf11efc002c0155d87d50e` | `a28888e` | Merged PR #2 (`fix/backup-credential-safety-v1.3.0`) |
-| `origin/main` | `049f48f36efe330daf7e3197a57a8edd834659e2` | `049f48f` | Tagged `v1.1.0`, `dev-build`, `di-test` |
-| Local `main` / tag `v1.2.0` | `92a1a8d5b1b382df4bc684f214973993feb2b231` | `92a1a8d` | Ancestor of `a6cbd45` |
-| Merged PR #1 | `4667ce6e63df6f29f4aefd90cda9c73f21e251d2` | `4667ce6` | `fix/mobile-release-readiness-v1.3.0` |
+| `origin/dev` (base of this branch) | `2656d502cbee9eab15c8dba6454b1c7ceba9e4bb` | `2656d50` | Merged PR #3 (`release/v1.3.0-prep` @ `5f81608`) |
+| `origin/main` | `049f48f36efe330daf7e3197a57a8edd834659e2` | `049f48f` | PR #4 base (`v1.1.0`, `dev-build`, `di-test`) |
+| `origin` tag `v1.2.0` | `b87fe681ebe12a9b87128c2aad01df2a0e4b2078` | `b87fe68` | Remote published `v1.2.0` (local lightweight tag `v1.2.0`: `92a1a8d`) |
+| Remediation PR (this branch) | `[PENDING LIVE POST-MERGE SHA]` | — | `fix/mobile-security-evidence-v1.3.0` |
+
+### PR #4 ECC Tools Audit Snapshot (`2656d50`, comment `8076004272`)
+
+- **Status:** **NOT green** — 2 passed (`PR Harness Audit`, `Hosted Promotion Readiness`), 2 neutral (`PR Risk Taxonomy`, `Reference Set Readiness`), **2 failed (`action_required`)**:
+  1. `ECC Tools / PR Config Audit`: `[high] Environment variable with secret exposed (.github/workflows/release.yml)` (no line number, variable name, or rule ID emitted by scanner).
+  2. `ECC Tools / Security Evidence` (`Mode: enforce`): flagged `mobile/shims/crypto.js` (`1 security-sensitive paths changed; 0 security scanner or security-focused validation artifacts changed`).
+- **GitHub App Note:** Check publication was denied/unavailable; an app owner must enable `Checks: read and write` and the installation owner must approve the updated permission before check runs can publish directly.
+- **Note:** This audit does **not** claim ECC Tools is passing while those checks remain failed or pending re-run after PR merges.
+
+---
 
 ## 2. Executive Summary
 
 | Severity | Count | Summary |
 | --- | ---: | --- |
 | **P0** (blocks production release) | **2** | Compromised legacy Android keystore + historic fallback signing literals in public Git history; incomplete GitHub Actions signing secrets with pre-rotation `RELEASE_KEYSTORE_BASE64` |
-| **P1** (must fix before public migration) | **2** | Upstream-published Last.fm application key/secret embedded in `src/server/server.js`; outbound TLS verification disabled (`rejectUnauthorized: false`) in two lyrics requests |
-| **P2** (accepted limitation / future hardening) | **6** | `eclipse_listenbrainz_token` excluded from backups (PR #2 verified) but still in WebView `localStorage`; mobile `__eclipseVault` plaintext `localStorage`; public Zing MP3 web-client constants + dev probe cookie log; public Discord Application ID; fixed `.rfacc` packaging key; synthetic test fixtures |
+| **P1** (must fix / owner gate before public migration) | **5** | Upstream Last.fm key/secret (+ duplicate in `test/lastfm.test.js:154`); Zing MP3 `rejectUnauthorized: false` (`server.js:4455,4497`); embedded `GENIUS_CLIENT_TOKEN` (`server.js:3821` + `scripts/probe-genius.js:9`); mobile `ytm-auth.js` Base64 fallback with no registered hardware vault on iOS Files-visible `/data`; `release.yml` `workflow_dispatch` reaching signing steps |
+| **P2** (accepted limitations / hardening) | **7** | `eclipse_listenbrainz_token` excluded from backups (PR #2 verified) but in WebView `localStorage`; mobile `__eclipseVault` plaintext `localStorage`; Zing MP3 public web-client constants (`server.js:4426,4487-4488`, `probe-zing.js:17-18`, `test/crypto-shim-hmac.test.js:18,29,30`) + dev probe cookie log; public Discord `CLIENT_ID`; fixed `.rfacc` packaging key; synthetic test fixtures; non-secret `Math.random()` ID fallback + legacy identifiers |
+| **FIXED (this branch)** | **1** | Hardened `mobile/shims/crypto.js` (4 fail-closed/correctness fixes) + added `test/crypto-shim-security.test.js` (9 regression tests) |
 
-**Release Security Verdict:** **NO-GO for production signing/release** until **P0-1** and **P0-2** are resolved via owner-approved offline keystore generation and full GitHub Actions secret rotation. PR #2 backup credential safety fixes are **verified present and passing** on `release/v1.3.0-prep` (`a6cbd45`).
+**Release Security Verdict:** **NO-GO for production signing/release** until **P0-1**, **P0-2**, and the **P1** remediation/owner gates are closed.
 
 ---
 
-## 3. P0 Findings — Block Production Release
+## 3. ECC Tools / PR Config Audit — `.github/workflows/release.yml` (Read-Only)
+
+Every `${{ secrets.* }}` reference and `env:` block in `.github/workflows/release.yml` and `.github/workflows/ci.yml` at `2656d50` was inspected line by line:
+
+| File & Lines | Step / Scope | Variable / Secret Name | Usage & Exposure Assessment |
+| --- | --- | --- | --- |
+| `release.yml:19-20, 170-171` | Job `build-apk`, `build-ipa` | `ELECTRON_SKIP_BINARY_DOWNLOAD: '1'` | Non-secret build flag |
+| `release.yml:65-66` | Step `Decode Release Keystore` (step-scoped) | `RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}` | Checked via quoted `"$RELEASE_KEYSTORE_BASE64"`, piped via `printf '%s'` to `base64 -d > android/eclipse-release.jks`. Deleted under `if: always()` (`release.yml:164-166`). Not echoed, logged, uploaded, or written to `GITHUB_OUTPUT`/`GITHUB_ENV` |
+| `release.yml:79-82` | Step `Build Android Release APK` (step-scoped) | `ECLIPSE_KEYSTORE_PASSWORD`, `ECLIPSE_KEY_PASSWORD`, `ECLIPSE_KEY_ALIAS` | Checked via indirect `${!var}` (prints variable *name* only on failure). Passed to `./gradlew assembleRelease --no-daemon` via environment, **not** `-P` CLI args. Not written to artifacts, logs, build metadata, `GITHUB_OUTPUT`, or `GITHUB_ENV` |
+| `release.yml:35-39, 102-103, 186-190, 225-226, 235-241, 270-274, 290-294, 334-339` | Validation / packaging / release metadata steps | Event, ref, SHA, tag, `RELEASE_NOTES` | Non-secret metadata; **0** `${{ }}` expressions appear inside any `run:` block |
+| `release.yml:9-10, 254-255` | Permissions | Top-level `contents: read`; `publish-release` `contents: write` | Properly scoped |
+| `ci.yml` (all lines) | All CI jobs/steps | **0** `${{ secrets.* }}` references | `Verify Release Signing Fails Closed` explicitly `unset`s all 5 signing env vars (`ci.yml:175`). Zero `set -x` or `-P` secrets |
+
+- **Additional checks:** Zero `set -x`, zero `ACTIONS_STEP_DEBUG`, zero `upload-artifact` paths matching `*.jks` (`release.yml:161` uploads `build-artifacts/*.apk` only). Note: `actions/checkout@v4` omits `persist-credentials: false` (minor hardening note).
+- **Verdict on ECC Tools `PR Config Audit`:**
+  1. **Likely static heuristic false positive on active leak:** Because all 4 secret mappings are step-scoped, quoted, never passed via `-P`, never written to outputs/logs/artifacts, and cleaned up with `if: always()`, **no active secret exfiltration/logging leak** exists in the YAML shell steps. (Exact scanner rule ID cannot be confirmed because ECC Tools omitted line, var name, and rule ID.)
+  2. **Confirmed related workflow-scope gap (`P1-5`):** On `2656d50`, `build-apk` lacks an `if:` guard restricting signing steps to tag pushes, so `workflow_dispatch` on `refs/heads/main` still reaches `Decode Release Keystore` (`release.yml:64`) and `Build Android Release APK` (`release.yml:78`). This is tracked separately by `wf-safety-eng` (never resolved by moving secrets to `-P` or weakening fail-closed checks).
+
+---
+
+## 4. ECC Tools / Security Evidence — `mobile/shims/crypto.js` Audit & Hardening
+
+### Bundle & Call-Site Reachability
+
+- **Bundled in production mobile output:** Verified `mobile/build.mjs:42` aliases `crypto` to `mobile/shims/crypto.js` and `mobile/electron-api.js:3` imports it directly. Running `node mobile/build.mjs` confirmed the hardened shim is compiled into `www/mobile-bridge.js` (`BRIDGE_HAS_CSPRNG_GUARD=True`, `BRIDGE_HAS_ARRAYBUFFER_ISVIEW=True`, `BRIDGE_HAS_GETRANDOMVALUES=True`).
+- **Callers in `src/` and `mobile/`:** `src/server/server.js` (PKCE S256, `SERVER_TOKEN`, `timingSafeEqual`, Zing MP3 HMAC-SHA512, Last.fm MD5 `api_sig`, cache keys), `src/server/tools.js` (SHA-256), `src/server/sp-web-client.js` (HMAC-SHA1), `src/server/ytm-auth.js` (CSPRNG + SAPISIDHASH; lacks `createCipheriv` on mobile — see **P1-4**), `mobile/electron-api.js` (`_sha1` local file ID).
+- **Algorithms & legacy compat:** `sha256` and `sha512` back PKCE and HMAC-SHA512. `sha1` (cache keys / YouTube SAPISIDHASH) and `md5` (Last.fm `api_sig`) are retained strictly for legacy external protocol compatibility and non-security identifiers — never for passwords, keys, or secrets. Zero hardcoded keys or secrets exist in `mobile/shims/crypto.js`.
+
+### Threat Model & Real Weaknesses Found and Fixed
+
+| # | Weakness Found (`2656d50`) | Risk / Impact | Fix Applied (`fix/mobile-security-evidence-v1.3.0`) |
+| --- | --- | --- | --- |
+| 1 | `timingSafeEqual(a, b)` indexed `.length` / `a[i] ^ b[i]` without checking `ArrayBuffer.isView` | **Critical fail-open bug:** in JS, `'abc' ^ 'xyz'` coerces non-digits to `0`, so `timingSafeEqual('secretA', 'secretB')` returned `true`; multi-byte TypedArrays compared by element count instead of `byteLength` | Added `toByteView()` requiring `ArrayBuffer.isView(v)` (else `TypeError`), comparing exact raw `byteLength` (`RangeError` on mismatch) and bytes in constant time |
+| 2 | `randomBytes(n)` called `crypto.getRandomValues(new Uint8Array(n))` with no size validation, explicit CSPRNG guard, or chunking | `NaN`/`undefined`/`null`/`'abc'` silently returned `0` random bytes; floats truncated silently; requests `> 65536` bytes hit WebCrypto `QuotaExceededError` | Enforced `Number.isInteger(n) && n >= 0` (`RangeError`), explicit `getRandomValues` availability check (`globalThis.crypto` with lexical `crypto` fallback for VM sandboxes; zero `Math.random()` fallback; throws `CSPRNG unavailable`), and 65,536-byte chunked fills |
+| 3 | `HASHES` was a plain object indexed by `String(alg).toLowerCase()` | Prototype keys (`constructor`, `toString`, `__proto__`, `valueOf`, `hasOwnProperty`) bypassed the missing-algorithm guard | Converted `HASHES` to `Object.create(null)`, enforced `typeof alg === 'string'`, and checked `Object.prototype.hasOwnProperty.call` |
+| 4 | `toBytes` / `update` / `digest` / `bytesOut.toString` lacked encoding, type, view-slice, copy-isolation, and lifecycle checks | Unsupported input encodings (e.g., `'hex'`, `'base64'`) were silently hashed as UTF-8; unsupported output encodings silently returned Base64; `null`/`undefined` hashed as empty bytes; `Uint16Array` truncated mod 256; post-`update()` buffer mutation altered digests; post-`digest()` reuse remained allowed | Strict `utf8`/`utf-8` input encoding check; strict `hex`/`base64`/`base64url` output encoding check; `TypeError` for non-string/non-buffer inputs; raw-byte `.slice()` copy for `ArrayBufferView`/`ArrayBuffer`; post-`digest()` finalization guard (`Digest already called`) plus best-effort `.fill(0)` cleanup on transient key/pad buffers |
+
+- **Regression Test Evidence:** Added [`test/crypto-shim-security.test.js`](../../test/crypto-shim-security.test.js) (9 tests) verifying `node:crypto` reference vectors, `Buffer` subarrays/`DataView`/`Uint16Array`/`ArrayBuffer`, copy isolation, strict CSPRNG usage (`Math.random` patched to throw), fail-closed behavior when CSPRNG is absent or size is invalid, `> 65536`-byte chunking, `timingSafeEqual` string/array rejection, prototype-key rejection, unsupported encoding/input/reuse rejection, and static hygiene assertions (zero `Math.random`, zero hardcoded credential patterns).
+
+---
+
+## 5. P0 Findings — Block Production Release
 
 ### P0-1: Legacy Android Release Keystore & Historic Signing Fallbacks Compromised in Public History
 
-- **Type:** Exposed binary release signing keystore (`.jks`) + historic hardcoded Gradle signing fallback literals
-- **Current Tree Status (`a6cbd45`):** **ABSENT** from `git ls-files`. `.gitignore` lines 49–54 ignore `*.jks`, `*.keystore`, `*.p12`, `*.pfx`, `*.key`, and `*.pem`. Current `android/app/build.gradle` lines 47–87 enforce fail-closed signing via environment variables (`ECLIPSE_KEYSTORE`, `ECLIPSE_KEYSTORE_PASSWORD`, `ECLIPSE_KEY_ALIAS`, `ECLIPSE_KEY_PASSWORD`) with **zero** literal fallbacks.
-- **Historical Exposure (Public Reachable Blobs):**
-  - Identical Git blob SHA `8bbe1fe17cff98e884009a1fd33f037bc1bc036a` (`android/eclipse-release.jks`, `2,730` bytes) was committed twice and removed twice:
-    1. Added: `a1f3a88` (2026-11-02)
-    2. Untracked: `e8026dd` (2026-11-20)
-    3. Re-added: `8ead890` (2026-11-30)
-    4. Untracked: `4ae8053` (2026-11-30)
-  - Reachability of `a1f3a88`: `origin/main`, `origin/dev`, `origin/release/v1.3.0-prep`, `main`, `release/v1.3.0-prep`, `fix/mobile-release-readiness-v1.3.0`, `fix/backup-credential-safety-v1.3.0`, tags `dev-build`, `di-test`, `v1.0.12`–`v1.0.51`, `v1.1.0`, `v1.2.0`.
-  - Reachability of `8ead890`: `origin/dev`, `origin/release/v1.3.0-prep`, `origin/fix/mobile-release-readiness-v1.3.0`, `main`, `release/v1.3.0-prep`, `fix/mobile-release-readiness-v1.3.0`, `fix/backup-credential-safety-v1.3.0`, tag `v1.2.0`.
-- **Historic Fallback Credentials:** In `android/app/build.gradle` lines 27–29 (confirmed present across `a1f3a88`, `e8026dd`, `8ead890`, `049f48f` / `origin/main`, and `92a1a8d` / `v1.2.0`), hardcoded Groovy fallback literals existed for `storePassword`, `keyPassword`, and `keyAlias` (values **redacted**). These literals were removed in `cedb509` (PR #1) and are absent on `a6cbd45`.
-- **Impact:** Anyone with read access to the public repository history can retrieve the legacy `.jks` blob and its historic fallback credentials to sign spoofed APKs with the legacy identity.
-- **Required Remediation:**
-  1. Generate a **new release keystore offline** (never committed to Git) under owner approval.
-  2. Treat the legacy key (`8bbe1fe1...`) as permanently compromised; do **not** reuse its certificate, passwords, or alias.
-  3. Execute the documented clean-break signing key cutover in `v1.3.0` migration notes.
-  4. Do **not** rewrite public Git history without an explicit owner decision (rewriting breaks existing tags/mirrors and still cannot un-expose already-cloned keys).
+- **Current Tree Status (`2656d50`):** **ABSENT** from `git ls-files`. `.gitignore` ignores `*.jks`, `*.keystore`, `*.p12`, `*.pfx`, `*.key`, and `*.pem`. `android/app/build.gradle:47-111` enforces fail-closed release signing via environment variables with zero literal fallbacks.
+- **Historical Exposure (Public Reachable History):**
+  - Identical Git blob `8bbe1fe17cff98e884009a1fd33f037bc1bc036a` (`android/eclipse-release.jks`, `2,730` bytes) was committed twice and removed twice: `a1f3a88` (2026-11-02), `e8026dd` (2026-11-20), `8ead890` (2026-11-30), `4ae8053` (2026-11-30). Confirmed reachable on `origin/main` and `origin/dev` (and remediation branches branched from `2656d50`).
+  - Historic Groovy Elvis-operator signing fallbacks existed in `android/app/build.gradle` (history commits `a1f3a88`, `7275b21`, `d2d73e9`, `c36b386`; removed in `cedb509`).
+  - Historic hardcoded `ECLIPSE_KEYSTORE_PASSWORD` / `ECLIPSE_KEY_PASSWORD` / `ECLIPSE_KEY_ALIAS` exports existed in `.github/workflows/release.yml` (history commits `7275b21`, `cedb509`; removed in `cedb509`).
+- **Required Remediation:** Offline generation of a new release keystore (never committed), clean-break signing cutover, zero reuse of legacy cert/passwords/alias. Do **not** rewrite public Git history without explicit owner approval.
 
 ### P0-2: GitHub Actions Signing Secrets Missing / Pre-Rotation
 
-- **Source:** `gh secret list -R valzevox/eclipse-mobile --json name,updatedAt` (names and timestamps only; no secret values inspected or retrieved)
+- **Live Source:** `gh secret list -R valzevox/eclipse-mobile --json name,updatedAt` (names and timestamps only; zero values inspected):
 
 | Secret Name | Present | Last Updated (UTC) | Assessment |
 | --- | --- | --- | --- |
-| `RELEASE_KEYSTORE_BASE64` | **Yes (`true`)** | `2026-11-29T19:26:08Z` | Predates new offline keystore rotation; aligned with historic `8ead890` / `4ae8053` window (2026-11-30 +07:00). Treat as stale/legacy until replaced |
-| `ECLIPSE_KEYSTORE_PASSWORD` | **No (`false`)** | — | Missing; blocks release build |
-| `ECLIPSE_KEY_PASSWORD` | **No (`false`)** | — | Missing; blocks release build |
-| `ECLIPSE_KEY_ALIAS` | **No (`false`)** | — | Missing; blocks release build |
-
-- **Workflow Verification:** `.github/workflows/release.yml` lines 64–98 decode `RELEASE_KEYSTORE_BASE64` and fail closed if any of the 4 secrets or decoded keystore file is missing/empty. Cleanup step `rm -f android/eclipse-release.jks` executes under `if: always()` (lines 164–166).
-- **Required Remediation:** After offline key generation (P0-1), replace `RELEASE_KEYSTORE_BASE64` and set `ECLIPSE_KEYSTORE_PASSWORD`, `ECLIPSE_KEY_PASSWORD`, and `ECLIPSE_KEY_ALIAS` in repository/environment secrets before running any signed release workflow.
+| `RELEASE_KEYSTORE_BASE64` | **Yes** | `2026-11-29T19:26:08Z` | Predates offline keystore rotation; treat as stale/legacy until replaced |
+| `ECLIPSE_KEYSTORE_PASSWORD` | **No** | — | Missing; blocks signed release |
+| `ECLIPSE_KEY_PASSWORD` | **No** | — | Missing; blocks signed release |
+| `ECLIPSE_KEY_ALIAS` | **No** | — | Missing; blocks signed release |
 
 ---
 
-## 4. P1 Findings — Must Fix Before Public Migration
+## 6. P1 Findings — Must Resolve / Gate Before Public Migration
 
-### P1-1: Upstream-Published Last.fm Application Key & Secret in `src/server/server.js`
+### P1-1: Upstream-Published Last.fm Application Key & Secret (+ Test Duplicate)
 
-- **Locations:** `src/server/server.js:7907` (`LASTFM_API_KEY`, 32-char hex literal, redacted) and `src/server/server.js:7908` (`LASTFM_API_SECRET`, 32-char hex literal, redacted). Referenced at lines `1020`, `7983`, `7984`, and `8080`.
-- **Origin & Scope:** SHA-256 equality check confirms the exact same values have existed since `d30b472` (2026-11-02, originally in `server.js`, relocated to `src/server/server.js` in `a57ce5f` on 2026-12-21).
-- **Application Credentials vs Per-User Tokens:** Code comments at `src/server/server.js:7905-7906` explicitly identify this pair as **upstream-published application credentials** (not per-user session tokens or passwords). Per-user session keys (`sk`) and optional custom user-entered API pairs are stored separately via `lastfmVault()` (`src/server/server.js:7916-7933`, desktop `lastfm-auth.enc` with `safeStorage` and `0o600` atomic write). Direct sign-in passwords are sent once to Last.fm and never persisted or logged.
-- **Why P1 (Not P2):**
-  1. Eclipse does not own or control the upstream Last.fm API application registration; upstream revocation, quota exhaustion, or abuse can break scrobbling for all Eclipse users without notice.
-  2. Shipping a shared `api_secret` inside an open-source client bundle means simple rotation alone cannot keep a client-embedded secret confidential.
-- **Required Remediation:** Register an Eclipse-owned Last.fm API application before public migration (or proxy `api_sig` signing through an Eclipse-controlled backend if secret confidentiality is required). Preserve the existing user-supplied custom key pair dialog override.
+- **Locations:** `src/server/server.js:7907` (`LASTFM_API_KEY`, 32-char hex, redacted), `src/server/server.js:7908` (`LASTFM_API_SECRET`, 32-char hex, redacted), and **newly flagged duplicate in `test/lastfm.test.js:154`** (`secret`, 32-char hex equal to `server.js:7908`, redacted).
+- **Status:** Tracked by `lastfm-eng` (`fix/mobile-lastfm-credential-ownership-v1.3.0`). Per-user session keys (`sk`) and optional custom user key pairs are stored separately via `lastfmVault()` (`server.js:7916-7933`). Moving a shared secret into `.env` / GitHub Secrets / client bundle does **not** make it confidential. Owner decision required to register an Eclipse-owned Last.fm app or proxy signing (or move fully to BYO credentials).
 
 ### P1-2: Disabled TLS Certificate Verification (`rejectUnauthorized: false`)
 
-- **Locations:**
-  - `src/server/server.js:4455` (HTTPS search request to `ac.mp3.zing.vn`)
-  - `src/server/server.js:4497` (HTTPS lyrics request to `zingmp3.vn`, includes provider `Cookie` header)
-- **Count Across Tracked Source:** `2` occurrences total in production JS/TS/Java/Swift files.
-- **Impact:** Outbound HTTPS connections skip certificate chain and hostname verification, allowing network-level MITM interception or response injection.
-- **Required Remediation:** Remove `rejectUnauthorized: false` at both lines and verify connectivity against standard system trust roots before public migration (if an upstream certificate chain issue exists, address it with explicit pinned/bundled public chain handling rather than disabling verification globally).
+- **Locations:** `src/server/server.js:4455` (`ac.mp3.zing.vn`) and `src/server/server.js:4497` (`zingmp3.vn`, sends provider `Cookie` header). Total production occurrences across tracked source: `2`.
+- **Status:** Tracked by `tls-eng` (`fix/mobile-tls-verification-v1.3.0`).
+
+### P1-3 (NEW): Embedded `GENIUS_CLIENT_TOKEN` Duplicated in Server & Dev Script
+
+- **Locations:** `src/server/server.js:3821` (`GENIUS_CLIENT_TOKEN`, 64-char URL-safe literal, redacted; sent as `Authorization: Bearer` to `https://api.genius.com/search` at line `3928`) and identically duplicated in `scripts/probe-genius.js:9` (`TOKEN`, 64-char, redacted; sends `Authorization: Bearer` to `api.genius.com`).
+- **History:** Introduced in `051c0a8` (2026-11-03) and carried into `d849747` (2026-12-12). Zero `process.env` fallback exists.
+- **Impact:** Bearer client token embedded in an open-source client bundle cannot remain confidential; subject to third-party revocation, quota exhaustion, or abuse against the registering account.
+- **Required Remediation:** Confirm token ownership; rotate if owned, or replace with opt-in user-supplied token / Eclipse backend proxy before public migration. Remove the duplicate literal from `scripts/probe-genius.js`.
+
+### P1-4 (NEW): Mobile `ytm-auth.js` Plaintext Base64 Fallback Without Hardware Vault
+
+- **Locations:** `src/server/ytm-auth.js:26, 144-146, 159-161`, `mobile/shims/crypto.js` (no `createCipheriv`/`createDecipheriv`), `mobile/shims/fs.js:7-10`, `mobile/shims/store.js:10-11`, `src/server/server.js:5980, 5990`.
+- **Findings:**
+  1. Zero provider registers `globalThis.__eclipseHardwareVault` (or legacy `__murielVault` at `ytm-auth.js:26`) anywhere in `mobile/`, `android/`, or `ios/` — contradicting the comment at `src/server/server.js:5980` (`hardware vault on phones`).
+  2. Because `mobile/shims/crypto.js` does not implement `createCipheriv`, `YtmAuthManager._encryptData()` (`ytm-auth.js:144-146`) silently falls back to `{ enc: true, v: 2, type: 'base64', data: ... }` (unencrypted Base64 mislabeled `enc: true`).
+  3. On **Android**, `/data` maps to `Directory.Data` (app-private, not hardware-encrypted). On **iOS**, `/data` maps to `Directory.Documents` (`mobile/shims/store.js:10-11`), which is **visible in the Files app and included in backups** — affecting `ytm-accounts.enc` (and `.ytm-master-key.bin`), and any store sharing that path (`sc-accounts.enc`).
+- **Required Remediation:** Implement native Android Keystore / iOS Keychain hardware vault wiring for `__eclipseHardwareVault`, store mobile encrypted credentials outside iOS `Directory.Documents` (Files-visible folder), remove the silent `enc: true` Base64 fallback (or fail closed when encryption is unavailable), and remove the legacy `__murielVault` reference.
+
+### P1-5: `workflow_dispatch` Reaches Signing Steps in `.github/workflows/release.yml`
+
+- **Location:** `.github/workflows/release.yml:64-99` on `2656d50` (`build-apk` lacks a tag-push `if:` guard).
+- **Status:** Tracked by `wf-safety-eng` (`fix/mobile-release-workflow-safety-v1.3.0`).
 
 ---
 
-## 5. P2 Findings — Accepted Limitations & Future Hardening
+## 7. P2 Findings — Accepted Limitations & Future Hardening
 
-### P2-1: `eclipse_listenbrainz_token` Excluded From Backups (PR #2 Verified), Retained in Profile-Local WebView `localStorage`
-
-- **Code Verification (`a28888e` merged into `a6cbd45`):**
-  - `src/renderer/features/backup-core.js:144` — `NEVER` includes `/^eclipse_listenbrainz_token$/` (alongside `/^eclipse_secret_/`, `/^eclipse_sync_/`, `/^eclipse_lastfm_(?!enabled$)/`, and device-bound installation keys).
-  - `src/renderer/features/backup-core.js:219,233` — `fromRiff()` rewrites legacy `riff_` keys to `eclipse_`, so `riff_listenbrainz_token` maps to `eclipse_listenbrainz_token`, fails `backupKeyAllowed()`, and is pushed into `skipped` rather than restored.
-  - `src/renderer/features/profiles-core.js:16-33` — `DEVICE` and `DEVICE_PREFIXES` do **not** include `eclipse_listenbrainz_token`; `isDevice('eclipse_listenbrainz_token')` is `false`, keeping tokens isolated per profile (`default` plain key; secondary profiles under `eclipse_p:<id>:eclipse_listenbrainz_token`).
-  - Note: On `049f48f` (`origin/main`, `v1.1.0`), `mobile/listenbrainz.js` did not exist yet; on `92a1a8d` (`v1.2.0`), `eclipse_listenbrainz_token` was **not** excluded; on `a28888e` and `a6cbd45`, exclusion **is** active.
-- **Runtime Behavioral Check (`node -e`, read-only):**
-  - `backupKeyAllowed('eclipse_listenbrainz_token', profiles.isDevice)` = `false`
-  - `keepOnRestore('eclipse_listenbrainz_token', profiles.isDevice)` = `true`
-  - `profiles.isDevice('eclipse_listenbrainz_token')` = `false`, `profiles.DEVICE.has(...)` = `false`
-  - Profile view isolation verified (`defaultSees: true`, `secondSeesNull: true`, `secondStoresNamespaced: true`)
-  - `makeBackup()`: excludes `eclipse_listenbrainz_token`, `eclipse_lastfm_session`, `eclipse_sync_group`; preserves `eclipse_lastfm_enabled`, `eclipse_theme`, `devsize_playlists`
-  - `readBackup()` (Eclipse v1): excludes token (`entryHasToken: false`, `skippedHasToken: true`); preserves `eclipse_theme` and `playlists` (`1`)
-  - `readBackup()` (legacy `source: 'riff'` with `riff_listenbrainz_token`): strips both `eclipse_listenbrainz_token` and `riff_listenbrainz_token` (`skippedHasMappedToken: true`); preserves mapped theme (`eclipse_theme: 'neon'`) and `playlists` (`1`)
-- **Automated Test Check:** `node --test test/backup-core.test.js test/profiles-core.test.js` → **22 pass, 0 fail, 0 skipped, exit code `0`**.
-- **Residual Limitation (P2):** `mobile/listenbrainz.js:4,26,29` stores the token in profile-local WebView `localStorage`, not hardware-backed secure storage. Recommend future migration to Android Keystore / EncryptedSharedPreferences and iOS Keychain.
-
-### P2-2: Mobile `__eclipseVault` Stores `eclipse_secret_*` in Plaintext WebView `localStorage`
-
-- **Location:** `mobile/bridge.js:116-124` (`globalThis.__eclipseVault`)
-- **Details:** On mobile, Last.fm session keys (`sk`) and optional custom API pairs saved by `server.js` are serialized as plaintext JSON into `localStorage` under `eclipse_secret_<name>`. Keys are device-scoped (`profiles-core.js:32`), excluded from backups (`backup-core.js:141`), and kept outside external `/data` storage exposed by the Files app, but lack OS hardware-backed encryption (unlike desktop `lastfm-auth.enc` using `safeStorage` at `0o600`).
-- **Hardening Path:** Back `__eclipseVault` with native Android Keystore / iOS Keychain storage alongside P2-1.
-
-### P2-3: Public Web-Client Request-Signing Constants (Zing MP3 Lyrics) & Dev Probe Cookie Print
-
-- **Locations:**
-  - `src/server/server.js:4487-4488` (`SECRET_KEY`, `API_KEY`, 32-char hex literals, redacted)
-  - `scripts/probe-zing.js:17-18` (identical 32-char hex literals confirmed via SHA-256 equality check; distinct from `LASTFM_API_KEY`)
-  - `scripts/probe-zing.js:98` (logs retrieved provider cookie snippet to stdout; dev-only CLI script, not loaded by the app or `npm test`)
-- **Classification:** Public web-client API parameters embedded for HMAC-SHA512 request signing rather than account credentials or private keys. Deduplicate or externalize if needed, and avoid printing raw cookies in `scripts/probe-zing.js:98`.
-
-### P2-4: Public Discord Application ID
-
-- **Location:** `src/main/discord.js:8` (`CLIENT_ID`, 19-digit numeric identifier, redacted; introduced `6374160`, 2026-11-07)
-- **Classification:** Public client identifier for desktop Discord Rich Presence RPC. No `CLIENT_SECRET` exists in the repository. Accepted.
-
-### P2-5: Fixed Public Key in Legacy `.rfacc` Account File Parser
-
-- **Location:** `src/renderer/features/backup-core.js:286` (`SHA-256('eclipse-account-key-v1')` for AES-256-GCM decryption of legacy `.rfacc` files)
-- **Classification:** Explicitly documented (`backup-core.js:260-261`) as a fixed packaging key for format compatibility, not confidentiality protection. User-facing docs must not represent `.rfacc` files as strong secret encryption.
-
-### P2-6: Synthetic Credential-Shaped Test Fixtures
-
-All **7** matches inside `test/` were confirmed via metadata-only checks (length, prefix, mock pattern, and surrounding test assertion context) to be synthetic non-live fixtures:
-- `test/backup-core.test.js:256` (`riff_listenbrainz_token`, synthetic)
-- `test/profiles-core.test.js:228` (`eclipse_listenbrainz_token`, synthetic)
-- `test/smoke.test.js:114` (synthetic `access_token` mock)
-- `test/soundcloud-fallback.test.js:106` (32-char simple mock `client_id`)
-- `test/soundcloud-hls.test.js:52` (32-char simple mock `client_id`)
-- `test/spotify-auth.test.js:75` (3-char mock `access_token`/`refresh_token`)
-- `test/facebook-import.test.js:47` (URL-safety test fixture)
+| ID | Location | Classification & Notes |
+| --- | --- | --- |
+| **P2-1** | `src/renderer/features/backup-core.js:144,219,233`, `profiles-core.js:16-33`, `mobile/listenbrainz.js:4,26,29` | `eclipse_listenbrainz_token` is excluded from backups and legacy mapped `riff_listenbrainz_token` is stripped into `skipped` (PR #2 verified on `2656d50`). Still stored in profile-local WebView `localStorage` rather than hardware-backed storage |
+| **P2-2** | `mobile/bridge.js:116-124` (`__eclipseVault`) | Stores `eclipse_secret_*` (Last.fm session keys / optional custom API pair) as plaintext JSON in WebView `localStorage`. Device-scoped (`profiles-core.js:32`), excluded from backups (`backup-core.js:141`), and outside Files-visible `/data`, but lacks OS Keystore/Keychain encryption |
+| **P2-3** | `src/server/server.js:4426, 4487-4488`, `scripts/probe-zing.js:17-18, 98`, `test/crypto-shim-hmac.test.js:18, 29, 30` | Public Zing MP3 web-client signing constants (SHA-256 verified identical across `server.js:4426`/`4487`/`probe-zing.js:17` and `server.js:4488`/`probe-zing.js:18`; distinct from Last.fm constants). Dev-only `scripts/probe-zing.js:98` logs cookie text via `console.log` without truncation/redaction |
+| **P2-4** | `src/main/discord.js:8` | Public Discord Application `CLIENT_ID` (19 digits, no `CLIENT_SECRET` in repo). Accepted |
+| **P2-5** | `src/renderer/features/backup-core.js:286` | Fixed public packaging key (`SHA-256('eclipse-account-key-v1')`) for legacy `.rfacc` AES-256-GCM format compatibility — documented as packaging, not confidentiality |
+| **P2-6** | `test/account-store.test.js:54`, `test/backup-core.test.js:256`, `test/facebook-import.test.js:47`, `test/lastfm.test.js:158,193,197,247`, `test/profiles-core.test.js:228`, `test/sc-account.test.js:5,98,125`, `test/smoke.test.js:114`, `test/soundcloud-fallback.test.js:106`, `test/soundcloud-hls.test.js:52`, `test/spotify-auth.test.js:75`, `test/ytm-auth.test.js:134,136,148` | Synthetic non-live test fixtures (excludes `test/lastfm.test.js:154` → **P1-1**, and `test/crypto-shim-hmac.test.js:18,29,30` → **P2-3**) |
+| **P2-7** | `src/renderer/features/profiles-core.js:105-106`, `src/server/ytm-auth.js:26`, `android/app/` | `profiles-core.js` `randomId()` falls back to `Math.random()` for non-secret profile ID namespaces; `src/renderer/features/sync.js:31,306` uses `crypto.getRandomValues` with no fallback (minor modulo bias note on pairing code alphabet). Legacy `muriel` identifiers remain in `ytm-auth.js:26` and Android package/action names |
 
 ---
 
-## 6. Broad Secret Scan Coverage
+## 8. Redacted Whole-Repo & Diff Scan Summary (`2656d50` and `049f48f..2656d50`)
 
-### Tracked Files (`git ls-files`, 510 files)
+- **Tracked files (`git ls-files`):** `511` total (`451` text scanned, `60` binary skipped).
+- **PR #4 diff (`049f48f..2656d50`):** `72,252` added lines scanned.
+- **Note:** `src/server/sc-account.js:210` and `vendor/monaco/.../css.js:10` were inspected and confirmed non-secret false positives (comment text and CSS tokenizer keyword, respectively). `docs/` and `release_notes_v1.3.0.md` hits on `rejectUnauthorized: false` are prose references to P1-2.
 
-| Pattern Class | Production Hits (Excl. Known Above) | Test/Doc Hits |
-| --- | ---: | ---: |
-| Private keys (`BEGIN .* PRIVATE KEY`, SSH keys) | 0 | 0 |
-| Keystore / cert / key / provisioning filenames (`.jks`, `.keystore`, `.p12`, `.pfx`, `.pem`, `.key`, `.p8`, `.mobileprovision`) | 0 | 0 |
-| Service-account JSON / `google-services.json` / `GoogleService-Info.plist` / `.env` / `.enc` / `.sqlite` / `.db` / `.log` | 0 | 0 |
-| GitHub PATs (`gh[pousr]_`, `github_pat_`) | 0 | 0 |
-| AWS keys (`AKIA`, `ASIA`), Google API keys (`AIza`), Slack tokens (`xox*`), Stripe keys, OpenAI keys | 0 | 0 |
-| JWT literals (`eyJ...`) | 0 | 0 |
-| Discord / Slack webhook URLs | 0 | 0 |
-| Hardcoded `Authorization: Bearer` / `Basic`, Firebase `auth=`, hardcoded `Cookie` values, URL embedded creds | 0 | 1 (synthetic URL-safety fixture) |
-| Hardcoded production `API_KEY` / `API_SECRET` / `CLIENT_ID` | 5 (P1-1: 2, P2-3: 2 in `server.js` + 2 in `probe-zing.js`, P2-4: 1) | 6 (P2-6 synthetic) |
-| Sensitive `console.*` logging in production JS | 0 (1 minified bundle `assets/peerjs.min.js:2` keyword match; 1 dev-only script `scripts/probe-zing.js:98`) | — |
+| Pattern Class | Tracked Prod Hits (Excl. Prose/FP) | History Matches (`git log --all`) | Classification |
+| --- | ---: | ---: | --- |
+| Private keys (`BEGIN .* PRIVATE KEY`, SSH keys) | 0 | 0 | Clean within regex scope |
+| Keystore / cert / `.env` / `.enc` / `.sqlite` / `.db` / `.log` filenames | 0 | 4 commits (`android/eclipse-release.jks`) | **P0-1** |
+| Build artifacts (`www/`, `dist/`, `*.apk`, `*.ipa`, `*.aab`) | 0 | — | Clean (`www/` gitignored) |
+| Service-account JSON, PATs (`gh*`, `github_pat_`, `glpat-`), AWS (`AKIA`/`ASIA`), Google (`AIza`/`GOCSPX-`), Slack (`xox*`), Stripe, OpenAI `sk-` | 0 | 0 | Clean within regex scope |
+| JWT literals, hardcoded `Authorization: Bearer`/`Basic` literal, URL creds, Firebase `auth=` | 0 | — | Clean within regex scope |
+| Discord / Slack webhook URLs | 0 | 2 commits (`3d265e1` `src/services/scrobbler.ts:16`, `d30b472`); `hasNumericIdAndToken: false` | No live webhook token detected |
+| `rejectUnauthorized: false` / `NODE_TLS_REJECT_UNAUTHORIZED=0` | 2 (`server.js:4455, 4497`) | — | **P1-2** |
+| Hardcoded `API_KEY` / `API_SECRET` / `SECRET_KEY` / `CLIENT_TOKEN` / `CLIENT_ID` | 10 (`server.js:3821,4426,4487,4488,7907,7908`, `probe-genius.js:9`, `probe-zing.js:17,18`, `discord.js:8`) | `LASTFM_API_SECRET`: 2 (`d30b472`, `a57ce5f`); `GENIUS_CLIENT_TOKEN`: 2 (`051c0a8`, `d849747`) | **P1-1**, **P1-3**, **P2-3**, **P2-4** |
+| Historic Gradle / workflow signing literal fallbacks | 0 | `build.gradle`: 5 (`a1f3a88`..`cedb509`); `release.yml`: 2 (`7275b21`, `cedb509`) | **P0-1** (removed in `cedb509`) |
+| Sensitive `console.*` / `eclipseLog` logging | 1 (`scripts/probe-zing.js:98`, dev CLI) | — | **P2-3** |
 
-### Reachable Git History (`git log --all -G`)
+---
 
-| Pattern Class | Matches Across All Reachable History |
-| --- | ---: |
-| `PRIVATE_KEY_HEADER` | 0 |
-| `GITHUB_PAT` | 0 |
-| `AWS_KEY` | 0 |
-| `GOOGLE_API_KEY` | 0 |
-| `SERVICE_ACCOUNT` | 0 |
-| `SLACK_TOKEN` | 0 |
-| `storePassword` / `keyPassword` / `keyAlias` plain assignments (`-G`) | 0 (Elvis-operator fallback literals **were** caught separately via targeted `git show` inspection of `android/app/build.gradle` — recorded under **P0-1**) |
-| `LASTFM_API_SECRET` | 4 log entries (`d30b472` `server.js` and `a57ce5f` `src/server/server.js` — recorded under **P1-1**) |
-| `android/eclipse-release.jks` | 4 commits (`a1f3a88`, `e8026dd`, `8ead890`, `4ae8053`; identical blob `8bbe1fe1...` — recorded under **P0-1**) |
+## 9. Owner Gates & Action Items
 
-## 7. Action Items Prior to Promotion
-
-1. **[Owner — P0-1/P0-2]** Generate a new Android release keystore offline, approve clean-break signing cutover, rotate `RELEASE_KEYSTORE_BASE64`, and create `ECLIPSE_KEYSTORE_PASSWORD`, `ECLIPSE_KEY_PASSWORD`, and `ECLIPSE_KEY_ALIAS` in GitHub Secrets.
-2. **[Pre-migration — P1-1]** Register an Eclipse-owned Last.fm API application (or backend signing proxy) and document ownership cutover.
-3. **[Pre-migration — P1-2]** Remove `rejectUnauthorized: false` at `src/server/server.js:4455` and `src/server/server.js:4497` and verify TLS trust chain behavior.
-4. **[Future Hardening — P2-1/P2-2]** Migrate `eclipse_listenbrainz_token` and mobile `__eclipseVault` (`eclipse_secret_*`) from WebView `localStorage` to native Android Keystore / EncryptedSharedPreferences and iOS Keychain.
-5. **[Hygiene — P2-3]** Optionally avoid printing provider cookies in `scripts/probe-zing.js:98`.
+1. **[Owner — P0-1/P0-2]** Generate a new Android release keystore offline, approve clean-break signing cutover, rotate `RELEASE_KEYSTORE_BASE64`, and set `ECLIPSE_KEYSTORE_PASSWORD`, `ECLIPSE_KEY_PASSWORD`, and `ECLIPSE_KEY_ALIAS` in GitHub Secrets.
+2. **[Owner — P1-1]** Decide Last.fm credential model (register Eclipse-owned app / backend proxy vs BYO only) and remove the duplicate secret literal in `test/lastfm.test.js:154` alongside `src/server/server.js:7907-7908`.
+3. **[Pre-migration — P1-2]** Merge `tls-eng` remediation removing `rejectUnauthorized: false` at `src/server/server.js:4455, 4497`.
+4. **[Owner — P1-3]** Verify ownership of `GENIUS_CLIENT_TOKEN` (`src/server/server.js:3821`, `scripts/probe-genius.js:9`); rotate/replace with opt-in user token or backend proxy.
+5. **[Pre-migration / Hardening — P1-4, P2-1, P2-2]** Wire native Android Keystore / iOS Keychain for `__eclipseHardwareVault`, move iOS account files out of Files-visible `Directory.Documents`, and remove the silent `enc: true` Base64 fallback in `src/server/ytm-auth.js`.
+6. **[Pre-migration — P1-5]** Merge `wf-safety-eng` fix isolating `workflow_dispatch` from signing secrets and `assembleRelease`.
+7. **[GitHub App Owner]** Enable `Checks: read and write` for ECC Tools if direct check publishing is desired, and re-run ECC Tools after remediation PRs merge.
+8. **[Hygiene — P2-3]** Remove cookie output from `scripts/probe-zing.js:98` and deduplicate Zing MP3 constants / remove `test/crypto-shim-hmac.test.js` literal duplication if desired.

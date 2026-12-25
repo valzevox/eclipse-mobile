@@ -123,8 +123,12 @@ function sha512Bytes(bytes) {
 }
 
 // Byte array with Node's toString encodings (hex / base64 / base64url).
+const SUPPORTED_ENCODINGS = new Set(['hex', 'base64', 'base64url']);
 function bytesOut(u8) {
   u8.toString = (enc) => {
+    if (enc !== undefined && !SUPPORTED_ENCODINGS.has(enc)) {
+      throw new RangeError(`Unsupported output encoding: ${String(enc)}`);
+    }
     if (enc === 'hex') return [...u8].map((b) => b.toString(16).padStart(2, '0')).join('');
     let bin = ''; for (const b of u8) bin += String.fromCharCode(b);
     const b64 = btoa(bin);
@@ -133,15 +137,35 @@ function bytesOut(u8) {
   return u8;
 }
 
-const toBytes = (d) => (typeof d === 'string' ? new TextEncoder().encode(d) : new Uint8Array(d));
-const HASHES = {
+const toBytes = (d, enc) => {
+  if (typeof d === 'string') {
+    if (enc !== undefined && !/^utf-?8$/i.test(String(enc))) {
+      throw new RangeError(`Unsupported input encoding: ${String(enc)}`);
+    }
+    return new TextEncoder().encode(d);
+  }
+  if (ArrayBuffer.isView(d)) return new Uint8Array(d.buffer, d.byteOffset, d.byteLength).slice();
+  if (d instanceof ArrayBuffer) return new Uint8Array(d).slice();
+  throw new TypeError('Data must be a string, ArrayBuffer, or ArrayBufferView');
+};
+const toByteView = (v, label) => {
+  if (!ArrayBuffer.isView(v)) {
+    throw new TypeError(`The "${label}" argument must be an instance of ArrayBufferView`);
+  }
+  return new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+};
+// NOTE: sha1 (cache keys / YouTube SAPISIDHASH) and md5 (Last.fm api_sig) are retained solely for
+// legacy external protocol compatibility and non-security identifiers; do not use them for secrets.
+const HASHES = Object.assign(Object.create(null), {
   sha1: { block: 64, fn: (b) => Uint8Array.from(sha1Bytes(b).match(/../g).map((x) => parseInt(x, 16))) },
   sha256: { block: 64, fn: sha256Bytes },
   sha512: { block: 128, fn: sha512Bytes },
   md5: { block: 64, fn: md5Bytes },
-};
+});
 const hashOf = (alg) => {
-  const h = HASHES[String(alg).toLowerCase()];
+  if (typeof alg !== 'string') throw new TypeError('Hash algorithm must be a string');
+  const key = alg.toLowerCase();
+  const h = Object.prototype.hasOwnProperty.call(HASHES, key) ? HASHES[key] : null;
   if (!h) throw new Error(`hash ${alg} is not available on mobile`);
   return h;
 };
@@ -153,12 +177,28 @@ const joinParts = (parts) => {
 
 function createHash(alg) {
   const h = hashOf(alg);
-  const parts = [];
+  let parts = [];
+  let finalized = false;
   return {
-    update(d) { parts.push(toBytes(d)); return this; },
+    update(d, enc) {
+      if (finalized) throw new Error('Digest already called');
+      parts.push(toBytes(d, enc));
+      return this;
+    },
     digest(enc) {
-      const out = bytesOut(h.fn(joinParts(parts)));
-      return enc ? out.toString(enc) : out;
+      if (finalized) throw new Error('Digest already called');
+      if (enc !== undefined && !SUPPORTED_ENCODINGS.has(enc)) {
+        throw new RangeError(`Unsupported output encoding: ${String(enc)}`);
+      }
+      finalized = true;
+      const input = joinParts(parts);
+      parts = [];
+      try {
+        const out = bytesOut(h.fn(input));
+        return enc ? out.toString(enc) : out;
+      } finally {
+        input.fill(0);
+      }
     },
   };
 }
@@ -167,26 +207,73 @@ function createHash(alg) {
 function createHmac(alg, key) {
   const h = hashOf(alg);
   let k = toBytes(key);
-  if (k.length > h.block) k = h.fn(k);
+  if (k.length > h.block) {
+    const hashed = h.fn(k);
+    k.fill(0);
+    k = hashed;
+  }
   const ipad = new Uint8Array(h.block), opad = new Uint8Array(h.block);
   for (let i = 0; i < h.block; i++) { const b = k[i] || 0; ipad[i] = b ^ 0x36; opad[i] = b ^ 0x5c; }
-  const parts = [ipad];
+  k.fill(0);
+  let parts = [ipad];
+  let finalized = false;
   return {
-    update(d) { parts.push(toBytes(d)); return this; },
+    update(d, enc) {
+      if (finalized) throw new Error('Digest already called');
+      parts.push(toBytes(d, enc));
+      return this;
+    },
     digest(enc) {
-      const inner = h.fn(joinParts(parts));
-      const out = bytesOut(h.fn(joinParts([opad, inner])));
-      return enc ? out.toString(enc) : out;
+      if (finalized) throw new Error('Digest already called');
+      if (enc !== undefined && !SUPPORTED_ENCODINGS.has(enc)) {
+        throw new RangeError(`Unsupported output encoding: ${String(enc)}`);
+      }
+      finalized = true;
+      const innerInput = joinParts(parts);
+      parts = [];
+      let inner;
+      let outerInput;
+      try {
+        inner = h.fn(innerInput);
+        outerInput = joinParts([opad, inner]);
+        const out = bytesOut(h.fn(outerInput));
+        return enc ? out.toString(enc) : out;
+      } finally {
+        innerInput.fill(0);
+        if (inner) inner.fill(0);
+        if (outerInput) outerInput.fill(0);
+        ipad.fill(0);
+        opad.fill(0);
+      }
     },
   };
 }
 
-const randomBytes = (n) => bytesOut(crypto.getRandomValues(new Uint8Array(n)));
+const MAX_RANDOM_BYTES_CHUNK = 65536;
+function randomBytes(n) {
+  if (!Number.isInteger(n) || n < 0) {
+    throw new RangeError('The "size" argument must be a non-negative integer');
+  }
+  const webCrypto = (typeof globalThis !== 'undefined' && globalThis.crypto)
+    ? globalThis.crypto
+    : (typeof crypto !== 'undefined' ? crypto : undefined);
+  if (!webCrypto || typeof webCrypto.getRandomValues !== 'function') {
+    throw new Error('CSPRNG unavailable: crypto.getRandomValues is required');
+  }
+  const out = new Uint8Array(n);
+  for (let off = 0; off < n; off += MAX_RANDOM_BYTES_CHUNK) {
+    const end = Math.min(off + MAX_RANDOM_BYTES_CHUNK, n);
+    webCrypto.getRandomValues(out.subarray(off, end));
+  }
+  return bytesOut(out);
+}
 
 function timingSafeEqual(a, b) {
-  if (a.length !== b.length) throw new RangeError('Input buffers must have the same byte length');
+  const av = toByteView(a, 'a');
+  const bv = toByteView(b, 'b');
+  if (av.byteLength !== bv.byteLength) throw new RangeError('Input buffers must have the same byte length');
   let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  for (let i = 0; i < av.byteLength; i++) diff |= av[i] ^ bv[i];
   return diff === 0;
 }
 
