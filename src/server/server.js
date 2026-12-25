@@ -1017,10 +1017,13 @@ async function ytmRadioTracks(seed) {
 // song, the top songs of the artists most like this one (artist.getSimilar). Found on YouTube when picked.
 const lastfmSimilarCache = new CappedMap(100);
 function lastfmGet(params) {
-  const q = new URLSearchParams({ ...params, api_key: LASTFM_API_KEY, format: 'json', autocorrect: '1' });
+  const { key } = resolveLastfmDefaultPair();
+  if (!key) return Promise.resolve(null);
+  const q = new URLSearchParams({ ...params, api_key: key, format: 'json', autocorrect: '1' });
   return httpGetJson(`https://ws.audioscrobbler.com/2.0/?${q}`, 6000);
 }
 async function lastfmSimilarTracks(seed) {
+  if (!resolveLastfmDefaultPair().key) return [];
   const artist = String((seed && seed.artist) || '').replace(/\s*-\s*Topic$/i, '').trim();
   const title = String((seed && seed.title) || '').trim();
   if (!artist || /unknown artist/i.test(artist)) return [];
@@ -7902,13 +7905,39 @@ async function handleHotPicks(req, res, parsedUrl) {
 // storage (bridge.js), not under /data, which the Files app shows. Without a keychain (Linux without a secret
 // service) they last until Eclipse closes. The password typed for the direct sign-in goes to Last.fm once and is
 // not kept. Nothing here logs a key, token or password.
-// The default key pair is upstream Eclipse's Last.fm application (published in its source). Eclipse can register its
-// own at last.fm/api/account/create and put it here; people can also enter their own pair in the Last.fm dialog.
+// The fallback pair below is an upstream-published Last.fm application (tracked as P1-1 until the owner selects
+// mandatory BYO credentials, registers an Eclipse-owned application, or deploys a backend signing proxy).
+// Client-embedded shared secrets are NOT confidential even if injected via .env, build-time env vars, or bundling.
+// ECLIPSE_LASTFM_API_KEY / ECLIPSE_LASTFM_API_SECRET provide a runtime override hook; ECLIPSE_LASTFM_DISABLE_DEFAULT=1
+// disables default app credentials so each profile must supply its own API key pair in Settings.
 const LASTFM_API_KEY = '4b4f73bda181868353f9b438604adf52';
 const LASTFM_API_SECRET = '716cc0a784bb62835de5bd674e65eb57';
 const LASTFM_KEY_RE = /^[a-f0-9]{32}$/i;
 const LASTFM_PROFILE_RE = /^(?:default|[a-z0-9]{4,16})$/;
+const LASTFM_MISSING_CONFIG_MSG = 'Last.fm API credentials are not configured. Enter your own API key and shared secret to connect.';
 const lastfmAuthPath = path.join(DATA_DIR, 'lastfm-auth.enc');
+
+// Ownership/injection hook only: moving a shared secret into env/build-time config does not make it confidential on clients.
+function resolveLastfmDefaultPair() {
+  const env = typeof process !== 'undefined' && process.env ? process.env : {};
+  const disabled = String(env.ECLIPSE_LASTFM_DISABLE_DEFAULT || '').trim().toLowerCase();
+  if (disabled === '1' || disabled === 'true' || disabled === 'yes') {
+    return { key: '', secret: '', source: 'none', error: LASTFM_MISSING_CONFIG_MSG };
+  }
+  const envKey = String(env.ECLIPSE_LASTFM_API_KEY || '').trim();
+  const envSecret = String(env.ECLIPSE_LASTFM_API_SECRET || '').trim();
+  if (envKey || envSecret) {
+    if (LASTFM_KEY_RE.test(envKey) && LASTFM_KEY_RE.test(envSecret)) {
+      return { key: envKey, secret: envSecret, source: 'env', error: '' };
+    }
+    // Fail closed on partial or malformed env overrides rather than falling back silently.
+    return { key: '', secret: '', source: 'none', error: 'Configured Last.fm API credentials are incomplete or invalid. Enter your own API key and shared secret to connect.' };
+  }
+  if (LASTFM_KEY_RE.test(LASTFM_API_KEY) && LASTFM_KEY_RE.test(LASTFM_API_SECRET)) {
+    return { key: LASTFM_API_KEY, secret: LASTFM_API_SECRET, source: 'legacy_upstream', error: '' };
+  }
+  return { key: '', secret: '', source: 'none', error: LASTFM_MISSING_CONFIG_MSG };
+}
 let lastfmAccounts = null; // { [profileId]: { sk, user, key?, secret? } }
 let lastfmStoreError = '';
 const lastfmPending = new Map(); // profileId -> { token, pair, at }: a browser sign-in waiting for approval
@@ -7980,8 +8009,12 @@ function lastfmSign(params, secret) {
 
 // one signed call to the Last.fm API; resolves to its JSON answer, or { error, message } when it can't be reached
 function lastfmCall(params, pair, method = 'POST') {
-  const key = (pair && pair.key) || LASTFM_API_KEY;
-  const secret = (pair && pair.secret) || LASTFM_API_SECRET;
+  const resolved = pair || resolveLastfmDefaultPair();
+  const key = resolved && resolved.key;
+  const secret = resolved && resolved.secret;
+  if (!LASTFM_KEY_RE.test(key || '') || !LASTFM_KEY_RE.test(secret || '')) {
+    return Promise.resolve({ error: -2, code: 'not_configured', message: (resolved && resolved.error) || LASTFM_MISSING_CONFIG_MSG });
+  }
   const full = { ...params, api_key: key };
   full.api_sig = lastfmSign(full, secret);
   full.format = 'json';
@@ -8022,7 +8055,25 @@ const lastfmMessage = (r) => lastfmText(r && r.message, 200) || 'Last.fm refused
 
 function lastfmStatus(profile) {
   const a = lastfmLoad()[profile];
-  return { connected: !!a, username: a ? a.user : '', saved: !!a && !!lastfmVault(), error: lastfmStoreError };
+  const def = resolveLastfmDefaultPair();
+  const defaultConfigured = def.source !== 'none';
+  const usingCustomKey = !!(a && a.key);
+  const credentialSource = usingCustomKey ? 'custom' : def.source;
+  const configured = usingCustomKey || defaultConfigured;
+  const needsSetup = !configured;
+  const missingDefaultForSession = !!(a && !usingCustomKey && !defaultConfigured);
+  return {
+    connected: !!a,
+    username: a ? a.user : '',
+    saved: !!a && !!lastfmVault(),
+    configured,
+    defaultConfigured,
+    usingCustomKey,
+    credentialSource,
+    needsSetup,
+    missingDefaultForSession,
+    error: lastfmStoreError || (needsSetup ? def.error : ''),
+  };
 }
 
 function lastfmConnect(profile, session, pair) {
@@ -8074,11 +8125,15 @@ async function lastfmRoute(route, body) {
   if (route === 'token') {
     const { pair, error } = lastfmPairFrom(body);
     if (error) return { status: 400, data: { success: false, error } };
-    const r = await lastfmCall({ method: 'auth.getToken' }, pair, 'GET');
+    const activePair = pair || resolveLastfmDefaultPair();
+    if (!LASTFM_KEY_RE.test(activePair.key || '') || !LASTFM_KEY_RE.test(activePair.secret || '')) {
+      return { status: 503, data: { success: false, code: 'not_configured', error: activePair.error || LASTFM_MISSING_CONFIG_MSG } };
+    }
+    const r = await lastfmCall({ method: 'auth.getToken' }, activePair, 'GET');
+    if (r && r.code === 'not_configured') return { status: 503, data: { success: false, code: 'not_configured', error: lastfmMessage(r) } };
     if (!r || typeof r.token !== 'string' || !/^[A-Za-z0-9_-]{8,128}$/.test(r.token)) return { status: 502, data: { success: false, error: lastfmMessage(r) } };
     lastfmPending.set(profile, { token: r.token, pair, at: Date.now() });
-    const key = (pair && pair.key) || LASTFM_API_KEY;
-    return { status: 200, data: { success: true, authUrl: `https://www.last.fm/api/auth/?api_key=${encodeURIComponent(key)}&token=${encodeURIComponent(r.token)}` } };
+    return { status: 200, data: { success: true, authUrl: `https://www.last.fm/api/auth/?api_key=${encodeURIComponent(activePair.key)}&token=${encodeURIComponent(r.token)}` } };
   }
 
   // step 2, polled: has the person approved it yet?
@@ -8086,6 +8141,7 @@ async function lastfmRoute(route, body) {
     const p = lastfmPending.get(profile);
     if (!p || Date.now() - p.at > 60 * 60 * 1000) { lastfmPending.delete(profile); return { status: 200, data: { success: false, expired: true, error: 'The sign-in expired. Start again.' } }; }
     const r = await lastfmCall({ method: 'auth.getSession', token: p.token }, p.pair, 'GET');
+    if (r && r.code === 'not_configured') { lastfmPending.delete(profile); return { status: 503, data: { success: false, code: 'not_configured', error: lastfmMessage(r) } }; }
     if (r && r.session && r.session.key) {
       lastfmPending.delete(profile);
       const done = lastfmConnect(profile, r.session, p.pair);
@@ -8103,7 +8159,12 @@ async function lastfmRoute(route, body) {
     const username = lastfmText(body.username, 64);
     const password = typeof body.password === 'string' ? body.password.slice(0, 256) : '';
     if (!username || !password) return { status: 400, data: { success: false, error: 'Enter your Last.fm username and password' } };
-    const r = await lastfmCall({ method: 'auth.getMobileSession', username, password }, pair, 'POST');
+    const activePair = pair || resolveLastfmDefaultPair();
+    if (!LASTFM_KEY_RE.test(activePair.key || '') || !LASTFM_KEY_RE.test(activePair.secret || '')) {
+      return { status: 503, data: { success: false, code: 'not_configured', error: activePair.error || LASTFM_MISSING_CONFIG_MSG } };
+    }
+    const r = await lastfmCall({ method: 'auth.getMobileSession', username, password }, activePair, 'POST');
+    if (r && r.code === 'not_configured') return { status: 503, data: { success: false, code: 'not_configured', error: lastfmMessage(r) } };
     if (r && r.session && r.session.key) {
       const done = lastfmConnect(profile, r.session, pair);
       return done ? { status: 200, data: done } : { status: 502, data: { success: false, error: 'Last.fm sent an unusable session' } };
@@ -8126,6 +8187,8 @@ async function lastfmRoute(route, body) {
       params['timestamp[0]'] = String(ts > now - 14 * 86400 && ts <= now + 60 ? ts : now);
     }
     const r = await lastfmCall(params, account.key ? { key: account.key, secret: account.secret } : null, 'POST');
+    // Keep the stored session intact when credentials are unconfigured so rotating or supplying keys recovers cleanly.
+    if (r && r.code === 'not_configured') return { status: 200, data: { success: false, code: 'not_configured', retry: false, error: lastfmMessage(r) } };
     // 9: the session was revoked on last.fm; signing in again is the only way back
     if (r && r.error === 9) { delete lastfmLoad()[profile]; lastfmSave(); return { status: 200, data: { success: false, code: 'reauth', error: 'Last.fm signed Eclipse out. Connect again.' } }; }
     if (!r || r.error) return { status: 200, data: { success: false, retry: !r || r.error === -1 || r.error === 11 || r.error === 16 || r.error === 29, error: lastfmMessage(r) } };

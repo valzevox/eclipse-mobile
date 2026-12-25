@@ -273,3 +273,49 @@ test('keepOnRestore preserves device-local ListenBrainz token, installed flavor,
   assert.equal(B.keepOnRestore('eclipse_theme_mode', P.isDevice), false);
   assert.equal(B.keepOnRestore('devsize_favorites', P.isDevice), false);
 });
+
+test('backup-core excludes custom Last.fm keys, session keys, and mobile vault while keeping enabled flag', () => {
+  const secretEntries = [
+    ['eclipse_lastfm_api_key', 'synthetic-key-do-not-export'],
+    ['eclipse_lastfm_api_secret', 'synthetic-secret-do-not-export'],
+    ['eclipse_lastfm_apikey', 'synthetic-key-compact'],
+    ['eclipse_lastfm_apisecret', 'synthetic-secret-compact'],
+    ['eclipse_lastfm_sk', 'synthetic-session-key'],
+    ['eclipse_lastfm_session', 'synthetic-session-blob'],
+    ['eclipse_lastfm_token', 'synthetic-auth-token'],
+    ['eclipse_secret_lastfm', '{"default":{"sk":"synthetic-sk","key":"k","secret":"s"}}'],
+  ];
+  const valid = [['eclipse_lastfm_enabled', 'true'], ['eclipse_theme_mode', 'dark']];
+  const exported = B.makeBackup([...valid, ...secretEntries], { profileName: 'Me', appVersion: '1.3.0', isDevice: P.isDevice });
+  assert.deepEqual(Object.keys(exported.data).sort(), ['eclipse_lastfm_enabled', 'eclipse_theme_mode']);
+  for (const [k, v] of secretEntries) {
+    assert.ok(!(k in exported.data), `${k} must not be exported`);
+    assert.ok(!JSON.stringify(exported).includes(v));
+    assert.equal(B.keepOnRestore(k, P.isDevice), true, `${k} must stay device-local on restore`);
+  }
+
+  const v1 = B.readBackup({
+    app: 'Eclipse',
+    kind: 'eclipse-backup',
+    version: 1,
+    data: { ...Object.fromEntries(valid), ...Object.fromEntries(secretEntries) },
+  }, { isDevice: P.isDevice });
+  assert.deepEqual(Object.keys(v1.entries).sort(), ['eclipse_lastfm_enabled', 'eclipse_theme_mode']);
+  for (const [k] of secretEntries) assert.ok(v1.skipped.includes(k), `${k} must be skipped on restore`);
+
+  const legacy = B.readBackup({
+    app: 'Eclipse',
+    version: '1.0',
+    localStorage: {
+      riff_lastfm_enabled: 'false',
+      riff_lastfm_api_key: 'synthetic-legacy-key',
+      riff_lastfm_api_secret: 'synthetic-legacy-secret',
+      riff_lastfm_sk: 'synthetic-legacy-sk',
+      riff_secret_lastfm: '{"default":{"sk":"legacy"}}',
+    },
+  }, { isDevice: P.isDevice });
+  assert.deepEqual(Object.keys(legacy.entries), ['eclipse_lastfm_enabled']);
+  for (const k of ['eclipse_lastfm_api_key', 'eclipse_lastfm_api_secret', 'eclipse_lastfm_sk', 'eclipse_secret_lastfm']) {
+    assert.ok(legacy.skipped.includes(k), `${k} mapped from legacy prefix must be skipped`);
+  }
+});
