@@ -5,8 +5,97 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
+const { spawnSync } = require('node:child_process');
+const { validateReleaseTag } = require('../.github/validate-release-tag.js');
+
 const ROOT = path.resolve(__dirname, '..');
+const VALIDATOR_SCRIPT = path.join(ROOT, '.github', 'validate-release-tag.js');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n');
+
+function extractRunBlocks(yamlText) {
+  const lines = yamlText.split('\n');
+  const blocks = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(/^(\s*)run:\s*(.*)$/);
+    if (!m) continue;
+    const indent = m[1].length;
+    const rest = m[2].trim();
+    if (/^[|>][+-]?$/.test(rest)) {
+      const body = [];
+      let j = i + 1;
+      for (; j < lines.length; j++) {
+        const line = lines[j];
+        if (line.trim() === '') {
+          body.push('');
+          continue;
+        }
+        const lineIndent = line.match(/^(\s*)/)[1].length;
+        if (lineIndent <= indent) break;
+        body.push(line);
+      }
+      blocks.push({ line: i + 1, text: body.join('\n') });
+      i = j - 1;
+    } else {
+      blocks.push({ line: i + 1, text: rest });
+    }
+  }
+  return blocks;
+}
+
+function sliceTopSection(yamlText, sectionName) {
+  const lines = yamlText.split('\n');
+  const start = lines.findIndex((l) => l === `${sectionName}:`);
+  if (start < 0) return '';
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i++) {
+    if (lines[i].trim() !== '' && !/^\s/.test(lines[i])) {
+      end = i;
+      break;
+    }
+  }
+  return lines.slice(start, end).join('\n');
+}
+
+function sliceJobs(yamlText) {
+  const lines = yamlText.split('\n');
+  const jobsIdx = lines.findIndex((l) => l === 'jobs:');
+  if (jobsIdx < 0) return {};
+  const jobs = {};
+  let current = null;
+  let buf = [];
+  for (let i = jobsIdx + 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.trim() !== '' && !/^\s/.test(line)) break;
+    const jm = line.match(/^  ([A-Za-z0-9_-]+):\s*$/);
+    if (jm) {
+      if (current) jobs[current] = buf.join('\n');
+      current = jm[1];
+      buf = [line];
+    } else if (current) {
+      buf.push(line);
+    }
+  }
+  if (current) jobs[current] = buf.join('\n');
+  return jobs;
+}
+
+function extractSteps(jobText) {
+  const idx = jobText.indexOf('\n    steps:\n');
+  if (idx < 0) return [];
+  const lines = jobText.slice(idx + 1).split('\n').slice(1);
+  const steps = [];
+  let buf = [];
+  for (const line of lines) {
+    if (/^      - /.test(line)) {
+      if (buf.length) steps.push(buf.join('\n'));
+      buf = [line];
+    } else if (buf.length) {
+      buf.push(line);
+    }
+  }
+  if (buf.length) steps.push(buf.join('\n'));
+  return steps;
+}
 
 test('no hardcoded plaintext passwords or alias fallbacks in release.yml and build.gradle', () => {
   const releaseYml = read('.github/workflows/release.yml');
@@ -141,4 +230,181 @@ test('version and build number are consistent across package.json, lockfile, iOS
   assert.ok(rules.includes(pkg.version), `docs/release-rules.md must reference ${pkg.version}`);
   assert.ok(rules.includes(`v${pkg.version}`), `docs/release-rules.md must reference v${pkg.version}`);
   assert.ok(rules.includes(expectedCode), `docs/release-rules.md must reference ${expectedCode}`);
+});
+
+test('P0-A: zero direct ${{ ... }} interpolations in run: blocks across release.yml and ci.yml', () => {
+  for (const rel of ['.github/workflows/release.yml', '.github/workflows/ci.yml']) {
+    const blocks = extractRunBlocks(read(rel));
+    assert.ok(blocks.length > 0, `${rel} must contain run: blocks`);
+    for (const block of blocks) {
+      assert.doesNotMatch(
+        block.text,
+        /\$\{\{/,
+        `${rel}:${block.line} must not interpolate \${{ ... }} directly inside run:`
+      );
+    }
+  }
+
+  // release.yml validates release tags through .github/validate-release-tag.js in all 3 jobs
+  const jobs = sliceJobs(read('.github/workflows/release.yml'));
+  for (const name of ['build-apk', 'build-ipa', 'publish-release']) {
+    assert.ok(jobs[name], `release.yml must define ${name} job`);
+    assert.ok(
+      jobs[name].includes('.github/validate-release-tag.js'),
+      `release.yml job ${name} must validate tag via .github/validate-release-tag.js`
+    );
+  }
+});
+
+test('P0-A: .github/validate-release-tag.js accepts valid tags and rejects malicious/invalid inputs', () => {
+  // Valid stable tags
+  assert.equal(validateReleaseTag({ rawTag: 'v1.3.0', pkgVersion: '1.3.0' }), 'v1.3.0');
+  assert.equal(validateReleaseTag({ rawTag: 'v1.0.0', isDispatch: true, prerelease: false, pkgVersion: '1.3.0' }), 'v1.0.0');
+  assert.equal(validateReleaseTag({ rawTag: 'v2.10.3', isDispatch: 'true', prerelease: 'false', pkgVersion: '1.3.0' }), 'v2.10.3');
+
+  // Non-dispatch fallbacks for '', 'main', 'dev'
+  for (const ref of ['', 'main', 'dev']) {
+    assert.equal(validateReleaseTag({ rawTag: ref, isDispatch: false, pkgVersion: '1.3.0' }), 'v1.3.0');
+  }
+
+  // dev-build allowed strictly when isDispatch && prerelease
+  assert.equal(validateReleaseTag({ rawTag: 'dev-build', isDispatch: true, prerelease: true, pkgVersion: '1.3.0' }), 'dev-build');
+  assert.equal(validateReleaseTag({ rawTag: 'dev-build', isDispatch: 'true', prerelease: 'true', pkgVersion: '1.3.0' }), 'dev-build');
+
+  // dev-build rejected on non-dispatch or non-prerelease
+  assert.throws(() => validateReleaseTag({ rawTag: 'dev-build', isDispatch: false, prerelease: true, pkgVersion: '1.3.0' }));
+  assert.throws(() => validateReleaseTag({ rawTag: 'dev-build', isDispatch: true, prerelease: false, pkgVersion: '1.3.0' }));
+  assert.throws(() => validateReleaseTag({ rawTag: 'dev-build', isDispatch: false, prerelease: false, pkgVersion: '1.3.0' }));
+
+  // Malicious and malformed inputs rejected
+  const invalidTags = [
+    'v1.3.0\nrm -rf /',
+    'v1.3.0; id',
+    '$(whoami)',
+    '`id`',
+    'v1.3.0-rc1',
+    'v1.3',
+    '../v1.3.0',
+    'v1.3.0\x00',
+    'v1.3.0\r',
+    ' v1.3.0',
+    'v1.3.0 ',
+    'v1.3.0/extra',
+    'v1.3.0\\extra',
+    '',
+  ];
+  for (const bad of invalidTags) {
+    assert.throws(
+      () => validateReleaseTag({ rawTag: bad, isDispatch: true, prerelease: true, pkgVersion: '1.3.0' }),
+      `must reject ${JSON.stringify(bad)}`
+    );
+  }
+
+  // CLI smoke check: valid stdout + exit 0; injection exit non-zero
+  const okCli = spawnSync(process.execPath, [VALIDATOR_SCRIPT], {
+    env: { ...process.env, IS_DISPATCH: 'true', PRERELEASE: 'true', DISPATCH_TAG: 'dev-build', PKG_VERSION: '1.3.0' },
+    encoding: 'utf8',
+  });
+  assert.equal(okCli.status, 0);
+  assert.equal(okCli.stdout, 'dev-build\n');
+
+  const badCli = spawnSync(process.execPath, [VALIDATOR_SCRIPT], {
+    env: { ...process.env, IS_DISPATCH: 'true', PRERELEASE: 'false', DISPATCH_TAG: 'v1.3.0; id', PKG_VERSION: '1.3.0' },
+    encoding: 'utf8',
+  });
+  assert.notEqual(badCli.status, 0);
+});
+
+test('P0-B: release.yml enforces draft: true and make_latest: false with no publish/latest step', () => {
+  const releaseYml = read('.github/workflows/release.yml');
+  const jobs = sliceJobs(releaseYml);
+  const pubSteps = extractSteps(jobs['publish-release'] || '');
+  const ghReleaseStep = pubSteps.find((s) => s.includes('softprops/action-gh-release@v2'));
+  assert.ok(ghReleaseStep, 'publish-release must use softprops/action-gh-release@v2');
+  assert.match(ghReleaseStep, /^\s+draft:\s*true\s*$/m);
+  assert.match(ghReleaseStep, /^\s+make_latest:\s*['"]false['"]\s*$/m);
+
+  assert.doesNotMatch(releaseYml, /^\s+draft:\s*false\s*$/m);
+  assert.doesNotMatch(releaseYml, /^\s+make_latest:\s*['"]?true['"]?\s*$/m);
+  assert.doesNotMatch(releaseYml, /gh\s+release\s+(create|edit\b[^\n]*--draft=false|upload)/);
+});
+
+test('P1-A: ci.yml triggers on dev and main and runs isolated fail-closed release signing check without secrets', () => {
+  const ciYml = read('.github/workflows/ci.yml');
+  const onSection = sliceTopSection(ciYml, 'on');
+  assert.match(onSection, /push:\s*\n\s*branches:\s*\n(?:\s*-\s*[^\n]+\n)*?\s*-\s*main\b/);
+  assert.match(onSection, /push:\s*\n\s*branches:\s*\n(?:\s*-\s*[^\n]+\n)*?\s*-\s*dev\b/);
+  assert.match(onSection, /pull_request:\s*\n\s*branches:\s*\n(?:\s*-\s*[^\n]+\n)*?\s*-\s*main\b/);
+  assert.match(onSection, /pull_request:\s*\n\s*branches:\s*\n(?:\s*-\s*[^\n]+\n)*?\s*-\s*dev\b/);
+
+  assert.doesNotMatch(ciYml, /secrets\./, 'ci.yml must never reference signing or repo secrets');
+
+  const jobs = sliceJobs(ciYml);
+  const steps = extractSteps(jobs['test'] || '');
+  const signingCheck = steps.find((s) => s.includes('validateSigningStandardRelease'));
+  assert.ok(signingCheck, 'ci.yml must run isolated :app:validateSigningStandardRelease check');
+  assert.match(signingCheck, /unset\s+RELEASE_KEYSTORE_BASE64\s+ECLIPSE_KEYSTORE\s+ECLIPSE_KEYSTORE_PASSWORD\s+ECLIPSE_KEY_PASSWORD\s+ECLIPSE_KEY_ALIAS/);
+  assert.match(signingCheck, /android\/eclipse-release\.jks/);
+  assert.match(signingCheck, /Release signing is fail-closed\\\. Missing required input\\\(s\\\):/);
+  assert.match(signingCheck, /if \[ "\$STATUS" -eq 0 \]; then[\s\S]*?exit 1/);
+});
+
+test('P1-B: least-privilege permissions, step-scoped signing secrets, and always() JKS cleanup', () => {
+  const releaseYml = read('.github/workflows/release.yml');
+  const ciYml = read('.github/workflows/ci.yml');
+
+  // Top-level permissions must be contents: read (no write) in both workflows
+  const relTopPerms = sliceTopSection(releaseYml, 'permissions');
+  assert.match(relTopPerms, /^\s+contents:\s*read\s*$/m);
+  assert.doesNotMatch(relTopPerms, /\bwrite\b/);
+  const ciTopPerms = sliceTopSection(ciYml, 'permissions');
+  assert.match(ciTopPerms, /^\s+contents:\s*read\s*$/m);
+  assert.doesNotMatch(ciTopPerms, /\bwrite\b/);
+
+  // Only publish-release may grant contents: write
+  const jobs = sliceJobs(releaseYml);
+  for (const [name, body] of Object.entries(jobs)) {
+    const jobHeader = body.split('\n    steps:\n')[0];
+    if (name === 'publish-release') {
+      assert.match(jobHeader, /^\s{4}permissions:\s*\n\s{6}contents:\s*write\s*$/m);
+    } else {
+      assert.doesNotMatch(jobHeader, /\bwrite\b/, `job ${name} must not have write permissions`);
+    }
+    // No workflow-level or job-level secrets
+    assert.doesNotMatch(jobHeader, /secrets\./, `job ${name} must not expose secrets at job-level env`);
+  }
+  assert.doesNotMatch(sliceTopSection(releaseYml, 'env'), /secrets\./, 'release.yml must not expose secrets at workflow-level env');
+
+  // Signing secrets strictly inside step-level env: blocks and JKS cleanup runs with if: always()
+  const apkSteps = extractSteps(jobs['build-apk']);
+  const decodeStep = apkSteps.find((s) => s.includes('Decode Release Keystore'));
+  const buildStep = apkSteps.find((s) => s.includes('Build Android Release APK'));
+  const cleanupStep = apkSteps.find((s) => s.includes('Cleanup Decoded Keystore'));
+  assert.ok(decodeStep && decodeStep.includes('RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}'));
+  assert.ok(buildStep && buildStep.includes('ECLIPSE_KEYSTORE_PASSWORD: ${{ secrets.ECLIPSE_KEYSTORE_PASSWORD }}'));
+  assert.ok(buildStep && buildStep.includes('ECLIPSE_KEY_PASSWORD: ${{ secrets.ECLIPSE_KEY_PASSWORD }}'));
+  assert.ok(buildStep && buildStep.includes('ECLIPSE_KEY_ALIAS: ${{ secrets.ECLIPSE_KEY_ALIAS }}'));
+  assert.ok(cleanupStep, 'build-apk must clean up decoded keystore');
+  assert.match(cleanupStep, /^\s+if:\s*always\(\)\s*$/m);
+  assert.match(cleanupStep, /rm -f android\/eclipse-release\.jks/);
+
+  // Count total references to signing secrets across release.yml (each appears once in step env)
+  for (const sec of ['RELEASE_KEYSTORE_BASE64', 'ECLIPSE_KEYSTORE_PASSWORD', 'ECLIPSE_KEY_PASSWORD', 'ECLIPSE_KEY_ALIAS']) {
+    const matches = releaseYml.match(new RegExp(`secrets\\.${sec}\\b`, 'g')) || [];
+    assert.equal(matches.length, 1, `secrets.${sec} must appear exactly once (step-scoped env)`);
+  }
+});
+
+test('P2-B: release.yml (build-apk and build-ipa) and ci.yml use npm ci', () => {
+  const relJobs = sliceJobs(read('.github/workflows/release.yml'));
+  const ciJobs = sliceJobs(read('.github/workflows/ci.yml'));
+
+  for (const [label, body] of [
+    ['release.yml build-apk', relJobs['build-apk']],
+    ['release.yml build-ipa', relJobs['build-ipa']],
+    ['ci.yml test', ciJobs['test']],
+  ]) {
+    assert.match(body, /run:\s*npm ci\b/, `${label} must install dependencies with npm ci`);
+    assert.doesNotMatch(body, /run:\s*npm install\b/, `${label} must not use npm install`);
+  }
 });

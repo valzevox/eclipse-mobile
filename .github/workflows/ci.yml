@@ -4,13 +4,24 @@ on:
   push:
     branches:
       - main
+      - dev
   pull_request:
     branches:
       - main
+      - dev
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -31,7 +42,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v3
 
       - name: Install Dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Build Mobile Web Bundle
         run: node mobile/build.mjs
@@ -62,6 +73,30 @@ jobs:
           find android/app/build/outputs/apk -name "*.apk" -exec ls -lh {} \;
           echo "SHA-256 Checksums:"
           find android/app/build/outputs/apk -name "*.apk" -exec sha256sum {} \;
+
+      - name: Verify Release Signing Fails Closed (No Secrets)
+        run: |
+          unset RELEASE_KEYSTORE_BASE64 ECLIPSE_KEYSTORE ECLIPSE_KEYSTORE_PASSWORD ECLIPSE_KEY_PASSWORD ECLIPSE_KEY_ALIAS
+          if [ -e android/eclipse-release.jks ]; then
+            echo "::error::Unexpected release keystore file present at android/eclipse-release.jks"
+            exit 1
+          fi
+          cd android
+          chmod +x ./gradlew
+          set +e
+          OUTPUT="$(./gradlew :app:validateSigningStandardRelease --no-daemon 2>&1)"
+          STATUS=$?
+          set -e
+          printf '%s\n' "$OUTPUT"
+          if [ "$STATUS" -eq 0 ]; then
+            echo "::error::Expected :app:validateSigningStandardRelease to fail closed without signing secrets, but it exited 0"
+            exit 1
+          fi
+          if ! printf '%s\n' "$OUTPUT" | grep -Eq "Release signing is fail-closed\. Missing required input\(s\):"; then
+            echo "::error::Release task failed, but output did not match expected fail-closed signing error"
+            exit 1
+          fi
+          echo "Verified: release signing fails closed without secrets (exit $STATUS)."
 
       - name: Upload Android Debug APK Artifacts
         uses: actions/upload-artifact@v4

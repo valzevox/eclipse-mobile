@@ -17,7 +17,7 @@ on:
         default: 'dev-build'
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: mobile-release
@@ -46,7 +46,7 @@ jobs:
           cache: 'gradle'
 
       - name: Install Dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Stamp Build Info & Build Web Bundle
         run: |
@@ -93,17 +93,22 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
 
+      - name: Resolve & Validate Release Tag
+        id: rel_tag
+        env:
+          IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
+          PRERELEASE: ${{ inputs.prerelease }}
+          DISPATCH_TAG: ${{ inputs.release_tag }}
+        run: |
+          TARGET_TAG="$(node .github/validate-release-tag.js)"
+          echo "target_tag=$TARGET_TAG" >> "$GITHUB_OUTPUT"
+          echo "Validated release tag: $TARGET_TAG"
+
       - name: Prepare APK Asset
+        env:
+          TARGET_TAG: ${{ steps.rel_tag.outputs.target_tag }}
         run: |
           mkdir -p build-artifacts
-          TAG_VER="${GITHUB_REF_NAME}"
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG_VER="${{ inputs.release_tag }}"
-          fi
-          if [ -z "$TAG_VER" ] || [ "$TAG_VER" = "main" ] || [ "$TAG_VER" = "dev" ]; then
-            TAG_VER="v$(node -p "require('./package.json').version")"
-          fi
-
           echo "Searching for APKs..."
           find android/app/build/outputs/apk -type f -name "*.apk"
 
@@ -115,12 +120,12 @@ jobs:
           VIVO_APK=$(find android/app/build/outputs/apk -type f -name "*vivo*release*.apk" | head -n 1)
 
           if [ -n "$STD_APK" ]; then
-            cp "$STD_APK" "build-artifacts/Eclipse-${TAG_VER}.apk"
+            cp "$STD_APK" "build-artifacts/Eclipse-${TARGET_TAG}.apk"
             cp "$STD_APK" "build-artifacts/Eclipse.apk"
           fi
 
           if [ -n "$VIVO_APK" ]; then
-            cp "$VIVO_APK" "build-artifacts/Eclipse-${TAG_VER}-vivo.apk"
+            cp "$VIVO_APK" "build-artifacts/Eclipse-${TARGET_TAG}-vivo.apk"
             cp "$VIVO_APK" "build-artifacts/Eclipse-vivo.apk"
           fi
 
@@ -131,6 +136,10 @@ jobs:
         with:
           name: Eclipse-apk
           path: build-artifacts/*.apk
+
+      - name: Cleanup Decoded Keystore
+        if: always()
+        run: rm -f android/eclipse-release.jks
 
   build-ipa:
     runs-on: macos-15-intel
@@ -173,19 +182,25 @@ jobs:
             CURRENT_PROJECT_VERSION="$IOS_BUILD" \
             build
 
+      - name: Resolve & Validate Release Tag
+        id: rel_tag
+        env:
+          IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
+          PRERELEASE: ${{ inputs.prerelease }}
+          DISPATCH_TAG: ${{ inputs.release_tag }}
+        run: |
+          TARGET_TAG="$(node .github/validate-release-tag.js)"
+          echo "target_tag=$TARGET_TAG" >> "$GITHUB_OUTPUT"
+          echo "Validated release tag: $TARGET_TAG"
+
       - name: Package Eclipse.ipa
+        env:
+          TARGET_TAG: ${{ steps.rel_tag.outputs.target_tag }}
         run: |
           mkdir -p Payload build-artifacts
           cp -R build/Build/Products/Release-iphoneos/App.app Payload/
-          TAG_VER="${GITHUB_REF_NAME}"
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG_VER="${{ inputs.release_tag }}"
-          fi
-          if [ -z "$TAG_VER" ] || [ "$TAG_VER" = "main" ] || [ "$TAG_VER" = "dev" ]; then
-            TAG_VER="v$(node -p "require('./package.json').version")"
-          fi
-          zip -qry "build-artifacts/Eclipse-${TAG_VER}.ipa" Payload
-          cp "build-artifacts/Eclipse-${TAG_VER}.ipa" "build-artifacts/Eclipse.ipa"
+          zip -qry "build-artifacts/Eclipse-${TARGET_TAG}.ipa" Payload
+          cp "build-artifacts/Eclipse-${TARGET_TAG}.ipa" "build-artifacts/Eclipse.ipa"
           ls -lh build-artifacts/
 
       - name: Write SideStore / AltStore source
@@ -194,16 +209,9 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
           IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
-          DISPATCH_TAG: ${{ inputs.release_tag }}
-        run: |
-          TAG_VER="${GITHUB_REF_NAME}"
-          if [ "$IS_DISPATCH" = "true" ]; then
-            TAG_VER="$DISPATCH_TAG"
-          fi
-          if [ -z "$TAG_VER" ] || [ "$TAG_VER" = "main" ] || [ "$TAG_VER" = "dev" ]; then
-            TAG_VER="v$(node -p "require('./package.json').version")"
-          fi
-          TAG="$TAG_VER" node .github/sidestore-source.js
+          PRERELEASE: ${{ inputs.prerelease }}
+          TAG: ${{ steps.rel_tag.outputs.target_tag }}
+        run: node .github/sidestore-source.js
 
       - name: Upload IPA Artifact
         uses: actions/upload-artifact@v4
@@ -214,6 +222,8 @@ jobs:
   publish-release:
     needs: [build-apk, build-ipa]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -228,46 +238,57 @@ jobs:
 
       - name: Prepare Release Tag & Title
         id: rel_meta
+        env:
+          IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
+          PRERELEASE: ${{ inputs.prerelease }}
+          DISPATCH_TAG: ${{ inputs.release_tag }}
         run: |
-          TARGET_TAG="${GITHUB_REF_NAME}"
+          TARGET_TAG="$(node .github/validate-release-tag.js)"
           IS_PRERELEASE="false"
-
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TARGET_TAG="${{ inputs.release_tag }}"
-            if [ "${{ inputs.prerelease }}" = "true" ]; then
-              IS_PRERELEASE="true"
-            fi
-          elif [[ "$TARGET_TAG" == *"dev"* ]] || [[ "$TARGET_TAG" == *"alpha"* ]] || [[ "$TARGET_TAG" == *"beta"* ]]; then
+          if [ "$IS_DISPATCH" = "true" ] && [ "$PRERELEASE" = "true" ]; then
             IS_PRERELEASE="true"
           fi
-
-          if [ -z "$TARGET_TAG" ] || [ "$TARGET_TAG" = "main" ] || [ "$TARGET_TAG" = "dev" ]; then
-            TARGET_TAG="v$(node -p "require('./package.json').version")"
-          fi
-
-          echo "target_tag=$TARGET_TAG" >> $GITHUB_OUTPUT
-          echo "is_prerelease=$IS_PRERELEASE" >> $GITHUB_OUTPUT
-
+          echo "target_tag=$TARGET_TAG" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
           echo "Release Meta: Tag = $TARGET_TAG, Prerelease = $IS_PRERELEASE"
 
       - name: Prepare Release Notes
         id: release_notes
         run: |
           ls -la release-assets/
-          NOTES=""
-          PREV_TAG=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
-          if [ -n "$PREV_TAG" ]; then
-            NOTES=$(git log "$PREV_TAG..HEAD" --pretty=format:"* %s" --reverse)
-          else
-            NOTES=$(git log -n 10 --pretty=format:"* %s" --reverse)
-          fi
-          echo "NOTES<<EOF" >> $GITHUB_OUTPUT
-          echo "$NOTES" >> $GITHUB_OUTPUT
-          echo "EOF" >> $GITHUB_OUTPUT
+          node -e '
+            const fs = require("fs");
+            const crypto = require("crypto");
+            const { execFileSync } = require("child_process");
+
+            let prevTag = "";
+            try {
+              prevTag = execFileSync("git", ["describe", "--tags", "--abbrev=0", "HEAD^"], {
+                encoding: "utf8",
+                stdio: ["ignore", "pipe", "ignore"],
+              }).trim();
+            } catch {
+              prevTag = "";
+            }
+
+            const args = prevTag
+              ? ["log", `${prevTag}..HEAD`, "--pretty=format:* %s", "--reverse"]
+              : ["log", "-n", "10", "--pretty=format:* %s", "--reverse"];
+            const notes = execFileSync("git", args, { encoding: "utf8" });
+
+            let delim = `EOF_${crypto.randomBytes(16).toString("hex")}`;
+            while (notes.includes(delim)) {
+              delim = `EOF_${crypto.randomBytes(16).toString("hex")}`;
+            }
+
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `NOTES<<${delim}\n${notes}\n${delim}\n`);
+          '
 
       - name: Generate Auto-Updater latest.json Manifest
         env:
           TARGET_TAG: ${{ steps.rel_meta.outputs.target_tag }}
+          IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
+          PRERELEASE: ${{ inputs.prerelease }}
           RELEASE_NOTES: ${{ steps.release_notes.outputs.NOTES }}
         run: |
           cd release-assets
@@ -275,6 +296,7 @@ jobs:
             const fs = require("fs");
             const crypto = require("crypto");
             const pkg = require("../package.json");
+            const { validateReleaseTag } = require("../.github/validate-release-tag.js");
 
             const m = String(pkg.version || "").match(/^(\d+)\.(\d+)\.(\d+)/);
             if (!m) throw new Error(`Invalid package.json version: ${pkg.version}`);
@@ -291,7 +313,12 @@ jobs:
             const hashFile = (p) => crypto.createHash("sha512").update(fs.readFileSync(p)).digest("base64");
             const sizeFile = (p) => fs.statSync(p).size;
 
-            const tag = process.env.TARGET_TAG || ("v" + pkg.version);
+            const tag = validateReleaseTag({
+              rawTag: process.env.TARGET_TAG,
+              isDispatch: process.env.IS_DISPATCH === "true",
+              prerelease: process.env.PRERELEASE === "true",
+              pkgVersion: pkg.version,
+            });
             const repo = process.env.GITHUB_REPOSITORY;
             if (!repo) throw new Error("Missing GITHUB_REPOSITORY");
 
@@ -338,5 +365,7 @@ jobs:
           tag_name: ${{ steps.rel_meta.outputs.target_tag }}
           name: ${{ steps.rel_meta.outputs.target_tag }}
           body: ${{ steps.release_notes.outputs.NOTES }}
+          draft: true
           prerelease: ${{ steps.rel_meta.outputs.is_prerelease == 'true' }}
+          make_latest: 'false'
           files: release-assets/*

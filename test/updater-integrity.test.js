@@ -132,7 +132,7 @@ test('mobile/media-controls.js passes { url, sha512, version, size } intact and 
   }
 });
 
-test('src/renderer/ui/update-notifier.js propagates size, reads minSupportedVersion || minSupported, avoids &bull; in textContent, and shows inline Retry without openExternal fallback', () => {
+test('src/renderer/ui/update-notifier.js preserves Vietnamese localization, propagates size, reads minSupportedVersion || minSupported, avoids &bull; in textContent, and shows inline Retry without openExternal fallback', () => {
   const src = read('src/renderer/ui/update-notifier.js');
 
   // Every packages branch in selectPackageForEnvironment propagates size: ...
@@ -143,6 +143,21 @@ test('src/renderer/ui/update-notifier.js propagates size, reads minSupportedVers
 
   // minSupportedVersion || minSupported check
   assert.match(src, /const minSupported = manifest\.minSupportedVersion \|\| manifest\.minSupported;/);
+
+  // Original Vietnamese strings preserved (P2-A) and Unicode bullet used instead of &bull;
+  assert.ok(src.includes('Cảnh Báo Thu Hồi Bản Phát Hành'));
+  assert.ok(src.includes('Cảnh Báo Phiên Bản Lỗi'));
+  assert.ok(src.includes('Cập Nhật Bản Vá Ngay'));
+  assert.ok(src.includes('Bắt Buộc Cập Nhật'));
+  assert.ok(src.includes('Cập Nhật Ngay'));
+  assert.ok(src.includes('Đã Hiểu'));
+  assert.ok(src.includes("v.busy ? 'Ẩn' : 'Later'"));
+  assert.ok(src.includes("sẵn sàng để cài"));
+  assert.ok(src.includes('Bản vá đang được chuẩn bị'));
+  assert.ok(src.includes('bị thu hồi'));
+  assert.ok(src.includes('hết hạn hỗ trợ'));
+  assert.ok(src.includes('Cập nhật thành công v'));
+  assert.ok(src.includes("• Checks for updates automatically"));
 
   // No HTML entity &bull; passed via setStatus/textContent
   const setStatusCalls = [...src.matchAll(/setStatus\(([^;]+)\)/g)].map((m) => m[1]);
@@ -158,9 +173,13 @@ test('src/renderer/ui/update-notifier.js propagates size, reads minSupportedVers
   assert.match(checkBody, /if \(isCurrentBlocked\)[\s\S]*?sha512:\s*pkg\.sha512[\s\S]*?size:\s*pkg\.size \|\| 0[\s\S]*?isBlocked:\s*true/);
   assert.match(checkBody, /if \(minSupported && isNewerVer\(minSupported, CURRENT_VER\)\)[\s\S]*?sha512:\s*pkg\.sha512[\s\S]*?size:\s*pkg\.size \|\| 0[\s\S]*?isMandatory:\s*true/);
 
-  // Inline error + Retry button on failed state; no openExternal fallback inside native update flow
+  // Inline error + localized Retry button ('Thử lại') on failed state; no openExternal fallback inside native update flow
   const nativeSection = src.slice(src.indexOf('// ---- Android native update flow'), src.indexOf("const statusEl = document.getElementById('update-status')"));
-  assert.match(nativeSection, /st\.state === 'failed'[\s\S]*?u\.goBtn\.textContent = 'Retry'/);
+  assert.match(nativeSection, /st\.state === 'failed'[\s\S]*?u\.goBtn\.textContent = 'Thử lại'/);
+  assert.match(nativeSection, /u\.goBtn\.disabled = false;/);
   assert.match(nativeSection, /if \(u\.statusTxt\) u\.statusTxt\.textContent = msg;/);
+  assert.match(nativeSection, /PERMISSION_NEEDED[\s\S]*?Cài ứng dụng không rõ nguồn/);
+  assert.match(nativeSection, /PLAYBACK_ACTIVE[\s\S]*?tạm dừng phát nhạc/);
+  assert.match(nativeSection, /Cập nhật thất bại: /);
   assert.doesNotMatch(nativeSection, /openExternal/, 'Native APK update failures must never fall back to openExternal');
 });
