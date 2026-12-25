@@ -9,7 +9,15 @@
   const profileId = () => (window.EclipseProfiles && window.EclipseProfiles.id) || 'default';
   const isPhone = () => !!(window.electronAPI && window.electronAPI.isMobile);
   let core = null;
-  let account = { connected: false, username: '', error: '' };
+  let account = {
+    connected: false,
+    username: '',
+    error: '',
+    configured: true,
+    usingCustomKey: false,
+    needsSetup: false,
+    missingDefaultForSession: false,
+  };
   let enabled = (() => { try { return localStorage.getItem(ENABLED) !== 'false'; } catch (e) { return true; } })();
   const tracker = L.createTracker();
   let pollTimer = null;
@@ -51,10 +59,29 @@
     if (label) label.textContent = text;
   }
 
+  function expandCustomKeyFields() {
+    const auth = $('lastfm-modal-auth-box');
+    const details = auth && typeof auth.querySelector === 'function' ? auth.querySelector('details') : null;
+    if (details) details.open = true;
+  }
+
+  function markNotConfigured(errText) {
+    account = {
+      ...account,
+      configured: false,
+      needsSetup: true,
+      missingDefaultForSession: !!(account.connected && !account.usingCustomKey),
+      error: errText ? String(errText) : T('API key required'),
+    };
+    expandCustomKeyFields();
+    render();
+  }
+
   function render() {
     const on = account.connected;
     const who = on ? `@${account.username || 'you'}` : '';
-    if (!on) cardLine(account.error || T('Not connected'));
+    if (!on) cardLine(account.error || (account.needsSetup ? T('API key required') : T('Not connected')));
+    else if (account.missingDefaultForSession) cardLine(account.error || T('API key required'));
     else cardLine(enabled ? Tf('Scrobbling as {0}', who) : Tf('Paused ({0})', who));
     const toggle = $('btn-lastfm-toggle');
     if (toggle) {
@@ -63,11 +90,12 @@
       toggle.style.opacity = on ? '' : '0.5';
     }
     const open = $('btn-lastfm-open-modal');
-    if (open) open.textContent = on ? 'Account' : 'Connect';
+    if (open) open.textContent = on ? T('Account') : T('Connect');
     const box = $('lastfm-modal-connected-box');
     if (box) box.classList.toggle('hidden', !on);
     const auth = $('lastfm-modal-auth-box');
     if (auth) auth.style.display = on ? 'none' : 'flex';
+    if (!on && account.needsSetup) expandCustomKeyFields();
     const user = $('lastfm-modal-user');
     if (user) user.textContent = who;
   }
@@ -76,7 +104,17 @@
     let profiles = [];
     try { profiles = window.EclipseProfiles ? window.EclipseProfiles.list().map((p) => p.id) : []; } catch (e) {}
     const r = await api('status', profiles.length ? { profiles } : {});
-    if (r && r.success) account = { connected: !!r.connected, username: String(r.username || ''), error: r.error ? String(r.error) : '' };
+    if (r && r.success) {
+      account = {
+        connected: !!r.connected,
+        username: String(r.username || ''),
+        error: r.error ? String(r.error) : '',
+        configured: r.configured !== false,
+        usingCustomKey: !!r.usingCustomKey,
+        needsSetup: !!r.needsSetup,
+        missingDefaultForSession: !!r.missingDefaultForSession,
+      };
+    }
     render();
   }
 
@@ -88,7 +126,7 @@
   function openDialog() {
     const m = $('lastfm-modal');
     if (!m || !core) return;
-    setStatus('');
+    setStatus(!account.connected && account.needsSetup ? T('Enter your own Last.fm API key and shared secret to connect.') : '');
     const pass = $('lastfm-input-pass');
     if (pass) pass.value = '';
     render();
@@ -99,6 +137,8 @@
     stopPolling();
     const pass = $('lastfm-input-pass');
     if (pass) pass.value = '';
+    const secret = $('lastfm-input-secret');
+    if (secret) secret.value = '';
     const m = $('lastfm-modal');
     if (m && core) core.closeModal(m);
   }
@@ -111,7 +151,16 @@
 
   function connected(r) {
     stopPolling();
-    account = { connected: true, username: String(r.username || ''), error: '' };
+    const enteredCustom = !!keyPair().apiKey;
+    account = {
+      connected: true,
+      username: String(r.username || ''),
+      error: '',
+      configured: true,
+      usingCustomKey: enteredCustom || account.usingCustomKey,
+      needsSetup: false,
+      missingDefaultForSession: false,
+    };
     enabled = true;
     try { localStorage.setItem(ENABLED, 'true'); } catch (e) {}
     const secret = $('lastfm-input-secret');
@@ -126,24 +175,26 @@
 
   // the person approves Eclipse on last.fm in the browser; this keeps asking the server until they have
   async function webAuth() {
-    setStatus('Opening Last.fm…');
+    setStatus(T('Opening Last.fm…'));
     const r = await api('token', keyPair());
-    if (!r.success || !r.authUrl || !/^https:\/\/www\.last\.fm\/api\/auth\//.test(r.authUrl)) { setStatus(r.error || "Couldn't start the sign-in", true); return; }
+    if (r.code === 'not_configured') { markNotConfigured(r.error); setStatus(r.error || T('Enter your own Last.fm API key and shared secret to connect.'), true); return; }
+    if (!r.success || !r.authUrl || !/^https:\/\/www\.last\.fm\/api\/auth\//.test(r.authUrl)) { setStatus(r.error || T("Couldn't start the sign-in"), true); return; }
     if (window.electronAPI && typeof window.electronAPI.openExternal === 'function') window.electronAPI.openExternal(r.authUrl);
     else if (isPhone()) location.href = r.authUrl; // phones hand outside links to the browser
     else window.open(r.authUrl, '_blank', 'noopener');
-    setStatus('Allow Eclipse on the Last.fm page, then come back here');
+    setStatus(T('Allow Eclipse on the Last.fm page, then come back here'));
     stopPolling();
     pollUntil = Date.now() + 10 * 60 * 1000;
     let busy = false;
     pollTimer = setInterval(async () => {
       if (busy) return;
-      if (Date.now() > pollUntil) { stopPolling(); setStatus('The sign-in took too long. Try again.', true); return; }
+      if (Date.now() > pollUntil) { stopPolling(); setStatus(T('The sign-in took too long. Try again.'), true); return; }
       busy = true;
       try {
         const s = await api('session');
         if (s.success) connected(s);
-        else if (s.expired) { stopPolling(); setStatus(s.error || 'The sign-in expired. Try again.', true); }
+        else if (s.code === 'not_configured') { stopPolling(); markNotConfigured(s.error); setStatus(s.error || T('Enter your own Last.fm API key and shared secret to connect.'), true); }
+        else if (s.expired) { stopPolling(); setStatus(s.error || T('The sign-in expired. Try again.'), true); }
         else if (!s.pending && s.error) setStatus(s.error, true);
       } finally { busy = false; }
     }, 2500);
@@ -154,15 +205,16 @@
     const pass = $('lastfm-input-pass');
     const username = user ? user.value.trim() : '';
     const password = pass ? pass.value : '';
-    if (!username || !password) { setStatus('Enter your Last.fm username and password', true); return; }
+    if (!username || !password) { setStatus(T('Enter your Last.fm username and password'), true); return; }
     const btn = $('btn-lastfm-login-direct');
     if (btn) btn.disabled = true;
-    setStatus('Signing in…');
+    setStatus(T('Signing in…'));
     try {
       const r = await api('mobile-session', { username, password, ...keyPair() });
       if (pass) pass.value = '';
       if (r.success) connected(r);
-      else setStatus(r.error || "Couldn't sign in", true);
+      else if (r.code === 'not_configured') { markNotConfigured(r.error); setStatus(r.error || T('Enter your own Last.fm API key and shared secret to connect.'), true); }
+      else setStatus(r.error || T("Couldn't sign in"), true);
     } finally {
       if (btn) btn.disabled = false;
     }
@@ -171,9 +223,16 @@
   async function logout() {
     stopPolling();
     await api('logout');
-    account = { connected: false, username: '', error: '' };
+    account = {
+      ...account,
+      connected: false,
+      username: '',
+      error: '',
+      usingCustomKey: false,
+      missingDefaultForSession: false,
+    };
     render();
-    setStatus('Logged out');
+    setStatus(T('Logged out'));
   }
 
   // ---------- listening ----------
@@ -192,13 +251,15 @@
   async function announce(meta) {
     const r = await api('now-playing', meta);
     if (r.success) cardLine(`Now playing: ${meta.artist} — ${meta.track}`);
-    else if (r.code === 'reauth') { account = { connected: false, username: '', error: r.error || '' }; render(); }
+    else if (r.code === 'not_configured') markNotConfigured(r.error);
+    else if (r.code === 'reauth') { account = { ...account, connected: false, username: '', error: r.error || '', usingCustomKey: false, missingDefaultForSession: false }; render(); }
   }
 
   async function scrobble(meta, timestamp) {
     const r = await api('scrobble', { ...meta, timestamp });
     if (r.success && r.accepted) cardLine(`Scrobbled: ${meta.artist} — ${meta.track}`);
-    else if (r.code === 'reauth') { account = { connected: false, username: '', error: r.error || '' }; render(); core.toast('Last.fm signed Eclipse out. Connect again in Settings.', 'info'); }
+    else if (r.code === 'not_configured') markNotConfigured(r.error);
+    else if (r.code === 'reauth') { account = { ...account, connected: false, username: '', error: r.error || '', usingCustomKey: false, missingDefaultForSession: false }; render(); core.toast('Last.fm signed Eclipse out. Connect again in Settings.', 'info'); }
   }
 
   function announceCurrent() {
