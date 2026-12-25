@@ -30,6 +30,8 @@ import java.net.URL;
 import java.security.MessageDigest;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * App update for Android: download the new APK in the background (progress in a notification and in the page),
@@ -48,6 +50,9 @@ final class AppUpdater {
     static final String CHANNEL = "eclipse_updates";
     static final int NOTIFICATION_ID = 4711;
     private static final String PREFS = "eclipse_update";
+    private static final int MAX_REDIRECTS = 5;
+    private static final Pattern CONTENT_RANGE_PATTERN =
+        Pattern.compile("^bytes\\s+(\\d+)-(\\d+)/(\\d+)$", Pattern.CASE_INSENSITIVE);
 
     private static final ExecutorService worker = Executors.newSingleThreadExecutor();
     private static volatile String state = "idle"; // idle | downloading | verifying | ready | failed
@@ -71,12 +76,40 @@ final class AppUpdater {
         ctx.startActivity(i);
     }
 
+    static boolean isValidSha512Base64(String value) {
+        if (value == null) return false;
+        String trimmed = value.trim();
+        if (trimmed.isEmpty()) return false;
+        try {
+            byte[] decoded = Base64.decode(trimmed, Base64.NO_WRAP);
+            return decoded.length == 64 && Base64.encodeToString(decoded, Base64.NO_WRAP).equals(trimmed);
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    static long[] parseContentRange(String header) {
+        if (header == null) return null;
+        Matcher m = CONTENT_RANGE_PATTERN.matcher(header.trim());
+        if (!m.matches()) return null;
+        try {
+            long start = Long.parseLong(m.group(1));
+            long end = Long.parseLong(m.group(2));
+            long total = Long.parseLong(m.group(3));
+            if (start < 0 || end < start || total <= 0 || end >= total) return null;
+            return new long[] { start, end, total };
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
     static synchronized JSONObject status(Context ctx) {
         if (!"downloading".equals(state) && !"verifying".equals(state)) {
             SharedPreferences p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
             String readyVer = p.getString("ready_version", "");
+            String expectedSha512 = p.getString("expected_sha512", "");
             File f = readyVer.isEmpty() ? null : apkFile(ctx, readyVer);
-            if (f != null && f.exists() && isNewerThanInstalled(ctx, f)) {
+            if (f != null && f.exists() && isValidSha512Base64(expectedSha512) && isNewerThanInstalled(ctx, f)) {
                 state = "ready";
                 version = readyVer;
                 percent = 100;
@@ -90,26 +123,55 @@ final class AppUpdater {
     /** Starts (or joins) the download of one version. Safe to call again while it runs. */
     static synchronized void start(Context ctx, String url, String sha512, String ver, long size) {
         Context app = ctx.getApplicationContext();
+        String expectedSha512 = sha512 == null ? "" : sha512.trim();
+        if (url == null || !url.startsWith("https://")) {
+            failStart(app, ver, "https url required");
+            return;
+        }
+        if (size <= 0) {
+            failStart(app, ver, "invalid size");
+            return;
+        }
+        if (!isValidSha512Base64(expectedSha512)) {
+            failStart(app, ver, "missing sha512");
+            return;
+        }
         if (("downloading".equals(state) || "verifying".equals(state)) && ver.equals(version)) {
             emit(app);
             return;
         }
         JSONObject st = status(app);
         if ("ready".equals(st.optString("state")) && ver.equals(version)) {
-            showReadyNotification(app);
-            emit(app);
-            return;
+            String stored = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("expected_sha512", "");
+            if (expectedSha512.equals(stored.trim())) {
+                showReadyNotification(app);
+                emit(app);
+                return;
+            }
         }
         version = ver;
         state = "downloading";
         percent = 0;
         error = "";
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString("expected_sha512", sha512 == null ? "" : sha512)
+            .putString("expected_sha512", expectedSha512)
             .putString("ready_version", "")
             .commit();
         emit(app);
-        worker.execute(() -> download(app, url, sha512, ver, size));
+        worker.execute(() -> download(app, url, expectedSha512, ver, size));
+    }
+
+    private static void failStart(Context ctx, String ver, String message) {
+        version = ver == null ? "" : ver;
+        state = "failed";
+        percent = 0;
+        error = message;
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("expected_sha512", "")
+            .putString("ready_version", "")
+            .commit();
+        showFailedNotification(ctx);
+        emit(ctx);
     }
 
     private static void download(Context ctx, String urlString, String sha512, String ver, long size) {
@@ -118,18 +180,74 @@ final class AppUpdater {
         cleanOldFiles(ctx, ver);
         HttpURLConnection conn = null;
         try {
+            if (urlString == null || !urlString.startsWith("https://")) {
+                part.delete();
+                throw new SecurityException("https url required");
+            }
+            if (size <= 0) {
+                part.delete();
+                throw new SecurityException("invalid size");
+            }
+            if (sha512 == null || sha512.trim().isEmpty() || !isValidSha512Base64(sha512)) {
+                part.delete();
+                throw new SecurityException("missing sha512");
+            }
+            sha512 = sha512.trim();
             long have = part.exists() ? part.length() : 0;
-            if (size > 0 && have > size) { part.delete(); have = 0; }
-            conn = (HttpURLConnection) new URL(urlString).openConnection();
-            conn.setConnectTimeout(15000);
-            conn.setReadTimeout(30000);
-            conn.setInstanceFollowRedirects(true);
-            conn.setRequestProperty("User-Agent", "Eclipse-Updater");
-            if (have > 0) conn.setRequestProperty("Range", "bytes=" + have + "-");
-            int code = conn.getResponseCode();
+            if (have > size) { part.delete(); have = 0; }
+
+            URL currentUrl = new URL(urlString);
+            if (!"https".equalsIgnoreCase(currentUrl.getProtocol())) {
+                part.delete();
+                throw new SecurityException("https url required");
+            }
+
+            int code = -1;
+            for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+                conn = (HttpURLConnection) currentUrl.openConnection();
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(30000);
+                conn.setInstanceFollowRedirects(false);
+                conn.setRequestProperty("User-Agent", "Eclipse-Updater");
+                if (have > 0) conn.setRequestProperty("Range", "bytes=" + have + "-");
+                code = conn.getResponseCode();
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                    String location = conn.getHeaderField("Location");
+                    conn.disconnect();
+                    conn = null;
+                    if (location == null || location.trim().isEmpty()) {
+                        throw new SecurityException("redirect missing Location header");
+                    }
+                    if (hop == MAX_REDIRECTS) {
+                        throw new Exception("too many redirects");
+                    }
+                    URL nextUrl = new URL(currentUrl, location.trim());
+                    if (!"https".equalsIgnoreCase(nextUrl.getProtocol())) {
+                        part.delete();
+                        throw new SecurityException("insecure redirect blocked");
+                    }
+                    currentUrl = nextUrl;
+                    continue;
+                }
+                break;
+            }
+            if (conn != null && conn.getURL() != null && !"https".equalsIgnoreCase(conn.getURL().getProtocol())) {
+                part.delete();
+                throw new SecurityException("insecure redirect blocked");
+            }
             if (code != 200 && code != 206) throw new Exception("HTTP " + code);
             boolean append = resumeAppends(have, code);
-            if (!append) have = 0; // server ignored the Range: start the file again (never append a whole file)
+            if (code == 206) {
+                String contentRange = conn.getHeaderField("Content-Range");
+                long[] range = parseContentRange(contentRange);
+                if (!append || range == null || range[0] != have || range[2] != size) {
+                    part.delete();
+                    throw new SecurityException("invalid Content-Range: " + contentRange);
+                }
+            } else {
+                append = false;
+                have = 0; // HTTP 200: restart .part from byte 0 (never append a full body)
+            }
             long body = conn.getContentLengthLong();
             long total = body > 0 ? body + have : size;
             try (InputStream in = conn.getInputStream(); FileOutputStream out = new FileOutputStream(part, append)) {
@@ -151,11 +269,11 @@ final class AppUpdater {
             }
             state = "verifying";
             emit(ctx);
-            if (size > 0 && part.length() != size) {
+            if (part.length() != size) {
                 part.delete();
                 throw new Exception("size " + part.length() + " != " + size);
             }
-            if (sha512 != null && !sha512.isEmpty() && !sha512.equals(sha512Base64(part))) {
+            if (!sha512.equals(sha512Base64(part))) {
                 part.delete();
                 throw new SecurityException("sha512 mismatch");
             }
@@ -178,7 +296,7 @@ final class AppUpdater {
         }
     }
 
-    /** HTTP Range guard (Rule 12.3): only a 206 answer to a Range request continues the .part file. */
+    /** HTTP Range guard: only a 206 answer to a Range request continues the .part file. */
     static boolean resumeAppends(long have, int code) {
         return have > 0 && code == 206;
     }
@@ -191,8 +309,15 @@ final class AppUpdater {
         if (f == null || !f.exists()) throw new IllegalStateException("NO_UPDATE_FILE");
         if (!canInstall(ctx)) throw new IllegalStateException("PERMISSION_NEEDED");
         String expected = p.getString("expected_sha512", "");
-        if (!expected.isEmpty() && !expected.equals(sha512Base64(f))) { // re-hash right before use (Rule 12.9)
+        if (expected == null || expected.trim().isEmpty() || !isValidSha512Base64(expected)) {
             f.delete();
+            p.edit().putString("ready_version", "").commit();
+            throw new SecurityException("missing sha512");
+        }
+        expected = expected.trim();
+        if (!expected.equals(sha512Base64(f))) { // re-hash right before use
+            f.delete();
+            p.edit().putString("ready_version", "").commit();
             throw new SecurityException("sha512 mismatch");
         }
         verifyApk(ctx, f);

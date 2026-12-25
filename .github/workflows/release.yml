@@ -17,7 +17,7 @@ on:
         default: 'dev-build'
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: mobile-release
@@ -38,6 +38,17 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
+      - name: Resolve & Validate Release Tag
+        id: rel_tag
+        env:
+          IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
+          PRERELEASE: ${{ inputs.prerelease }}
+          DISPATCH_TAG: ${{ inputs.release_tag }}
+        run: |
+          TARGET_TAG="$(node .github/validate-release-tag.js)"
+          echo "target_tag=$TARGET_TAG" >> "$GITHUB_OUTPUT"
+          echo "Validated release tag: $TARGET_TAG"
+
       - name: Setup Java JDK
         uses: actions/setup-java@v4
         with:
@@ -46,7 +57,7 @@ jobs:
           cache: 'gradle'
 
       - name: Install Dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Stamp Build Info & Build Web Bundle
         run: |
@@ -57,35 +68,47 @@ jobs:
         run: npx cap sync android
 
       - name: Decode Release Keystore
-        if: env.RELEASE_KEYSTORE_BASE64 != ''
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
         run: |
-          echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > android/eclipse-release.jks
+          if [ -z "$RELEASE_KEYSTORE_BASE64" ]; then
+            echo "::error::Missing required secret RELEASE_KEYSTORE_BASE64"
+            exit 1
+          fi
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d > android/eclipse-release.jks
+          if [ ! -s android/eclipse-release.jks ]; then
+            echo "::error::Decoded release keystore android/eclipse-release.jks is empty"
+            exit 1
+          fi
 
       - name: Build Android Release APK
+        env:
+          ECLIPSE_KEYSTORE_PASSWORD: ${{ secrets.ECLIPSE_KEYSTORE_PASSWORD }}
+          ECLIPSE_KEY_PASSWORD: ${{ secrets.ECLIPSE_KEY_PASSWORD }}
+          ECLIPSE_KEY_ALIAS: ${{ secrets.ECLIPSE_KEY_ALIAS }}
         run: |
+          for var in ECLIPSE_KEYSTORE_PASSWORD ECLIPSE_KEY_PASSWORD ECLIPSE_KEY_ALIAS; do
+            if [ -z "${!var}" ]; then
+              echo "::error::Missing required secret $var"
+              exit 1
+            fi
+          done
           export ECLIPSE_VERSION_NAME="$(node -p "require('./package.json').version")"
-          export ECLIPSE_VERSION_CODE="$(node -e "const v=require('./package.json').version.split('.').map(Number);console.log(v[0]*10000+v[1]*100+v[2])")"
+          export ECLIPSE_VERSION_CODE="$(node -e "const m=require('./package.json').version.match(/^(\d+)\.(\d+)\.(\d+)/); if(!m) process.exit(1); const maj=+m[1],min=+m[2],pat=+m[3]; if(min>=100||pat>=100) process.exit(1); console.log(maj*10000+min*100+pat)")"
           export ECLIPSE_KEYSTORE="$(pwd)/android/eclipse-release.jks"
-          export ECLIPSE_KEYSTORE_PASSWORD="eclipse123"
-          export ECLIPSE_KEY_PASSWORD="eclipse123"
-          export ECLIPSE_KEY_ALIAS="eclipse"
+          if [ ! -s "$ECLIPSE_KEYSTORE" ]; then
+            echo "::error::Missing or empty release keystore at $ECLIPSE_KEYSTORE"
+            exit 1
+          fi
           cd android
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
 
       - name: Prepare APK Asset
+        env:
+          TARGET_TAG: ${{ steps.rel_tag.outputs.target_tag }}
         run: |
           mkdir -p build-artifacts
-          TAG_VER="${GITHUB_REF_NAME}"
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG_VER="${{ inputs.release_tag }}"
-          fi
-          if [ -z "$TAG_VER" ] || [ "$TAG_VER" = "main" ] || [ "$TAG_VER" = "dev" ]; then
-            TAG_VER="v$(node -p "require('./package.json').version")"
-          fi
-
           echo "Searching for APKs..."
           find android/app/build/outputs/apk -type f -name "*.apk"
 
@@ -97,12 +120,12 @@ jobs:
           VIVO_APK=$(find android/app/build/outputs/apk -type f -name "*vivo*release*.apk" | head -n 1)
 
           if [ -n "$STD_APK" ]; then
-            cp "$STD_APK" "build-artifacts/Eclipse-${TAG_VER}.apk"
+            cp "$STD_APK" "build-artifacts/Eclipse-${TARGET_TAG}.apk"
             cp "$STD_APK" "build-artifacts/Eclipse.apk"
           fi
 
           if [ -n "$VIVO_APK" ]; then
-            cp "$VIVO_APK" "build-artifacts/Eclipse-${TAG_VER}-vivo.apk"
+            cp "$VIVO_APK" "build-artifacts/Eclipse-${TARGET_TAG}-vivo.apk"
             cp "$VIVO_APK" "build-artifacts/Eclipse-vivo.apk"
           fi
 
@@ -113,6 +136,10 @@ jobs:
         with:
           name: Eclipse-apk
           path: build-artifacts/*.apk
+
+      - name: Cleanup Decoded Keystore
+        if: always()
+        run: rm -f android/eclipse-release.jks
 
   build-ipa:
     runs-on: macos-15-intel
@@ -128,6 +155,17 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
+      - name: Resolve & Validate Release Tag
+        id: rel_tag
+        env:
+          IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
+          PRERELEASE: ${{ inputs.prerelease }}
+          DISPATCH_TAG: ${{ inputs.release_tag }}
+        run: |
+          TARGET_TAG="$(node .github/validate-release-tag.js)"
+          echo "target_tag=$TARGET_TAG" >> "$GITHUB_OUTPUT"
+          echo "Validated release tag: $TARGET_TAG"
+
       - name: Install Dependencies
         run: npm ci --no-audit --no-fund
 
@@ -141,6 +179,8 @@ jobs:
 
       - name: Compile iOS (unsigned)
         run: |
+          IOS_VERSION="$(node -p "require('./package.json').version")"
+          IOS_BUILD="$(node -e "const m=require('./package.json').version.match(/^(\d+)\.(\d+)\.(\d+)/); if(!m) process.exit(1); const maj=+m[1],min=+m[2],pat=+m[3]; if(min>=100||pat>=100) process.exit(1); console.log(maj*10000+min*100+pat)")"
           xcodebuild -quiet \
             -project ios/App/App.xcodeproj \
             -scheme App \
@@ -149,23 +189,18 @@ jobs:
             -destination 'generic/platform=iOS' \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            MARKETING_VERSION="$(node -p "require('./package.json').version")" \
-            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            MARKETING_VERSION="$IOS_VERSION" \
+            CURRENT_PROJECT_VERSION="$IOS_BUILD" \
             build
 
       - name: Package Eclipse.ipa
+        env:
+          TARGET_TAG: ${{ steps.rel_tag.outputs.target_tag }}
         run: |
           mkdir -p Payload build-artifacts
           cp -R build/Build/Products/Release-iphoneos/App.app Payload/
-          TAG_VER="${GITHUB_REF_NAME}"
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG_VER="${{ inputs.release_tag }}"
-          fi
-          if [ -z "$TAG_VER" ] || [ "$TAG_VER" = "main" ] || [ "$TAG_VER" = "dev" ]; then
-            TAG_VER="v$(node -p "require('./package.json').version")"
-          fi
-          zip -qry "build-artifacts/Eclipse-${TAG_VER}.ipa" Payload
-          cp "build-artifacts/Eclipse-${TAG_VER}.ipa" "build-artifacts/Eclipse.ipa"
+          zip -qry "build-artifacts/Eclipse-${TARGET_TAG}.ipa" Payload
+          cp "build-artifacts/Eclipse-${TARGET_TAG}.ipa" "build-artifacts/Eclipse.ipa"
           ls -lh build-artifacts/
 
       - name: Write SideStore / AltStore source
@@ -173,8 +208,10 @@ jobs:
           RUN: ${{ github.run_number }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
-          TAG: ${{ github.ref_name }}
-        run: node .github/sidestore-source.js || true
+          IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
+          PRERELEASE: ${{ inputs.prerelease }}
+          TAG: ${{ steps.rel_tag.outputs.target_tag }}
+        run: node .github/sidestore-source.js
 
       - name: Upload IPA Artifact
         uses: actions/upload-artifact@v4
@@ -185,6 +222,8 @@ jobs:
   publish-release:
     needs: [build-apk, build-ipa]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -197,51 +236,121 @@ jobs:
           path: release-assets
           merge-multiple: true
 
+      - name: Prepare Release Tag & Title
+        id: rel_meta
+        env:
+          IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
+          PRERELEASE: ${{ inputs.prerelease }}
+          DISPATCH_TAG: ${{ inputs.release_tag }}
+        run: |
+          TARGET_TAG="$(node .github/validate-release-tag.js)"
+          IS_PRERELEASE="false"
+          if [ "$IS_DISPATCH" = "true" ] && [ "$PRERELEASE" = "true" ]; then
+            IS_PRERELEASE="true"
+          fi
+          echo "target_tag=$TARGET_TAG" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
+          echo "Release Meta: Tag = $TARGET_TAG, Prerelease = $IS_PRERELEASE"
+
+      - name: Prepare Release Notes
+        id: release_notes
+        run: |
+          ls -la release-assets/
+          node -e '
+            const fs = require("fs");
+            const crypto = require("crypto");
+            const { execFileSync } = require("child_process");
+
+            let prevTag = "";
+            try {
+              prevTag = execFileSync("git", ["describe", "--tags", "--abbrev=0", "HEAD^"], {
+                encoding: "utf8",
+                stdio: ["ignore", "pipe", "ignore"],
+              }).trim();
+            } catch {
+              prevTag = "";
+            }
+
+            const args = prevTag
+              ? ["log", `${prevTag}..HEAD`, "--pretty=format:* %s", "--reverse"]
+              : ["log", "-n", "10", "--pretty=format:* %s", "--reverse"];
+            const notes = execFileSync("git", args, { encoding: "utf8" });
+
+            let delim = `EOF_${crypto.randomBytes(16).toString("hex")}`;
+            while (notes.includes(delim)) {
+              delim = `EOF_${crypto.randomBytes(16).toString("hex")}`;
+            }
+
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `NOTES<<${delim}\n${notes}\n${delim}\n`);
+          '
+
       - name: Generate Auto-Updater latest.json Manifest
+        env:
+          TARGET_TAG: ${{ steps.rel_meta.outputs.target_tag }}
+          IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
+          PRERELEASE: ${{ inputs.prerelease }}
+          RELEASE_NOTES: ${{ steps.release_notes.outputs.NOTES }}
         run: |
           cd release-assets
           node -e '
             const fs = require("fs");
             const crypto = require("crypto");
             const pkg = require("../package.json");
+            const { validateReleaseTag } = require("../.github/validate-release-tag.js");
 
-            const hashFile = (p) => {
-              if (!fs.existsSync(p)) return "";
-              return crypto.createHash("sha512").update(fs.readFileSync(p)).digest("base64");
-            };
-            const sizeFile = (p) => fs.existsSync(p) ? fs.statSync(p).size : 0;
-
-            let tag = process.env.GITHUB_REF_NAME;
-            if (process.env.IS_DISPATCH === "true") {
-              tag = process.env.DISPATCH_TAG;
+            const m = String(pkg.version || "").match(/^(\d+)\.(\d+)\.(\d+)/);
+            if (!m) throw new Error(`Invalid package.json version: ${pkg.version}`);
+            const maj = Number(m[1]), min = Number(m[2]), pat = Number(m[3]);
+            if (min >= 100 || pat >= 100) {
+              throw new Error(`Invalid version components for versionCode: ${pkg.version}`);
             }
-            if (!tag || tag === "main" || tag === "dev") tag = "v" + pkg.version;
 
-            const baseUrl = `https://github.com/${process.env.GITHUB_REPOSITORY}/releases/download/${tag}`;
+            const requireAsset = (candidates) => {
+              const found = candidates.find((p) => fs.existsSync(p) && fs.statSync(p).size > 0);
+              if (!found) throw new Error(`Missing or empty release asset: ${candidates.join(" or ")}`);
+              return found;
+            };
+            const hashFile = (p) => crypto.createHash("sha512").update(fs.readFileSync(p)).digest("base64");
+            const sizeFile = (p) => fs.statSync(p).size;
+
+            const tag = validateReleaseTag({
+              rawTag: process.env.TARGET_TAG,
+              isDispatch: process.env.IS_DISPATCH === "true",
+              prerelease: process.env.PRERELEASE === "true",
+              pkgVersion: pkg.version,
+            });
+            const repo = process.env.GITHUB_REPOSITORY;
+            if (!repo) throw new Error("Missing GITHUB_REPOSITORY");
+
+            const baseUrl = `https://github.com/${repo}/releases/download/${tag}`;
+            const pageUrl = `https://github.com/${repo}/releases/tag/${tag}`;
             const stdApkName = `Eclipse-${tag}.apk`;
             const vivoApkName = `Eclipse-${tag}-vivo.apk`;
+            const stdFile = requireAsset(["Eclipse.apk", stdApkName]);
+            const vivoFile = requireAsset(["Eclipse-vivo.apk", vivoApkName]);
 
-            const [maj, min, pat] = pkg.version.split(".").map(Number);
             const manifest = {
               version: pkg.version,
               versionCode: maj * 10000 + min * 100 + pat,
               minSupportedVersion: "1.0.0",
               releaseDate: new Date().toISOString(),
+              page: pageUrl,
+              notes: (process.env.RELEASE_NOTES || "").trim(),
               blocked: [],
               packages: {
                 standard: {
                   packageName: "com.valzevox.eclipsemobile",
                   url: `${baseUrl}/Eclipse.apk`,
                   fallbackUrl: `${baseUrl}/${stdApkName}`,
-                  sha512: hashFile(fs.existsSync("Eclipse.apk") ? "Eclipse.apk" : stdApkName),
-                  size: sizeFile(fs.existsSync("Eclipse.apk") ? "Eclipse.apk" : stdApkName)
+                  sha512: hashFile(stdFile),
+                  size: sizeFile(stdFile)
                 },
                 vivo: {
                   packageName: "com.spotify.music",
                   url: `${baseUrl}/Eclipse-vivo.apk`,
                   fallbackUrl: `${baseUrl}/${vivoApkName}`,
-                  sha512: hashFile(fs.existsSync("Eclipse-vivo.apk") ? "Eclipse-vivo.apk" : vivoApkName),
-                  size: sizeFile(fs.existsSync("Eclipse-vivo.apk") ? "Eclipse-vivo.apk" : vivoApkName)
+                  sha512: hashFile(vivoFile),
+                  size: sizeFile(vivoFile)
                 }
               }
             };
@@ -249,48 +358,6 @@ jobs:
             console.log("Generated latest.json successfully:");
             console.log(fs.readFileSync("latest.json", "utf8"));
           '
-        env:
-          IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
-          DISPATCH_TAG: ${{ inputs.release_tag }}
-
-      - name: Prepare Release Tag & Title
-        id: rel_meta
-        run: |
-          TARGET_TAG="${GITHUB_REF_NAME}"
-          IS_PRERELEASE="false"
-
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TARGET_TAG="${{ inputs.release_tag }}"
-            if [ "${{ inputs.prerelease }}" = "true" ]; then
-              IS_PRERELEASE="true"
-            fi
-          elif [[ "$TARGET_TAG" == *"dev"* ]] || [[ "$TARGET_TAG" == *"alpha"* ]] || [[ "$TARGET_TAG" == *"beta"* ]]; then
-            IS_PRERELEASE="true"
-          fi
-
-          if [ -z "$TARGET_TAG" ] || [ "$TARGET_TAG" = "main" ] || [ "$TARGET_TAG" = "dev" ]; then
-            TARGET_TAG="v$(node -p "require('./package.json').version")"
-          fi
-
-          echo "target_tag=$TARGET_TAG" >> $GITHUB_OUTPUT
-          echo "is_prerelease=$IS_PRERELEASE" >> $GITHUB_OUTPUT
-
-          echo "Release Meta: Tag = $TARGET_TAG, Prerelease = $IS_PRERELEASE"
-
-      - name: Prepare Release Notes
-        id: release_notes
-        run: |
-          ls -la release-assets/
-          NOTES=""
-          PREV_TAG=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
-          if [ -n "$PREV_TAG" ]; then
-            NOTES=$(git log "$PREV_TAG..HEAD" --pretty=format:"* %s" --reverse)
-          else
-            NOTES=$(git log -n 10 --pretty=format:"* %s" --reverse)
-          fi
-          echo "NOTES<<EOF" >> $GITHUB_OUTPUT
-          echo "$NOTES" >> $GITHUB_OUTPUT
-          echo "EOF" >> $GITHUB_OUTPUT
 
       - name: Upload or Replace GitHub Release Asset
         uses: softprops/action-gh-release@v2
@@ -298,5 +365,7 @@ jobs:
           tag_name: ${{ steps.rel_meta.outputs.target_tag }}
           name: ${{ steps.rel_meta.outputs.target_tag }}
           body: ${{ steps.release_notes.outputs.NOTES }}
+          draft: true
           prerelease: ${{ steps.rel_meta.outputs.is_prerelease == 'true' }}
+          make_latest: 'false'
           files: release-assets/*

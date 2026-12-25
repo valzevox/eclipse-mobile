@@ -135,15 +135,26 @@ module.exports = function mediaControls() {
     // App update (AppUpdater.java): background download with a notification, installer opened only from a tap.
     updater: {
       status: () => plugin.updateStatus().catch(() => null),
-      start: (opts) => plugin.startUpdate(opts),
+      start: (opts) => {
+        const o = opts || {};
+        return plugin.startUpdate({
+          url: o.url,
+          sha512: o.sha512,
+          version: o.version,
+          size: o.size,
+        });
+      },
       install: () => plugin.installUpdate(),
       openPermission: () => plugin.openInstallPermission(),
       onState: (fn) => (plugin.addListener ? plugin.addListener('updateState', fn) : null),
     },
-    installApk: (filePath) => plugin.installApk({ filePath }).catch((e) => {
-      console.warn('installApk failed', e);
-      if (/^https?:\/\//i.test(filePath)) location.href = filePath;
-    }),
+    installApk: (filePath, opts) => {
+      const o = opts || {};
+      return plugin.installApk({ filePath, sha512: o.sha512 || '' }).catch((e) => {
+        console.warn('installApk failed', e);
+        throw e;
+      });
+    },
   };
   const ASKED = 'eclipse_bg_asked';
   // Android 13+ shows an app's notifications only once it asked for them; many phones hide the playback notification

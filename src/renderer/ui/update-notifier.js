@@ -124,6 +124,7 @@
           fallbackUrl: entry.fallbackUrl || entry.url,
           assetName: entry.assetName || '',
           sha512: entry.sha512 || '',
+          size: entry.size || 0,
           flavorKey: flavor
         };
       }
@@ -451,11 +452,39 @@
   let nativeWanted = null; // update the user asked for: started again once the permission is granted
   let nativeSubscribed = false;
 
+  function formatNativeFailure(err) {
+    const errMsg = String(err || 'Tải không thành công');
+    if (errMsg.includes('PERMISSION_NEEDED')) {
+      return 'Vui lòng cho phép "Cài ứng dụng không rõ nguồn", rồi bấm Thử lại.';
+    }
+    if (errMsg.includes('PLAYBACK_ACTIVE')) {
+      return 'Vui lòng tạm dừng phát nhạc trước khi cài đặt.';
+    }
+    return 'Cập nhật thất bại: ' + errMsg;
+  }
+
   function paintNative(st) {
-    const flow = window.EclipseUpdateFlow;
-    if (!nativeUi || !flow || !document.body.contains(nativeUi.goBtn)) return null;
-    const v = flow.updateStep(st);
+    if (!nativeUi || !document.body.contains(nativeUi.goBtn)) return null;
     const u = nativeUi;
+    if (st && st.state === 'failed') {
+      const msg = formatNativeFailure(st.error);
+      u.goBtn.textContent = 'Thử lại';
+      u.goBtn.disabled = false;
+      u.goBtn.style.opacity = '1';
+      u.goBtn.dataset.step = 'download';
+      if (u.laterBtn) {
+        u.laterBtn.textContent = 'Later';
+        u.laterBtn.style.display = 'inline-block';
+      }
+      if (u.progWrap) u.progWrap.style.display = 'flex';
+      if (u.statusTxt) u.statusTxt.textContent = msg;
+      if (u.pctTxt) u.pctTxt.textContent = '';
+      if (u.bar) u.bar.style.width = '0%';
+      return { step: 'download', button: 'Thử lại', busy: false, percent: 0, text: msg };
+    }
+    const flow = window.EclipseUpdateFlow;
+    if (!flow) return null;
+    const v = flow.updateStep(st);
     u.goBtn.textContent = v.button;
     u.goBtn.disabled = v.busy && v.step === 'verifying';
     u.goBtn.style.opacity = u.goBtn.disabled ? '0.5' : '1';
@@ -465,7 +494,7 @@
       u.laterBtn.style.display = 'inline-block';
     }
     if (v.text || v.busy) {
-      u.progWrap.style.display = 'flex';
+      if (u.progWrap) u.progWrap.style.display = 'flex';
       if (u.statusTxt) u.statusTxt.textContent = v.text;
       if (u.pctTxt) u.pctTxt.textContent = (v.busy || v.step === 'install') ? v.percent + '%' : '';
       if (u.bar) u.bar.style.width = v.percent + '%';
@@ -476,6 +505,7 @@
   function onNativeState(st) {
     if (st && st.state === 'ready') persistPlaybackState(); // saved (commit) as soon as the file is ready
     if (st && st.state === 'ready') setStatus('Eclipse v' + (st.version || '') + ' sẵn sàng để cài', current);
+    if (st && st.state === 'failed') setStatus(formatNativeFailure(st.error), current);
     paintNative(st);
   }
 
@@ -595,6 +625,8 @@
         version: manifest.version,
         flavor: env.flavor,
         assetName: pkg.assetName,
+        sha512: pkg.sha512,
+        size: pkg.size || 0,
         notes: '### Cảnh Báo Bản Thu Hồi\nPhiên bản hiện tại gặp lỗi nghiêm trọng đã bị thu hồi. Vui lòng cập nhật bản vá ngay.',
         url: targetUrl,
         page: manifest.page
@@ -602,13 +634,16 @@
       return;
     }
 
-    // 2. Check if current version is below minSupported
-    if (manifest.minSupported && isNewerVer(manifest.minSupported, CURRENT_VER)) {
+    // 2. Check if current version is below minSupportedVersion
+    const minSupported = manifest.minSupportedVersion || manifest.minSupported;
+    if (minSupported && isNewerVer(minSupported, CURRENT_VER)) {
       setStatus('Bản v' + CURRENT_VER + ' hết hạn hỗ trợ');
       showUpdateModal({
         version: manifest.version,
         flavor: env.flavor,
         assetName: pkg.assetName,
+        sha512: pkg.sha512,
+        size: pkg.size || 0,
         notes: '### Yêu Cầu Cập Nhật\nPhiên bản hiện tại đã ngừng hỗ trợ. Vui lòng nâng cấp lên phiên bản mới nhất.',
         url: targetUrl,
         page: manifest.page
@@ -653,7 +688,7 @@
   }
 
   if (checkBtn) checkBtn.addEventListener('click', () => (current ? showUpdateModal(current) : check(true)));
-  if (statusEl) setStatus('Eclipse v' + CURRENT_VER + ' &bull; Checks for updates automatically');
+  if (statusEl) setStatus('Eclipse v' + CURRENT_VER + ' • Checks for updates automatically');
 
   // "Just Updated" modal on fresh launch
   const lastSeenVer = store.get('eclipse_last_seen_version');

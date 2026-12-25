@@ -51,7 +51,7 @@
         android:layout_width="36dp"
         android:layout_height="36dp"
         android:background="@android:color/transparent"
-        android:text="\u23EE"
+        android:text="&#x23EE;"
         android:textColor="#FFFFFFFF"
         android:textSize="15sp" />
 
@@ -60,7 +60,7 @@
         android:layout_width="40dp"
         android:layout_height="40dp"
         android:background="@android:color/transparent"
-        android:text="\u25B6"
+        android:text="&#x25B6;"
         android:textColor="#FFFFFFFF"
         android:textSize="17sp" />
 
@@ -69,7 +69,7 @@
         android:layout_width="36dp"
         android:layout_height="36dp"
         android:background="@android:color/transparent"
-        android:text="\u23ED"
+        android:text="&#x23ED;"
         android:textColor="#FFFFFFFF"
         android:textSize="15sp" />
 
