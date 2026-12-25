@@ -6,6 +6,9 @@
   let CURRENT_VER = String(build.version || '1.0.50').replace(/^v/i, '');
   const CHECK_MIN_INTERVAL = 3 * 3600 * 1000; // 3 hours minimum check on resume
   const SNOOZE = 24 * 3600 * 1000;
+  const UNIVERSAL_PACKAGE_ID = 'com.valzevox.eclipsemobile';
+  const LEGACY_VIVO_PACKAGE_ID = 'com.spotify.music';
+  const MIGRATION_GUIDE_URL = 'https://github.com/' + REPO + '/blob/main/docs/release/universal-apk-migration-v1.3.0.md';
 
   let cachedEnv = null;
   async function resolveAppEnvironment() {
@@ -15,7 +18,7 @@
       : /iphone|ipad|ipod/i.test(navigator.userAgent);
 
     let packageName = '';
-    let flavor = localStorage.getItem('eclipse_installed_flavor') || '';
+    let flavor = '';
     let vendor = 'generic';
     let manufacturer = '';
     let brand = '';
@@ -27,8 +30,7 @@
       if (window.EclipseNative && typeof window.EclipseNative.getAppEnvironment === 'function') {
         const env = await window.EclipseNative.getAppEnvironment();
         if (env && typeof env === 'object') {
-          if (env.packageName) packageName = String(env.packageName);
-          if (env.flavor) flavor = String(env.flavor);
+          if (env.packageName) packageName = String(env.packageName).trim();
           if (env.vendor) vendor = String(env.vendor);
           if (env.manufacturer) manufacturer = String(env.manufacturer);
           if (env.brand) brand = String(env.brand);
@@ -44,7 +46,7 @@
         const capApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
         if (capApp && typeof capApp.getInfo === 'function') {
           const info = await capApp.getInfo();
-          if (info && info.id) packageName = String(info.id);
+          if (info && info.id) packageName = String(info.id).trim();
           if (info && info.version && !nativeVer) nativeVer = String(info.version).replace(/^v/i, '');
         }
       } catch (_) {}
@@ -54,37 +56,49 @@
     if (!packageName && window.EclipseNative && typeof window.EclipseNative.islandState === 'function') {
       try {
         const st = await window.EclipseNative.islandState();
-        if (st && st.packageName) packageName = String(st.packageName);
-        if (st && st.flavor && !flavor) flavor = String(st.flavor);
+        if (st && st.packageName) packageName = String(st.packageName).trim();
         if (st && st.vendor && vendor === 'generic') vendor = String(st.vendor);
       } catch (_) {}
     }
 
-    // 4. Derive flavor deterministically from installed packageName first (prevents signature/applicationId mismatch)
+    // 4. Derive package status deterministically from installed packageName (never trust stale localStorage flavor)
+    let legacyVivo = false;
+    let unsupportedPackage = false;
     if (isIOS) {
       flavor = 'ios';
-    } else if (packageName === 'com.spotify.music' || packageName.toLowerCase().includes('vivo')) {
-      flavor = 'vivo';
-    } else if (packageName.includes('eclipsemobile') || packageName.includes('muriel')) {
-      flavor = 'standard';
-    } else if (!flavor) {
-      const prevPattern = localStorage.getItem('eclipse_installed_asset_pattern');
-      flavor = prevPattern === 'vivo' ? 'vivo' : 'standard';
+      packageName = packageName || UNIVERSAL_PACKAGE_ID;
+    } else if (packageName === LEGACY_VIVO_PACKAGE_ID) {
+      flavor = 'legacy-vivo';
+      legacyVivo = true;
+      unsupportedPackage = true;
+    } else if (packageName === UNIVERSAL_PACKAGE_ID) {
+      flavor = 'universal';
+    } else if (packageName) {
+      flavor = 'unsupported';
+      legacyVivo = packageName.toLowerCase().includes('vivo');
+      unsupportedPackage = true;
+    } else {
+      flavor = 'unknown';
+      unsupportedPackage = true;
     }
 
     if (nativeVer && /^\d+\.\d+\.\d+/.test(nativeVer) && isNewerVer(nativeVer, CURRENT_VER)) {
       CURRENT_VER = nativeVer;
     }
 
-    try {
-      localStorage.setItem('eclipse_installed_flavor', flavor);
-      localStorage.setItem('eclipse_installed_asset_pattern', flavor);
-    } catch (_) {}
+    if (!unsupportedPackage && (flavor === 'universal' || flavor === 'ios')) {
+      try {
+        localStorage.setItem('eclipse_installed_flavor', flavor);
+        localStorage.setItem('eclipse_installed_asset_pattern', flavor);
+      } catch (_) {}
+    }
 
     cachedEnv = {
       isIOS,
-      packageName: packageName || (flavor === 'vivo' ? 'com.spotify.music' : 'com.valzevox.eclipsemobile'),
+      packageName,
       flavor,
+      legacyVivo,
+      unsupportedPackage,
       vendor,
       manufacturer,
       brand,
@@ -93,75 +107,160 @@
     return cachedEnv;
   }
 
+  function makeLegacyVivoResult() {
+    return {
+      url: '',
+      fallbackUrl: '',
+      assetName: '',
+      sha512: '',
+      size: 0,
+      packageName: '',
+      flavorKey: 'legacy-vivo',
+      legacyVivo: true,
+      unsupportedPackage: true,
+      reason: 'legacy_vivo_package',
+      migrationUrl: MIGRATION_GUIDE_URL,
+      message: 'Phiên bản Vivo cũ (' + LEGACY_VIVO_PACKAGE_ID + ') không thể cập nhật trực tiếp bằng gói APK Universal (' + UNIVERSAL_PACKAGE_ID + '). Vui lòng sao lưu dữ liệu, gỡ bản cũ, cài bản Universal mới rồi khôi phục dữ liệu theo hướng dẫn chuyển đổi.'
+    };
+  }
+
+  function makeUnsupportedResult(reason, legacyVivo) {
+    return {
+      url: '',
+      fallbackUrl: '',
+      assetName: '',
+      sha512: '',
+      size: 0,
+      packageName: '',
+      flavorKey: legacyVivo ? 'legacy-vivo' : '',
+      legacyVivo: !!legacyVivo,
+      unsupportedPackage: true,
+      reason: reason || 'unsupported_package'
+    };
+  }
+
+  function isValidUniversalEntry(entry) {
+    if (!entry || typeof entry !== 'object' || !entry.url) return false;
+    const urlLower = String(entry.url).toLowerCase();
+    const assetLower = String(entry.assetName || '').toLowerCase();
+    if (urlLower.includes('vivo') || assetLower.includes('vivo')) return false;
+    if (entry.packageName && String(entry.packageName).trim() !== UNIVERSAL_PACKAGE_ID) return false;
+    return true;
+  }
+
   function selectPackageForEnvironment(manifest, env) {
-    if (!manifest) return { url: '', assetName: '', sha512: '' };
-    const flavor = (env && env.flavor) || 'standard';
-    const pkgName = (env && env.packageName) || '';
+    if (!manifest || typeof manifest !== 'object') {
+      return makeUnsupportedResult('missing_manifest', false);
+    }
+    const isIOS = !!(env && env.isIOS);
+    const pkgName = String((env && env.packageName) || '').trim();
+    const envFlavor = String((env && env.flavor) || '').trim().toLowerCase();
     const pkgs = manifest.packages && typeof manifest.packages === 'object' ? manifest.packages : null;
+    const tag = manifest.tag || ('v' + manifest.version);
+
+    if (isIOS || envFlavor === 'ios') {
+      if (pkgs && pkgs.ios && pkgs.ios.url) {
+        if (pkgs.ios.packageName && String(pkgs.ios.packageName).trim() !== UNIVERSAL_PACKAGE_ID) {
+          return makeUnsupportedResult('package_name_mismatch', false);
+        }
+        return {
+          url: pkgs.ios.url,
+          fallbackUrl: pkgs.ios.fallbackUrl || pkgs.ios.url,
+          assetName: pkgs.ios.assetName || '',
+          sha512: pkgs.ios.sha512 || '',
+          size: pkgs.ios.size || 0,
+          packageName: pkgs.ios.packageName || UNIVERSAL_PACKAGE_ID,
+          flavorKey: 'ios',
+          legacyVivo: false,
+          unsupportedPackage: false
+        };
+      }
+      return {
+        url: manifest.page || ('https://github.com/' + REPO + '/releases/tag/' + tag),
+        fallbackUrl: manifest.page || ('https://github.com/' + REPO + '/releases/latest'),
+        assetName: '',
+        sha512: '',
+        size: 0,
+        packageName: UNIVERSAL_PACKAGE_ID,
+        flavorKey: 'ios',
+        legacyVivo: false,
+        unsupportedPackage: false
+      };
+    }
+
+    // Legacy Vivo package ID cannot update in-place with the Universal APK
+    if (pkgName === LEGACY_VIVO_PACKAGE_ID) {
+      return makeLegacyVivoResult();
+    }
+    if (pkgName && pkgName !== UNIVERSAL_PACKAGE_ID) {
+      return makeUnsupportedResult('unsupported_package', pkgName.toLowerCase().includes('vivo'));
+    }
+    if (!pkgName) {
+      if (envFlavor === 'legacy-vivo' || envFlavor === 'vivo' || (env && env.legacyVivo)) {
+        return makeLegacyVivoResult();
+      }
+      return makeUnsupportedResult('missing_package_name', false);
+    }
+    if (env && env.unsupportedPackage) {
+      return makeUnsupportedResult('unsupported_package', !!env.legacyVivo);
+    }
 
     if (pkgs) {
-      // 1. Exact packageName match across manifest.packages
-      if (pkgName) {
-        for (const key of Object.keys(pkgs)) {
-          const entry = pkgs[key];
-          if (entry && entry.packageName && entry.packageName === pkgName && entry.url) {
-            return {
-              url: entry.url,
-              fallbackUrl: entry.fallbackUrl || entry.url,
-              assetName: entry.assetName || '',
-              sha512: entry.sha512 || '',
-              size: entry.size || 0,
-              flavorKey: key
-            };
-          }
-        }
-      }
-      // 2. Exact flavor key match (e.g. 'vivo', 'standard', 'ios')
-      if (pkgs[flavor] && pkgs[flavor].url) {
-        const entry = pkgs[flavor];
+      // 1. Canonical Universal package entry
+      if (pkgs.universal && isValidUniversalEntry(pkgs.universal)) {
+        const entry = pkgs.universal;
         return {
           url: entry.url,
           fallbackUrl: entry.fallbackUrl || entry.url,
           assetName: entry.assetName || '',
           sha512: entry.sha512 || '',
           size: entry.size || 0,
-          flavorKey: flavor
+          packageName: entry.packageName || UNIVERSAL_PACKAGE_ID,
+          flavorKey: 'universal',
+          legacyVivo: false,
+          unsupportedPackage: false
         };
       }
-      // 3. Default to standard package in map
-      if (pkgs.standard && pkgs.standard.url) {
+      // 2. Compatibility alias for legacy manifests (never packages.vivo)
+      if (pkgs.standard && isValidUniversalEntry(pkgs.standard)) {
+        const entry = pkgs.standard;
         return {
-          url: pkgs.standard.url,
-          fallbackUrl: pkgs.standard.fallbackUrl || pkgs.standard.url,
-          assetName: pkgs.standard.assetName || '',
-          sha512: pkgs.standard.sha512 || '',
-          size: pkgs.standard.size || 0,
-          flavorKey: 'standard'
+          url: entry.url,
+          fallbackUrl: entry.fallbackUrl || entry.url,
+          assetName: entry.assetName || '',
+          sha512: entry.sha512 || '',
+          size: entry.size || 0,
+          packageName: entry.packageName || UNIVERSAL_PACKAGE_ID,
+          flavorKey: 'standard',
+          legacyVivo: false,
+          unsupportedPackage: false
         };
       }
+      // Fail closed when manifest.packages has no valid Universal package (never select packages.vivo)
+      return makeUnsupportedResult('no_universal_package', false);
     }
 
-    // Legacy single-url manifest fallback: ensure we never feed a vivo APK to standard or vice-versa
-    const tag = manifest.tag || ('v' + manifest.version);
-    if (flavor === 'vivo') {
-      return {
-        url: 'https://github.com/' + REPO + '/releases/download/' + tag + '/Eclipse-' + tag + '-vivo.apk',
-        fallbackUrl: 'https://github.com/' + REPO + '/releases/latest/download/Eclipse-vivo.apk',
-        assetName: 'Eclipse-' + tag + '-vivo.apk',
-        sha512: '',
-        flavorKey: 'vivo'
-      };
+    // Legacy single-url manifest fallback: accept only non-vivo URL matching canonical package ID
+    const rawUrl = String(manifest.url || '').trim();
+    if (!rawUrl) {
+      return makeUnsupportedResult('no_universal_package', false);
     }
-    const rawUrl = String(manifest.url || '');
-    const safeStandardUrl = (rawUrl && !rawUrl.toLowerCase().includes('vivo'))
-      ? rawUrl
-      : ('https://github.com/' + REPO + '/releases/download/' + tag + '/Eclipse-' + tag + '.apk');
+    if (rawUrl.toLowerCase().includes('vivo')) {
+      return makeUnsupportedResult('invalid_universal_url', false);
+    }
+    if (manifest.packageName && String(manifest.packageName).trim() !== UNIVERSAL_PACKAGE_ID) {
+      return makeUnsupportedResult('package_name_mismatch', false);
+    }
     return {
-      url: safeStandardUrl,
+      url: rawUrl,
       fallbackUrl: 'https://github.com/' + REPO + '/releases/latest/download/Eclipse.apk',
-      assetName: 'Eclipse-' + tag + '.apk',
+      assetName: manifest.assetName || ('Eclipse-' + tag + '.apk'),
       sha512: manifest.sha512 || '',
-      flavorKey: 'standard'
+      size: manifest.size || 0,
+      packageName: UNIVERSAL_PACKAGE_ID,
+      flavorKey: 'universal',
+      legacyVivo: false,
+      unsupportedPackage: false
     };
   }
 
@@ -274,32 +373,44 @@
         const remoteVer = verMatch ? verMatch[1] : tag.replace(/^v/i, '');
         const assets = Array.isArray(rel.assets) ? rel.assets : [];
         const isApk = (a) => a && typeof a.name === 'string' && a.name.toLowerCase().endsWith('.apk');
-        const isVivo = (a) => isApk(a) && a.name.toLowerCase().includes('vivo');
-        const isStandard = (a) => isApk(a) && !a.name.toLowerCase().includes('vivo');
+        const isUniversalApk = (a) => isApk(a)
+          && !a.name.toLowerCase().includes('vivo')
+          && typeof a.browser_download_url === 'string'
+          && !!a.browser_download_url
+          && !a.browser_download_url.toLowerCase().includes('vivo');
 
-        const stdAsset = assets.find((a) => isStandard(a) && a.name.includes(remoteVer)) || assets.find(isStandard);
-        const vivoAsset = assets.find((a) => isVivo(a) && a.name.includes(remoteVer)) || assets.find(isVivo);
-        const stdUrl = stdAsset ? stdAsset.browser_download_url : ('https://github.com/' + REPO + '/releases/download/' + tag + '/Eclipse-' + tag + '.apk');
-        const vivoUrl = vivoAsset ? vivoAsset.browser_download_url : ('https://github.com/' + REPO + '/releases/download/' + tag + '/Eclipse-' + tag + '-vivo.apk');
+        const universalAsset = assets.find((a) => isUniversalApk(a) && a.name.includes(remoteVer)) || assets.find(isUniversalApk);
+        if (!universalAsset) {
+          return {
+            version: remoteVer,
+            tag: tag,
+            notes: rel.body || '',
+            url: '',
+            packages: {},
+            page: rel.html_url || ('https://github.com/' + REPO + '/releases/tag/' + tag),
+            blocked: [],
+            minSupported: '0.0.0'
+          };
+        }
+
+        const universalUrl = universalAsset.browser_download_url;
+        const universalPkg = {
+          packageName: UNIVERSAL_PACKAGE_ID,
+          assetName: universalAsset.name,
+          url: universalUrl,
+          fallbackUrl: 'https://github.com/' + REPO + '/releases/latest/download/Eclipse.apk',
+          sha512: '',
+          size: Number.isFinite(universalAsset.size) ? universalAsset.size : 0
+        };
 
         return {
           version: remoteVer,
           tag: tag,
           notes: rel.body || '',
-          url: stdUrl,
+          url: universalUrl,
           packages: {
-            standard: {
-              packageName: 'com.valzevox.eclipsemobile',
-              assetName: stdAsset ? stdAsset.name : ('Eclipse-' + tag + '.apk'),
-              url: stdUrl,
-              fallbackUrl: 'https://github.com/' + REPO + '/releases/latest/download/Eclipse.apk'
-            },
-            vivo: {
-              packageName: 'com.spotify.music',
-              assetName: vivoAsset ? vivoAsset.name : ('Eclipse-' + tag + '-vivo.apk'),
-              url: vivoUrl,
-              fallbackUrl: 'https://github.com/' + REPO + '/releases/latest/download/Eclipse-vivo.apk'
-            }
+            universal: universalPkg,
+            standard: Object.assign({}, universalPkg)
           },
           page: rel.html_url || ('https://github.com/' + REPO + '/releases/tag/' + tag),
           blocked: [],
@@ -358,11 +469,15 @@
     const isBlocked = !!options.isBlocked;
     const isMandatory = !!options.isMandatory;
     const isNoSafeTarget = !!options.isNoSafeTarget;
+    const isLegacyVivo = !!options.isLegacyVivo;
+    const isUnsupportedPackage = !!options.isUnsupportedPackage;
 
     let title = "Update Available";
-    const flavorLabel = update.flavor === 'vivo'
-      ? 'vivo / iQOO OriginOS Edition'
-      : (update.flavor === 'ios' ? 'iOS Edition' : 'Standard Android Edition');
+    const flavorLabel = update.flavor === 'ios'
+      ? 'iOS Edition'
+      : ((update.flavor === 'legacy-vivo' || update.flavor === 'vivo')
+        ? 'Legacy Vivo Edition'
+        : 'Universal Android Edition');
     let subtitle = "Eclipse v" + update.version + " &bull; " + flavorLabel;
     let actionBtnText = 'Download & Install';
 
@@ -373,6 +488,14 @@
     } else if (isNoSafeTarget) {
       title = "Cảnh Báo Thu Hồi Bản Phát Hành";
       subtitle = "Phiên bản hiện tại (v" + CURRENT_VER + ") đã bị thu hồi";
+      actionBtnText = 'Đã Hiểu';
+    } else if (isLegacyVivo) {
+      title = "Cần Chuyển Đổi Sang Bản Universal";
+      subtitle = "Gói cũ (" + LEGACY_VIVO_PACKAGE_ID + ") không thể cập nhật tự động";
+      actionBtnText = 'Đã Hiểu';
+    } else if (isUnsupportedPackage) {
+      title = "Không Thể Tự Động Cập Nhật";
+      subtitle = "Mã gói ứng dụng không khớp với bản Universal";
       actionBtnText = 'Đã Hiểu';
     } else if (isBlocked) {
       title = "Cảnh Báo Phiên Bản Lỗi";
@@ -410,19 +533,19 @@
     const laterBtn = modalEl.querySelector('#eclipse-upd-later');
     if (laterBtn) {
       laterBtn.addEventListener('click', () => {
-        store.set('eclipse_update_snooze', { ver: update.version, until: Date.now() + SNOOZE });
+        store.set('eclipse_update_snooze', { ver: isLegacyVivo ? ('migration-' + update.version) : update.version, until: Date.now() + SNOOZE });
         modalEl.remove();
         modalEl = null;
       });
     }
 
     const goBtn = modalEl.querySelector('#eclipse-upd-go');
-    if (!isChangelogOnly && !isNoSafeTarget && window.EclipseNative && window.EclipseNative.updater && String(update.url || '').endsWith('.apk')) {
+    if (!isChangelogOnly && !isNoSafeTarget && !isLegacyVivo && !isUnsupportedPackage && window.EclipseNative && window.EclipseNative.updater && String(update.url || '').endsWith('.apk')) {
       nativeUi = { goBtn, laterBtn, progWrap: modalEl.querySelector('#eclipse-upd-progress-wrap'), bar: modalEl.querySelector('#eclipse-upd-bar'), statusTxt: modalEl.querySelector('#eclipse-upd-status-text'), pctTxt: modalEl.querySelector('#eclipse-upd-pct-text') };
       window.EclipseNative.updater.status().then((st) => { if (st && st.state !== 'idle') paintNative(st); });
     }
     goBtn.addEventListener('click', async () => {
-      if (isChangelogOnly || isNoSafeTarget) {
+      if (isChangelogOnly || isNoSafeTarget || isLegacyVivo || isUnsupportedPackage) {
         modalEl.remove();
         modalEl = null;
         return;
@@ -599,7 +722,38 @@
     }
     store.set('eclipse_update_last', Date.now());
     const pkg = selectPackageForEnvironment(manifest, env);
-    const targetUrl = pkg.url || manifest.url;
+    if (pkg.legacyVivo) {
+      current = null;
+      setStatus('Bản Vivo cũ cần chuyển đổi thủ công sang bản Universal');
+      const snooze = store.get('eclipse_update_snooze');
+      const snoozed = !manual && snooze && snooze.ver === ('migration-' + manifest.version) && Date.now() < (snooze.until || 0);
+      if (!snoozed) {
+        showUpdateModal({
+          version: manifest.version,
+          flavor: 'legacy-vivo',
+          notes: '### Hướng Dẫn Chuyển Đổi Sang Bản Universal\n\n'
+            + (pkg.message || ('Gói cũ `' + LEGACY_VIVO_PACKAGE_ID + '` không thể cập nhật trực tiếp bằng APK Universal `' + UNIVERSAL_PACKAGE_ID + '`.'))
+            + '\n\n- Bước 1: Sao lưu dữ liệu trong ứng dụng\n- Bước 2: Gỡ cài đặt bản Vivo cũ (`' + LEGACY_VIVO_PACKAGE_ID + '`)\n- Bước 3: Cài đặt bản Universal mới (`' + UNIVERSAL_PACKAGE_ID + '`)\n- Bước 4: Khôi phục dữ liệu từ bản sao lưu\n\nHướng dẫn chi tiết:\n'
+            + (pkg.migrationUrl || MIGRATION_GUIDE_URL),
+          page: pkg.migrationUrl || manifest.page || MIGRATION_GUIDE_URL
+        }, { isLegacyVivo: true });
+      }
+      return;
+    }
+    if (pkg.unsupportedPackage) {
+      current = null;
+      setStatus('Không thể xác minh gói cập nhật tương thích');
+      if (manual) {
+        showUpdateModal({
+          version: manifest.version || CURRENT_VER,
+          flavor: env.flavor,
+          notes: '### Cập Nhật Bị Chặn\n\nKhông tìm thấy gói APK Universal hợp lệ cho `' + (env.packageName || 'unknown') + '`. Vui lòng tải bản phát hành chính thức tại:\n' + (manifest.page || ('https://github.com/' + REPO + '/releases')),
+          page: manifest.page || ('https://github.com/' + REPO + '/releases')
+        }, { isUnsupportedPackage: true });
+      }
+      return;
+    }
+    const targetUrl = pkg.url;
 
     // 1. Check if current version is in blocked list
     const blockedList = Array.isArray(manifest.blocked) ? manifest.blocked : [];
@@ -713,5 +867,10 @@
     }
   });
 
-  window.EclipseUpdates = { check: () => check(true) };
+  window.EclipseUpdates = {
+    check: () => check(true),
+    resolveAppEnvironment,
+    selectPackageForEnvironment,
+    fetchManifest
+  };
 })();

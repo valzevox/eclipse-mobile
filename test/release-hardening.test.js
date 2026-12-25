@@ -3,10 +3,15 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 const { spawnSync } = require('node:child_process');
-const { validateReleaseTag } = require('../.github/validate-release-tag.js');
+const {
+  validateReleaseTag,
+  validateReleaseSource,
+  parseSemver,
+} = require('../.github/validate-release-tag.js');
 
 const ROOT = path.resolve(__dirname, '..');
 const VALIDATOR_SCRIPT = path.join(ROOT, '.github', 'validate-release-tag.js');
@@ -170,6 +175,7 @@ test('android/app/build.gradle throws GradleException (fail-closed) when release
 
 test('release.yml derives Android and iOS build numbers from semver and keeps tag_name/name equal to target_tag', () => {
   const releaseYml = read('.github/workflows/release.yml');
+  const validatorJs = read('.github/validate-release-tag.js');
 
   // Android ECLIPSE_VERSION_CODE derived from semver (not github.run_number).
   assert.match(releaseYml, /export ECLIPSE_VERSION_CODE=.*maj\*10000\+min\*100\+pat/);
@@ -180,8 +186,10 @@ test('release.yml derives Android and iOS build numbers from semver and keeps ta
   assert.match(releaseYml, /CURRENT_PROJECT_VERSION="\$IOS_BUILD"/);
   assert.match(releaseYml, /MARKETING_VERSION="\$IOS_VERSION"/);
 
-  // latest.json versionCode derived from semver.
-  assert.match(releaseYml, /versionCode:\s*maj \* 10000 \+ min \* 100 \+ pat/);
+  // latest.json versionCode derived from semver via validateReleaseSource().
+  assert.match(validatorJs, /versionCode:\s*major \* 10000 \+ minor \* 100 \+ patch/);
+  assert.match(releaseYml, /const\s+\{\s*tag,\s*version,\s*versionCode\s*\}\s*=\s*validateReleaseSource\(/);
+  assert.doesNotMatch(releaseYml, /GITHUB_RUN_NUMBER/);
 
   // Release tag_name and name strictly match target_tag (vX.X.X, no prefix/suffix).
   assert.match(releaseYml, /tag_name:\s*\$\{\{\s*steps\.rel_meta\.outputs\.target_tag\s*\}\}/);
@@ -315,34 +323,51 @@ test('P0-A: .github/validate-release-tag.js accepts valid tags and rejects malic
   assert.notEqual(badCli.status, 0);
 });
 
-test('P0-B: release.yml enforces draft: true and make_latest: false with no publish/latest step', () => {
+test('P0-B: release.yml enforces draft: true, prerelease: false, make_latest: false and main-only publish gate', () => {
   const releaseYml = read('.github/workflows/release.yml');
+  const onSection = sliceTopSection(releaseYml, 'on');
+  assert.match(onSection, /^\s{2}workflow_dispatch:\s*$/m, 'release.yml workflow_dispatch must not expose dev-build/prerelease inputs');
+  assert.doesNotMatch(onSection, /dev-build|prerelease|release_tag/, 'release.yml must remove dev-build draft publishing inputs');
+  assert.doesNotMatch(releaseYml, /dev-build/, 'release.yml must not contain dev-build publishing path');
+
   const jobs = sliceJobs(releaseYml);
-  const pubSteps = extractSteps(jobs['publish-release'] || '');
+  const pubJob = jobs['publish-release'] || '';
+  const pubHeader = pubJob.split('\n    steps:\n')[0];
+  assert.match(
+    pubHeader,
+    /^\s{4}if:\s*github\.event_name == 'push' && startsWith\(github\.ref, 'refs\/tags\/'\)\s*$/m,
+    'publish-release must only run on tag push, never on workflow_dispatch'
+  );
+
+  const pubSteps = extractSteps(pubJob);
   const ghReleaseStep = pubSteps.find((s) => s.includes('softprops/action-gh-release@v2'));
   assert.ok(ghReleaseStep, 'publish-release must use softprops/action-gh-release@v2');
   assert.match(ghReleaseStep, /^\s+draft:\s*true\s*$/m);
+  assert.match(ghReleaseStep, /^\s+prerelease:\s*false\s*$/m);
   assert.match(ghReleaseStep, /^\s+make_latest:\s*['"]false['"]\s*$/m);
 
   assert.doesNotMatch(releaseYml, /^\s+draft:\s*false\s*$/m);
+  assert.doesNotMatch(releaseYml, /^\s+prerelease:\s*true\s*$/m);
   assert.doesNotMatch(releaseYml, /^\s+make_latest:\s*['"]?true['"]?\s*$/m);
   assert.doesNotMatch(releaseYml, /gh\s+release\s+(create|edit\b[^\n]*--draft=false|upload)/);
 });
 
-test('P1-A: ci.yml triggers on dev and main and runs isolated fail-closed release signing check without secrets', () => {
+test('P1-A: ci.yml triggers on dev, main, and workflow_dispatch and runs isolated fail-closed release signing check without secrets', () => {
   const ciYml = read('.github/workflows/ci.yml');
   const onSection = sliceTopSection(ciYml, 'on');
   assert.match(onSection, /push:\s*\n\s*branches:\s*\n(?:\s*-\s*[^\n]+\n)*?\s*-\s*main\b/);
   assert.match(onSection, /push:\s*\n\s*branches:\s*\n(?:\s*-\s*[^\n]+\n)*?\s*-\s*dev\b/);
   assert.match(onSection, /pull_request:\s*\n\s*branches:\s*\n(?:\s*-\s*[^\n]+\n)*?\s*-\s*main\b/);
   assert.match(onSection, /pull_request:\s*\n\s*branches:\s*\n(?:\s*-\s*[^\n]+\n)*?\s*-\s*dev\b/);
+  assert.match(onSection, /^\s{2}workflow_dispatch:\s*$/m, 'ci.yml must allow workflow_dispatch for branch verification');
 
   assert.doesNotMatch(ciYml, /secrets\./, 'ci.yml must never reference signing or repo secrets');
 
   const jobs = sliceJobs(ciYml);
   const steps = extractSteps(jobs['test'] || '');
-  const signingCheck = steps.find((s) => s.includes('validateSigningStandardRelease'));
-  assert.ok(signingCheck, 'ci.yml must run isolated :app:validateSigningStandardRelease check');
+  const signingCheck = steps.find((s) => s.includes('validateSigningRelease'));
+  assert.ok(signingCheck, 'ci.yml must run isolated :app:validateSigningRelease check');
+  assert.doesNotMatch(ciYml, /validateSigning(?:Standard|Vivo)Release/, 'ci.yml must not reference legacy flavor signing tasks');
   assert.match(signingCheck, /unset\s+RELEASE_KEYSTORE_BASE64\s+ECLIPSE_KEYSTORE\s+ECLIPSE_KEYSTORE_PASSWORD\s+ECLIPSE_KEY_PASSWORD\s+ECLIPSE_KEY_ALIAS/);
   assert.match(signingCheck, /android\/eclipse-release\.jks/);
   assert.match(signingCheck, /Release signing is fail-closed\\\. Missing required input\\\(s\\\):/);
@@ -437,15 +462,15 @@ function getStepEnvSection(stepText) {
   return lines.slice(start, end).join('\n');
 }
 
-test('release.yml validates release tag before builds/keystore decode and independently in publish-release', () => {
+test('release.yml enforces main-only source policy before builds/keystore decode and independently in publish-release', () => {
   const releaseYml = read('.github/workflows/release.yml');
   const jobs = sliceJobs(releaseYml);
 
-  // build-apk: validate tag immediately after Setup Node.js, strictly before JDK/install/build/keystore/prepare
+  // build-apk: checkout full history, setup node, validate source/ref strictly before JDK/install/build/keystore/prepare
   const apkSteps = extractSteps(jobs['build-apk']);
   const apkCheckout = getStepIndex(apkSteps, 'Checkout Repository', 'build-apk');
   const apkSetupNode = getStepIndex(apkSteps, 'Setup Node.js', 'build-apk');
-  const apkRelTag = getStepIndex(apkSteps, 'Resolve & Validate Release Tag', 'build-apk');
+  const apkRelTag = getStepIndex(apkSteps, 'Validate Release Source & Ref', 'build-apk');
   const apkSetupJava = getStepIndex(apkSteps, 'Setup Java JDK', 'build-apk');
   const apkInstall = getStepIndex(apkSteps, 'Install Dependencies', 'build-apk');
   const apkWebBundle = getStepIndex(apkSteps, 'Stamp Build Info & Build Web Bundle', 'build-apk');
@@ -455,8 +480,9 @@ test('release.yml validates release tag before builds/keystore decode and indepe
   const apkPrepare = getStepIndex(apkSteps, 'Prepare APK Asset', 'build-apk');
   const apkCleanup = getStepIndex(apkSteps, 'Cleanup Decoded Keystore', 'build-apk');
 
+  assert.match(apkSteps[apkCheckout], /fetch-depth:\s*0/, 'build-apk checkout must fetch full history for origin/main ancestry check');
   assert.ok(apkCheckout < apkSetupNode, 'build-apk: Checkout Repository must precede Setup Node.js');
-  assert.equal(apkRelTag, apkSetupNode + 1, 'build-apk: Resolve & Validate Release Tag must immediately follow Setup Node.js');
+  assert.equal(apkRelTag, apkSetupNode + 1, 'build-apk: Validate Release Source & Ref must immediately follow Setup Node.js');
   for (const [label, idx] of [
     ['Setup Java JDK', apkSetupJava],
     ['Install Dependencies', apkInstall],
@@ -467,9 +493,14 @@ test('release.yml validates release tag before builds/keystore decode and indepe
     ['Prepare APK Asset', apkPrepare],
     ['Cleanup Decoded Keystore', apkCleanup],
   ]) {
-    assert.ok(apkRelTag < idx, `build-apk: Resolve & Validate Release Tag must run before ${label}`);
+    assert.ok(apkRelTag < idx, `build-apk: Validate Release Source & Ref must run before ${label}`);
   }
-  assert.match(apkSteps[apkRelTag], /^\s+id:\s*rel_tag\s*$/m, 'build-apk: tag step must have id: rel_tag');
+  assert.match(apkSteps[apkRelTag], /^\s+id:\s*rel_tag\s*$/m, 'build-apk: source validation step must have id: rel_tag');
+  assert.match(getStepEnvSection(apkSteps[apkRelTag]), /^\s+VALIDATE_MODE:\s*source\s*$/m);
+  assert.match(getStepEnvSection(apkSteps[apkRelTag]), /^\s+EVENT_NAME:\s*\$\{\{\s*github\.event_name\s*\}\}\s*$/m);
+  assert.match(getStepEnvSection(apkSteps[apkRelTag]), /^\s+REF:\s*\$\{\{\s*github\.ref\s*\}\}\s*$/m);
+  assert.match(getStepEnvSection(apkSteps[apkRelTag]), /^\s+COMMIT_SHA:\s*\$\{\{\s*github\.sha\s*\}\}\s*$/m);
+  assert.match(apkSteps[apkRelTag], /git fetch --no-tags origin \+refs\/heads\/main:refs\/remotes\/origin\/main/);
   assert.match(apkSteps[apkRelTag], /node\s+\.github\/validate-release-tag\.js/);
   assert.match(apkSteps[apkRelTag], /target_tag=\$TARGET_TAG/);
   assert.match(
@@ -479,11 +510,11 @@ test('release.yml validates release tag before builds/keystore decode and indepe
   );
   assert.ok(apkBuild < apkCleanup, 'build-apk: Cleanup Decoded Keystore must run after Build Android Release APK');
 
-  // build-ipa: validate tag immediately after Setup Node.js, strictly before install/bundle/sync/compile/package/sidestore
+  // build-ipa: checkout full history, setup node, validate source/ref strictly before install/bundle/sync/compile/package/sidestore
   const ipaSteps = extractSteps(jobs['build-ipa']);
   const ipaCheckout = getStepIndex(ipaSteps, 'Checkout Repository', 'build-ipa');
   const ipaSetupNode = getStepIndex(ipaSteps, 'Setup Node.js', 'build-ipa');
-  const ipaRelTag = getStepIndex(ipaSteps, 'Resolve & Validate Release Tag', 'build-ipa');
+  const ipaRelTag = getStepIndex(ipaSteps, 'Validate Release Source & Ref', 'build-ipa');
   const ipaInstall = getStepIndex(ipaSteps, 'Install Dependencies', 'build-ipa');
   const ipaWebBundle = getStepIndex(ipaSteps, 'Stamp Build Info & Build Web Bundle', 'build-ipa');
   const ipaCapSync = getStepIndex(ipaSteps, 'Sync Capacitor iOS', 'build-ipa');
@@ -491,8 +522,9 @@ test('release.yml validates release tag before builds/keystore decode and indepe
   const ipaPackage = getStepIndex(ipaSteps, 'Package Eclipse.ipa', 'build-ipa');
   const ipaSideStore = getStepIndex(ipaSteps, 'Write SideStore / AltStore source', 'build-ipa');
 
+  assert.match(ipaSteps[ipaCheckout], /fetch-depth:\s*0/, 'build-ipa checkout must fetch full history for origin/main ancestry check');
   assert.ok(ipaCheckout < ipaSetupNode, 'build-ipa: Checkout Repository must precede Setup Node.js');
-  assert.equal(ipaRelTag, ipaSetupNode + 1, 'build-ipa: Resolve & Validate Release Tag must immediately follow Setup Node.js');
+  assert.equal(ipaRelTag, ipaSetupNode + 1, 'build-ipa: Validate Release Source & Ref must immediately follow Setup Node.js');
   for (const [label, idx] of [
     ['Install Dependencies', ipaInstall],
     ['Stamp Build Info & Build Web Bundle', ipaWebBundle],
@@ -501,9 +533,11 @@ test('release.yml validates release tag before builds/keystore decode and indepe
     ['Package Eclipse.ipa', ipaPackage],
     ['Write SideStore / AltStore source', ipaSideStore],
   ]) {
-    assert.ok(ipaRelTag < idx, `build-ipa: Resolve & Validate Release Tag must run before ${label}`);
+    assert.ok(ipaRelTag < idx, `build-ipa: Validate Release Source & Ref must run before ${label}`);
   }
-  assert.match(ipaSteps[ipaRelTag], /^\s+id:\s*rel_tag\s*$/m, 'build-ipa: tag step must have id: rel_tag');
+  assert.match(ipaSteps[ipaRelTag], /^\s+id:\s*rel_tag\s*$/m, 'build-ipa: source validation step must have id: rel_tag');
+  assert.match(getStepEnvSection(ipaSteps[ipaRelTag]), /^\s+VALIDATE_MODE:\s*source\s*$/m);
+  assert.match(ipaSteps[ipaRelTag], /git fetch --no-tags origin \+refs\/heads\/main:refs\/remotes\/origin\/main/);
   assert.match(ipaSteps[ipaRelTag], /node\s+\.github\/validate-release-tag\.js/);
   assert.match(ipaSteps[ipaRelTag], /target_tag=\$TARGET_TAG/);
   assert.match(
@@ -517,7 +551,7 @@ test('release.yml validates release tag before builds/keystore decode and indepe
     'build-ipa: Write SideStore / AltStore source must consume steps.rel_tag.outputs.target_tag via env:'
   );
 
-  // publish-release: independent validation before manifest generation and release upload; never trust earlier job outputs
+  // publish-release: independent source/tag validation before artifact download, notes, manifest, and release upload
   const pubJob = jobs['publish-release'];
   assert.doesNotMatch(
     pubJob,
@@ -525,21 +559,495 @@ test('release.yml validates release tag before builds/keystore decode and indepe
     'publish-release must never consume tag outputs from build-apk or build-ipa'
   );
   const pubSteps = extractSteps(pubJob);
-  const pubRelMeta = getStepIndex(pubSteps, 'Prepare Release Tag & Title', 'publish-release');
+  const pubCheckout = getStepIndex(pubSteps, 'Checkout Repository', 'publish-release');
+  const pubSetupNode = getStepIndex(pubSteps, 'Setup Node.js', 'publish-release');
+  const pubRelMeta = getStepIndex(pubSteps, 'Validate Release Source & Tag', 'publish-release');
+  const pubDownload = getStepIndex(pubSteps, 'Download all artifacts', 'publish-release');
+  const pubNotes = getStepIndex(pubSteps, 'Prepare Release Notes', 'publish-release');
   const pubManifest = getStepIndex(pubSteps, 'Generate Auto-Updater latest.json Manifest', 'publish-release');
   const pubUpload = getStepIndex(pubSteps, 'Upload or Replace GitHub Release Asset', 'publish-release');
 
-  assert.ok(pubRelMeta < pubManifest, 'publish-release: tag validation must run before latest.json manifest generation');
+  assert.match(pubSteps[pubCheckout], /fetch-depth:\s*0/);
+  assert.ok(pubCheckout < pubSetupNode);
+  assert.equal(pubRelMeta, pubSetupNode + 1, 'publish-release: Validate Release Source & Tag must immediately follow Setup Node.js');
+  assert.ok(pubRelMeta < pubDownload, 'publish-release: source/tag validation must run before downloading artifacts');
+  assert.ok(pubDownload < pubNotes, 'publish-release: artifact download must run before release notes resolution');
+  assert.ok(pubNotes < pubManifest, 'publish-release: release notes resolution must run before latest.json manifest generation');
   assert.ok(pubManifest < pubUpload, 'publish-release: latest.json manifest generation must run before release upload');
   assert.match(pubSteps[pubRelMeta], /^\s+id:\s*rel_meta\s*$/m);
+  assert.match(getStepEnvSection(pubSteps[pubRelMeta]), /^\s+VALIDATE_MODE:\s*source\s*$/m);
+  assert.match(pubSteps[pubRelMeta], /git fetch --no-tags origin \+refs\/heads\/main:refs\/remotes\/origin\/main/);
   assert.match(pubSteps[pubRelMeta], /node\s+\.github\/validate-release-tag\.js/);
+  assert.match(pubSteps[pubRelMeta], /is_prerelease=false/);
   assert.match(
     getStepEnvSection(pubSteps[pubManifest]),
     /^\s+TARGET_TAG:\s*\$\{\{\s*steps\.rel_meta\.outputs\.target_tag\s*\}\}\s*$/m,
     'publish-release: latest.json step must receive independently validated tag via env:'
   );
   assert.match(pubSteps[pubManifest], /require\("\.\.\/\.github\/validate-release-tag\.js"\)/);
-  assert.match(pubSteps[pubManifest], /const tag = validateReleaseTag\(/);
-  assert.match(pubSteps[pubManifest], /requireAsset\(\["Eclipse\.apk", stdApkName\]\)/);
-  assert.match(pubSteps[pubManifest], /requireAsset\(\["Eclipse-vivo\.apk", vivoApkName\]\)/);
+  assert.match(pubSteps[pubManifest], /const\s+\{\s*tag,\s*version,\s*versionCode\s*\}\s*=\s*validateReleaseSource\(/);
+  assert.match(pubSteps[pubManifest], /checkAncestorOfMain\(process\.env\.COMMIT_SHA,\s*"origin\/main",\s*"\.\."\)/);
+  assert.match(pubSteps[pubManifest], /const stableApkFile = requireExactAsset\("Eclipse\.apk"\)/);
+  assert.match(pubSteps[pubManifest], /const taggedApkFile = requireExactAsset\(universalApkName\)/);
+  assert.match(pubSteps[pubManifest], /stableHash !== taggedHash \|\| stableSize !== taggedSize/);
+  assert.match(pubSteps[pubManifest], /universal:\s*\{\s*\.\.\.universalPkg\s*\}/);
+  assert.match(pubSteps[pubManifest], /standard:\s*\{\s*\.\.\.universalPkg\s*\}/);
+  assert.doesNotMatch(pubSteps[pubManifest], /vivo:/, 'latest.json must not emit packages.vivo');
+});
+
+test('single Universal Android app variant in android/app/build.gradle and source sets', () => {
+  const gradle = read('android/app/build.gradle');
+  const pkg = JSON.parse(read('package.json'));
+
+  assert.doesNotMatch(gradle, /\bproductFlavors\b/, 'build.gradle must not declare productFlavors');
+  assert.doesNotMatch(gradle, /\bflavorDimensions\b/, 'build.gradle must not declare flavorDimensions');
+  assert.doesNotMatch(gradle, /\bvivo\b/i, 'build.gradle must not contain vivo flavor config');
+  assert.doesNotMatch(gradle, /com\.spotify\.music/, 'build.gradle must not reference legacy Vivo package ID');
+
+  const appIds = [...gradle.matchAll(/applicationId\s+["']([^"']+)["']/g)].map((m) => m[1]);
+  assert.deepEqual(appIds, ['com.valzevox.eclipsemobile'], 'build.gradle must declare single canonical applicationId');
+
+  const [maj, min, pat] = String(pkg.version).split('.').map(Number);
+  assert.equal(maj * 10000 + min * 100 + pat, 10300, 'versionCode for 1.3.0 must equal 10300');
+  assert.match(gradle, /def semverCode = maj \* 10000 \+ min \* 100 \+ pat/);
+  assert.match(gradle, /tasks\.matching \{ it\.name ==~ \/\^\(\?:pre\|validateSigning\|package\|assemble\|bundle\)\.\*Release\.\*\/ \}/);
+
+  const srcDirs = fs.readdirSync(path.join(ROOT, 'android', 'app', 'src'), { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .map((d) => d.name)
+    .sort();
+  assert.deepEqual(srcDirs, ['androidTest', 'main', 'test'], 'android/app/src must not contain flavor-only source sets');
+});
+
+test('ci.yml and release.yml enforce exact count === 1 Universal APK and forbid legacy Vivo APK assets', () => {
+  const ciYml = read('.github/workflows/ci.yml');
+  const releaseYml = read('.github/workflows/release.yml');
+
+  for (const [name, yml] of [['ci.yml', ciYml], ['release.yml', releaseYml]]) {
+    assert.doesNotMatch(yml, /Eclipse-vivo\.apk/i, `${name} must not emit Eclipse-vivo.apk`);
+    assert.doesNotMatch(yml, /Eclipse-\$\{?TARGET_TAG\}?-vivo\.apk/i, `${name} must not emit versioned vivo APK`);
+    assert.doesNotMatch(yml, /app-(?:vivo|standard)-debug\.apk/i, `${name} must not expect flavor debug APKs`);
+    assert.doesNotMatch(yml, /com\.spotify\.music/, `${name} must not reference legacy Vivo package ID`);
+    assert.doesNotMatch(yml, /packages\.vivo|vivoApkName|\bvivo:\s*\{/, `${name} must not emit packages.vivo`);
+  }
+
+  // ci.yml debug APK inspection enforces exact count === 1 and basename app-debug.apk
+  const ciSteps = extractSteps(sliceJobs(ciYml)['test'] || '');
+  const ciVerify = ciSteps.find((s) => getStepName(s) === 'Verify and Inspect Built APKs');
+  assert.ok(ciVerify, 'ci.yml must include Verify and Inspect Built APKs step');
+  assert.match(ciVerify, /\[ "\$count" -ne 1 \]/);
+  assert.match(ciVerify, /\[ "\$BASE_NAME" != "app-debug\.apk" \]/);
+  assert.match(ciVerify, /\*vivo\*\|\*standard\*/);
+
+  // release.yml Prepare APK Asset enforces exact count === 1, signed release, and identical SHA-256 copy
+  const relJobs = sliceJobs(releaseYml);
+  const apkSteps = extractSteps(relJobs['build-apk'] || '');
+  const apkPrepare = apkSteps.find((s) => getStepName(s) === 'Prepare APK Asset');
+  assert.ok(apkPrepare, 'release.yml build-apk must include Prepare APK Asset step');
+  assert.match(apkPrepare, /\[ "\$count" -ne 1 \]/);
+  assert.match(apkPrepare, /\*vivo\*\|\*standard\*/);
+  assert.match(apkPrepare, /\*unsigned\*/);
+  assert.match(apkPrepare, /\*release\*\.apk/);
+  assert.match(apkPrepare, /cp "\$UNIVERSAL_APK" "build-artifacts\/Eclipse-\$\{TARGET_TAG\}\.apk"/);
+  assert.match(apkPrepare, /cp "\$UNIVERSAL_APK" "build-artifacts\/Eclipse\.apk"/);
+
+  // release.yml latest.json checks zero *vivo*.apk and sets packages.universal + exact standard alias
+  const pubSteps = extractSteps(relJobs['publish-release'] || '');
+  const manifestStep = pubSteps.find((s) => getStepName(s) === 'Generate Auto-Updater latest.json Manifest');
+  assert.ok(manifestStep);
+  assert.match(manifestStep, /\/vivo\.\*\\\.apk\$\/i/);
+  assert.match(manifestStep, /packageName:\s*"com\.valzevox\.eclipsemobile"/);
+  assert.match(manifestStep, /url:\s*`\$\{baseUrl\}\/Eclipse\.apk`/);
+  assert.match(manifestStep, /fallbackUrl:\s*`\$\{baseUrl\}\/\$\{universalApkName\}`/);
+  assert.match(manifestStep, /sha512:\s*stableHash/);
+  assert.match(manifestStep, /size:\s*stableSize/);
+});
+
+function initTempGitRepo(tmp) {
+  const git = (args) => {
+    const res = spawnSync('git', args, {
+      cwd: tmp,
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: 'Test',
+        GIT_AUTHOR_EMAIL: 'test@example.invalid',
+        GIT_COMMITTER_NAME: 'Test',
+        GIT_COMMITTER_EMAIL: 'test@example.invalid',
+      },
+      encoding: 'utf8',
+    });
+    assert.equal(res.status, 0, `git ${args.join(' ')} failed: ${res.stderr}`);
+    return res.stdout.trim();
+  };
+
+  git(['init', '-b', 'main']);
+  fs.mkdirSync(path.join(tmp, '.github'), { recursive: true });
+  fs.copyFileSync(VALIDATOR_SCRIPT, path.join(tmp, '.github', 'validate-release-tag.js'));
+  fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ version: '1.3.0' }));
+  git(['add', '.']);
+  git(['commit', '-m', 'chore: initial main commit']);
+  const mainSha = git(['rev-parse', 'HEAD']);
+  git(['update-ref', 'refs/remotes/origin/main', mainSha]);
+
+  // Create a commit NOT reachable from origin/main
+  git(['checkout', '-b', 'side-branch']);
+  fs.writeFileSync(path.join(tmp, 'side.txt'), 'not on main\n');
+  git(['add', 'side.txt']);
+  git(['commit', '-m', 'feat: side commit']);
+  const sideSha = git(['rev-parse', 'HEAD']);
+  git(['checkout', 'main']);
+
+  return { git, mainSha, sideSha };
+}
+
+test('ci.yml inspects app-debug.apk metadata strictly and fails loudly when aapt/aapt2/apkanalyzer are missing', () => {
+  const ciYml = read('.github/workflows/ci.yml');
+  const pkg = JSON.parse(read('package.json'));
+  const { version, versionCode } = parseSemver(pkg.version);
+  assert.equal(version, '1.3.0');
+  assert.equal(versionCode, 10300);
+
+  const ciSteps = extractSteps(sliceJobs(ciYml)['test'] || '');
+  const verifyIdx = getStepIndex(ciSteps, 'Verify and Inspect Built APKs', 'ci.yml test');
+  const metaIdx = getStepIndex(ciSteps, 'Inspect Debug APK Metadata', 'ci.yml test');
+  const signingIdx = getStepIndex(ciSteps, 'Verify Release Signing Fails Closed (No Secrets)', 'ci.yml test');
+  assert.ok(verifyIdx < metaIdx && metaIdx < signingIdx, 'Inspect Debug APK Metadata must run between APK verify and signing check');
+
+  const metaStep = ciSteps[metaIdx];
+  assert.match(metaStep, /EXPECTED_PKG="com\.valzevox\.eclipsemobile"/);
+  assert.match(metaStep, /EXPECTED_VERSION=/);
+  assert.match(metaStep, /EXPECTED_CODE=.*maj\*10000\+min\*100\+pat/);
+  assert.match(metaStep, /ANDROID_HOME/);
+  assert.match(metaStep, /ANDROID_SDK_ROOT/);
+  assert.match(metaStep, /aapt2/);
+  assert.match(metaStep, /aapt/);
+  assert.match(metaStep, /apkanalyzer/);
+  assert.match(metaStep, /Could not locate Android SDK aapt2, aapt, or apkanalyzer[\s\S]*?exit 1/);
+  assert.match(metaStep, /APK packageName mismatch[\s\S]*?exit 1/);
+  assert.match(metaStep, /APK versionCode mismatch[\s\S]*?exit 1/);
+  assert.match(metaStep, /APK versionName mismatch[\s\S]*?exit 1/);
+  assert.doesNotMatch(metaStep, /sed -n "s\/\.\*(?:name|versionCode|versionName)=/, 'must not use greedy sed matching on aapt2 badging line');
+
+  // Verify the exact attribute regexes extracted from ci.yml against the real aapt2 line (incl. *Codename/*BuildVersion* suffixes).
+  const parseAttr = (envVar, line) => {
+    const m = metaStep.match(new RegExp(`${envVar}="\\$\\(PKG_LINE="\\$PKG_LINE" node -e "([^"]+)"\\)"`));
+    assert.ok(m, `Inspect Debug APK Metadata must extract ${envVar} with exact-boundary Node regex`);
+    const res = spawnSync(process.execPath, ['-e', m[1]], {
+      env: { ...process.env, PKG_LINE: line },
+      encoding: 'utf8',
+    });
+    assert.equal(res.status, 0, `${envVar} parser failed: ${res.stderr}`);
+    return res.stdout;
+  };
+  const realAapt2Line = "package: name='com.valzevox.eclipsemobile' versionCode='10300' versionName='1.3.0' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'";
+  assert.equal(parseAttr('ACTUAL_PKG', realAapt2Line), 'com.valzevox.eclipsemobile');
+  assert.equal(parseAttr('ACTUAL_CODE', realAapt2Line), '10300');
+  assert.equal(parseAttr('ACTUAL_VERSION', realAapt2Line), '1.3.0');
+  const suffixedOnly = "package: platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersionCodename='16'";
+  assert.equal(parseAttr('ACTUAL_PKG', suffixedOnly), '');
+  assert.equal(parseAttr('ACTUAL_CODE', suffixedOnly), '');
+  assert.equal(parseAttr('ACTUAL_VERSION', suffixedOnly), '');
+});
+
+test('validateReleaseSource() and CLI enforce main-only release policy and exact semver tag match', () => {
+  // workflow_dispatch from non-main branches -> rejected
+  for (const badRef of ['refs/heads/dev', 'refs/heads/release/v1.3.0-prep', 'refs/heads/fix/foo', 'refs/tags/v1.3.0', '']) {
+    assert.throws(
+      () => validateReleaseSource({ eventName: 'workflow_dispatch', ref: badRef, pkgVersion: '1.3.0' }),
+      /restricted to refs\/heads\/main/,
+      `must reject workflow_dispatch from ${JSON.stringify(badRef)}`
+    );
+  }
+
+  // workflow_dispatch from main -> build/test only (canPublish: false)
+  const dispatchOk = validateReleaseSource({
+    eventName: 'workflow_dispatch',
+    ref: 'refs/heads/main',
+    pkgVersion: '1.3.0',
+  });
+  assert.deepEqual(dispatchOk, {
+    tag: 'v1.3.0',
+    version: '1.3.0',
+    versionCode: 10300,
+    eventName: 'workflow_dispatch',
+    ref: 'refs/heads/main',
+    canPublish: false,
+    isPrerelease: false,
+  });
+  assert.deepEqual(
+    validateReleaseSource({ eventName: 'workflow_dispatch', ref: 'refs/heads/main', rawTag: 'v1.3.0', pkgVersion: '1.3.0' }),
+    dispatchOk
+  );
+  assert.throws(
+    () => validateReleaseSource({ eventName: 'workflow_dispatch', ref: 'refs/heads/main', rawTag: 'dev-build', pkgVersion: '1.3.0' }),
+    /dev-build/
+  );
+  assert.throws(
+    () => validateReleaseSource({ eventName: 'workflow_dispatch', ref: 'refs/heads/main', rawTag: 'v1.2.9', pkgVersion: '1.3.0' }),
+    /does not match package\.json/
+  );
+  assert.throws(
+    () => validateReleaseSource({ eventName: 'workflow_dispatch', ref: 'refs/heads/main', isAncestorOfMain: false, pkgVersion: '1.3.0' }),
+    /not reachable from origin\/main/
+  );
+
+  // push tag v1.3.0 reachable from origin/main matching package.json 1.3.0 -> allowed
+  const pushOk = validateReleaseSource({
+    eventName: 'push',
+    ref: 'refs/tags/v1.3.0',
+    sha: 'abcdef1234567890',
+    mainSha: '1234567890abcdef',
+    isAncestorOfMain: true,
+    pkgVersion: '1.3.0',
+  });
+  assert.deepEqual(pushOk, {
+    tag: 'v1.3.0',
+    version: '1.3.0',
+    versionCode: 10300,
+    eventName: 'push',
+    ref: 'refs/tags/v1.3.0',
+    canPublish: true,
+    isPrerelease: false,
+  });
+
+  // push tag NOT reachable from origin/main (false or omitted) -> rejected
+  for (const flag of [false, undefined, null]) {
+    assert.throws(
+      () => validateReleaseSource({
+        eventName: 'push',
+        ref: 'refs/tags/v1.3.0',
+        sha: 'deadbeef',
+        isAncestorOfMain: flag,
+        pkgVersion: '1.3.0',
+      }),
+      /not reachable from origin\/main/
+    );
+  }
+
+  // push tag version mismatch -> rejected
+  assert.throws(
+    () => validateReleaseSource({
+      eventName: 'push',
+      ref: 'refs/tags/v1.2.9',
+      isAncestorOfMain: true,
+      pkgVersion: '1.3.0',
+    }),
+    /does not match package\.json/
+  );
+
+  // push dev-build / prerelease / malformed / injection tags -> rejected
+  for (const badTag of ['dev-build', 'v1.3.0-rc1', 'v1.3.0; id', 'v1.3', '../v1.3.0', 'v1.3.0\nrm -rf /']) {
+    assert.throws(
+      () => validateReleaseSource({
+        eventName: 'push',
+        ref: `refs/tags/${badTag}`,
+        isAncestorOfMain: true,
+        pkgVersion: '1.3.0',
+      }),
+      `must reject push tag ${JSON.stringify(badTag)}`
+    );
+  }
+
+  // unsupported event -> rejected
+  assert.throws(
+    () => validateReleaseSource({ eventName: 'pull_request', ref: 'refs/heads/main', isAncestorOfMain: true, pkgVersion: '1.3.0' }),
+    /Unsupported release workflow event/
+  );
+
+  // Real git repository CLI verification for VALIDATE_MODE=source
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'eclipse-source-policy-'));
+  try {
+    const { git, mainSha, sideSha } = initTempGitRepo(tmp);
+    const runCli = (env) => spawnSync(process.execPath, [VALIDATOR_SCRIPT], {
+      cwd: tmp,
+      env: { ...process.env, VALIDATE_MODE: 'source', PKG_VERSION: '1.3.0', ...env },
+      encoding: 'utf8',
+    });
+
+    const okPush = runCli({ EVENT_NAME: 'push', REF: 'refs/tags/v1.3.0', COMMIT_SHA: mainSha });
+    assert.equal(okPush.status, 0, `expected push on origin/main to pass: ${okPush.stderr}`);
+    assert.equal(okPush.stdout, 'v1.3.0\n');
+
+    const badSidePush = runCli({ EVENT_NAME: 'push', REF: 'refs/tags/v1.3.0', COMMIT_SHA: sideSha });
+    assert.notEqual(badSidePush.status, 0, 'push tag on non-main commit must fail closed');
+    assert.match(badSidePush.stderr, /not reachable from origin\/main/);
+
+    const badDispatch = runCli({ EVENT_NAME: 'workflow_dispatch', REF: 'refs/heads/dev', COMMIT_SHA: sideSha });
+    assert.notEqual(badDispatch.status, 0, 'workflow_dispatch from dev must fail closed');
+    assert.match(badDispatch.stderr, /restricted to refs\/heads\/main/);
+
+    const okDispatch = runCli({ EVENT_NAME: 'workflow_dispatch', REF: 'refs/heads/main', COMMIT_SHA: mainSha });
+    assert.equal(okDispatch.status, 0, `expected workflow_dispatch on main to pass: ${okDispatch.stderr}`);
+    assert.equal(okDispatch.stdout, 'v1.3.0\n');
+
+    const badMismatch = runCli({ EVENT_NAME: 'push', REF: 'refs/tags/v1.2.9', COMMIT_SHA: mainSha });
+    assert.notEqual(badMismatch.status, 0);
+    assert.match(badMismatch.stderr, /does not match package\.json/);
+
+    // Missing origin/main ref must fail closed
+    git(['update-ref', '-d', 'refs/remotes/origin/main']);
+    const missingMain = runCli({ EVENT_NAME: 'push', REF: 'refs/tags/v1.3.0', COMMIT_SHA: mainSha });
+    assert.notEqual(missingMain.status, 0, 'missing origin/main ref must fail closed');
+    assert.match(missingMain.stderr, /origin\/main/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('release.yml Prepare Release Notes reads release_notes_${TAG}.md and fails closed when missing/empty or non-main', () => {
+  const releaseYml = read('.github/workflows/release.yml');
+  const pubSteps = extractSteps(sliceJobs(releaseYml)['publish-release'] || '');
+  const notesStep = pubSteps.find((s) => getStepName(s) === 'Prepare Release Notes');
+  assert.ok(notesStep, 'publish-release must contain Prepare Release Notes step');
+
+  assert.match(notesStep, /const notesFile = `release_notes_\$\{tag\}\.md`;/);
+  assert.match(notesStep, /validateReleaseSource\(/);
+  assert.match(notesStep, /checkAncestorOfMain\(/);
+  assert.doesNotMatch(notesStep, /DEV_BUILD_TAG|git.*log/);
+  assert.match(notesStep, /EOF_\$\{crypto\.randomBytes\(16\)\.toString\("hex"\)\}/);
+
+  const scriptMatch = notesStep.match(/node -e '([\s\S]*?)'\s*$/);
+  assert.ok(scriptMatch, 'Prepare Release Notes must contain inline node -e script');
+  const inlineScript = scriptMatch[1];
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'eclipse-notes-test-'));
+  try {
+    const { mainSha, sideSha } = initTempGitRepo(tmp);
+    const outFile = path.join(tmp, 'gh-output.txt');
+    fs.writeFileSync(outFile, '');
+
+    const run = (tag, sha = mainSha) => spawnSync(process.execPath, ['-e', inlineScript], {
+      cwd: tmp,
+      env: {
+        ...process.env,
+        TARGET_TAG: tag,
+        EVENT_NAME: 'push',
+        REF: `refs/tags/${tag}`,
+        COMMIT_SHA: sha,
+        GITHUB_OUTPUT: outFile,
+      },
+      encoding: 'utf8',
+    });
+
+    // Missing file -> fail closed
+    const missingRes = run('v1.3.0');
+    assert.notEqual(missingRes.status, 0, 'stable tag with missing release_notes_v1.3.0.md must fail closed');
+    assert.match(missingRes.stderr, /Missing or empty required release notes file/);
+
+    // Whitespace-only file -> fail closed
+    fs.writeFileSync(path.join(tmp, 'release_notes_v1.3.0.md'), '   \n\t\n');
+    const emptyRes = run('v1.3.0');
+    assert.notEqual(emptyRes.status, 0, 'stable tag with empty release_notes_v1.3.0.md must fail closed');
+
+    // Valid content on non-main commit -> fail closed
+    fs.writeFileSync(path.join(tmp, 'release_notes_v1.3.0.md'), '## Highlights\n- Single Universal APK\n');
+    const sideRes = run('v1.3.0', sideSha);
+    assert.notEqual(sideRes.status, 0, 'non-main commit must fail closed even with release notes present');
+    assert.match(sideRes.stderr, /not reachable from origin\/main/);
+
+    // Valid content on main commit -> writes random hex delimiter output
+    const okRes = run('v1.3.0', mainSha);
+    assert.equal(okRes.status, 0, `valid release_notes_v1.3.0.md must succeed: ${okRes.stderr}`);
+    const outContent = fs.readFileSync(outFile, 'utf8');
+    assert.match(outContent, /^NOTES<<EOF_[0-9a-f]{32}\n## Highlights\n- Single Universal APK\nEOF_[0-9a-f]{32}\n$/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('release.yml Generate Auto-Updater latest.json Manifest enforces universal-only APK, SHA-512, notes, and main ancestry', () => {
+  const crypto = require('node:crypto');
+  const releaseYml = read('.github/workflows/release.yml');
+  const pubSteps = extractSteps(sliceJobs(releaseYml)['publish-release'] || '');
+  const manifestStep = pubSteps.find((s) => getStepName(s) === 'Generate Auto-Updater latest.json Manifest');
+  assert.ok(manifestStep, 'publish-release must contain Generate Auto-Updater latest.json Manifest step');
+
+  const scriptMatch = manifestStep.match(/node -e '([\s\S]*?)'\s*$/);
+  assert.ok(scriptMatch, 'Generate Auto-Updater latest.json Manifest must contain inline node -e script');
+  const inlineScript = scriptMatch[1];
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'eclipse-manifest-test-'));
+  try {
+    const { mainSha, sideSha } = initTempGitRepo(tmp);
+    const assetsDir = path.join(tmp, 'release-assets');
+    fs.mkdirSync(assetsDir, { recursive: true });
+    const apkBytes = Buffer.from('PK\x03\x04universal-release-apk-test-bytes');
+    const expectedSha512 = crypto.createHash('sha512').update(apkBytes).digest('base64');
+    fs.writeFileSync(path.join(assetsDir, 'Eclipse.apk'), apkBytes);
+    fs.writeFileSync(path.join(assetsDir, 'Eclipse-v1.3.0.apk'), apkBytes);
+
+    const run = (overrides = {}) => spawnSync(process.execPath, ['-e', inlineScript], {
+      cwd: assetsDir,
+      env: {
+        ...process.env,
+        TARGET_TAG: 'v1.3.0',
+        EVENT_NAME: 'push',
+        REF: 'refs/tags/v1.3.0',
+        COMMIT_SHA: mainSha,
+        GITHUB_REPOSITORY: 'valzevox/eclipse-mobile',
+        RELEASE_NOTES: '## Highlights\n- Universal APK',
+        ...overrides,
+      },
+      encoding: 'utf8',
+    });
+
+    // Reject empty notes
+    const emptyNotes = run({ RELEASE_NOTES: '   ' });
+    assert.notEqual(emptyNotes.status, 0);
+    assert.match(emptyNotes.stderr, /Missing or empty release notes/);
+
+    // Reject non-main commit
+    const sideRes = run({ COMMIT_SHA: sideSha });
+    assert.notEqual(sideRes.status, 0);
+    assert.match(sideRes.stderr, /not reachable from origin\/main/);
+
+    // Reject forbidden vivo APK asset
+    const vivoPath = path.join(assetsDir, 'Eclipse-vivo.apk');
+    fs.writeFileSync(vivoPath, apkBytes);
+    const vivoRes = run();
+    assert.notEqual(vivoRes.status, 0);
+    assert.match(vivoRes.stderr, /Forbidden legacy vivo APK/);
+    fs.unlinkSync(vivoPath);
+
+    // Reject mismatched alias bytes
+    fs.writeFileSync(path.join(assetsDir, 'Eclipse-v1.3.0.apk'), Buffer.from('tampered'));
+    const mismatchRes = run();
+    assert.notEqual(mismatchRes.status, 0);
+    assert.match(mismatchRes.stderr, /Universal APK mismatch/);
+    fs.writeFileSync(path.join(assetsDir, 'Eclipse-v1.3.0.apk'), apkBytes);
+
+    // Valid universal manifest
+    const okRes = run();
+    assert.equal(okRes.status, 0, `expected valid latest.json generation: ${okRes.stderr}`);
+    const manifest = JSON.parse(fs.readFileSync(path.join(assetsDir, 'latest.json'), 'utf8'));
+    assert.equal(manifest.version, '1.3.0');
+    assert.equal(manifest.versionCode, 10300);
+    assert.equal(manifest.page, 'https://github.com/valzevox/eclipse-mobile/releases/tag/v1.3.0');
+    assert.equal(manifest.notes, '## Highlights\n- Universal APK');
+    assert.deepEqual(Object.keys(manifest.packages).sort(), ['standard', 'universal']);
+    assert.equal(manifest.packages.vivo, undefined);
+    for (const key of ['universal', 'standard']) {
+      assert.equal(manifest.packages[key].packageName, 'com.valzevox.eclipsemobile');
+      assert.equal(manifest.packages[key].url, 'https://github.com/valzevox/eclipse-mobile/releases/download/v1.3.0/Eclipse.apk');
+      assert.equal(manifest.packages[key].fallbackUrl, 'https://github.com/valzevox/eclipse-mobile/releases/download/v1.3.0/Eclipse-v1.3.0.apk');
+      assert.equal(manifest.packages[key].sha512, expectedSha512);
+      assert.equal(manifest.packages[key].size, apkBytes.length);
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('Vivo/iQOO runtime hardware support stays intact in Android Java sources', () => {
+  const javaDir = 'android/app/src/main/java/io/github/cloverscripts/muriel';
+  const vivoIsland = read(`${javaDir}/VivoIsland.java`);
+  const islandOverlay = read(`${javaDir}/IslandOverlay.java`);
+  const plugin = read(`${javaDir}/MediaControlsPlugin.java`);
+
+  assert.match(vivoIsland, /TAG = "VIVO_SUPERX_TAG"/);
+  assert.ok(islandOverlay.includes('class IslandOverlay'), 'IslandOverlay.java must stay intact');
+  assert.match(plugin, /VIVO_CHANNEL/);
+  assert.match(plugin, /private void postVivo\(/);
+  assert.match(plugin, /private void readVivoAnswer\(/);
+  assert.match(plugin, /"vivo"\.equals\(VENDOR\)/);
 });

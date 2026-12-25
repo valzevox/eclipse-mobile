@@ -359,7 +359,9 @@ public class MediaControlsPlugin extends Plugin {
         Context ctx = getContext();
         String pkgName = ctx != null ? ctx.getPackageName() : "";
         r.put("packageName", pkgName);
-        String flavor = (pkgName.contains("spotify") || pkgName.contains("vivo")) ? "vivo" : "standard";
+        String flavor = "com.valzevox.eclipsemobile".equals(pkgName)
+            ? "universal"
+            : ("com.spotify.music".equals(pkgName) ? "legacy-vivo" : "unknown");
         r.put("flavor", flavor);
         try {
             if (ctx != null) {

@@ -1,19 +1,20 @@
 # Auto-Updater & Release Hard Rules (Eclipse Mobile)
 
-1. **`applicationId` (Immutable)** — `SUPPORTED`
-   - `standard = com.valzevox.eclipsemobile` (`android/app/build.gradle`)
-   - `vivo = com.spotify.music` (`android/app/build.gradle`)
-   - Never change these IDs.
+1. **Single Universal Android `applicationId` (Canonical)** — `SUPPORTED`
+   - Universal APK `applicationId = com.valzevox.eclipsemobile` (`android/app/build.gradle`, flavorless single variant).
+   - The legacy `vivo` product flavor and its separate package ID (`com.spotify.music`) are removed starting with `v1.3.0`. Do not reintroduce `flavorDimensions` or `productFlavors` without an explicit architecture decision.
+   - Vivo/iQOO runtime hardware detection (`VivoIsland.java`, `MediaControlsPlugin.java` vendor detection, `IslandOverlay.java`, and related JS/UI layers) is preserved in the single Universal APK and activates by device vendor at runtime, not by package ID. `MediaControlsPlugin.islandState()` reports `"universal"` for `com.valzevox.eclipsemobile`, `"legacy-vivo"` for `com.spotify.music`, and `"unknown"` otherwise.
 
-2. **Signing Certificate & Fail-Closed Secrets** — `SUPPORTED` (config) / `ACTION REQUIRED` (key rotation decision)
+2. **Signing Certificate & Fail-Closed Secrets** — `SUPPORTED` (config) / `ACTION REQUIRED` (owner signing rotation gate)
    - Every release APK uses `signingConfigs.release` with `ECLIPSE_KEYSTORE` / `eclipse-release.jks` (`android/app/build.gradle`).
+   - Flavorless release tasks (`preReleaseBuild`, `validateSigningRelease`, `packageRelease`, `assembleRelease`, `bundleRelease`) fail closed with `GradleException` when any required signing input is missing.
    - Required GitHub Secrets for `.github/workflows/release.yml` (all **fail-closed**; missing/empty values abort the build with exit code `1` or `GradleException`):
      - `RELEASE_KEYSTORE_BASE64` — base64-encoded release keystore decoded to `android/eclipse-release.jks`.
      - `ECLIPSE_KEYSTORE_PASSWORD` — keystore password.
      - `ECLIPSE_KEY_PASSWORD` — signing key password.
      - `ECLIPSE_KEY_ALIAS` — signing key alias.
-   - Zero plaintext password or alias fallbacks are permitted in `android/app/build.gradle` or `.github/workflows/release.yml`.
-   - Note: Moving a previously committed keystore into GitHub Secrets does **not** revoke the historical blob in Git history. Key rotation requires an explicit migration plan (see owner approval before generating a new keystore).
+   - Zero plaintext password or alias fallbacks are permitted in `android/app/build.gradle` or `.github/workflows/release.yml`. All `secrets.*` mappings remain strictly step-scoped with `if: always()` keystore cleanup and zero `${{ }}` interpolation inside `run:` blocks.
+   - Moving a previously committed keystore into GitHub Secrets does **not** revoke the historical blob in Git history. Key rotation (same package ID, new signer) is a separate migration gate from package ID migration (legacy `com.spotify.music` to `com.valzevox.eclipsemobile`); both require owner approval and explicit Backup → Uninstall → Install → Restore guidance before publishing.
 
 3. **`versionCode` & iOS `CURRENT_PROJECT_VERSION` Formula** — `SUPPORTED`
    - Both Android `versionCode` and iOS `CURRENT_PROJECT_VERSION` derive from semantic version: `major * 10000 + minor * 100 + patch` (e.g., `1.3.0` = `10300`).
@@ -21,23 +22,45 @@
    - `.github/workflows/release.yml` derives `ECLIPSE_VERSION_CODE` (Android) and `CURRENT_PROJECT_VERSION` (iOS) from the same semver formula instead of `github.run_number`.
    - Keep `package.json`, `package-lock.json` (root + `packages[""]`), and `ios/App/App.xcodeproj/project.pbxproj` (`MARKETING_VERSION` / `CURRENT_PROJECT_VERSION`) aligned on every version bump.
 
-4. **Release Tag & Title Format** — `SUPPORTED`
-   - Production release tag **and** title must strictly be `"v"` + `version` from `package.json` (e.g., `v1.3.0`, no app-name prefix or suffix).
-   - `workflow_dispatch` test builds pass `target_tag` consistently to APKs, IPA, `sidestore.json`, `latest.json`, and GitHub Release.
+4. **Main-Only Draft Release Source Policy, Tag & Release Notes** — `SUPPORTED`
+   - Production release tag **and** title must strictly be `"v"` + `version` from `package.json` (e.g., `v1.3.0`, matching `/^v[0-9]+\.[0-9]+\.[0-9]+$/`, no app-name prefix or suffix).
+   - **Strict `main`-only source enforcement:**
+     - `workflow_dispatch` on `.github/workflows/release.yml` is **restricted to `refs/heads/main`** and is **build/test-only**. Dispatches from `dev`, `release/*`, `fix/*`, or any non-`main` ref fail immediately before JDK, `npm ci`, secrets, or build steps. The `dev-build` draft publishing path, `prerelease`/`release_tag` dispatch inputs, and `git log` release-notes fallback are removed.
+     - Only a **`push` of a stable tag `vX.Y.Z`** that is **reachable from `origin/main`** (`git merge-base --is-ancestor "$GITHUB_SHA" origin/main`) and **matches `package.json`** (`tag === "v" + pkg.version`) is eligible for Draft Release creation.
+     - `build-apk`, `build-ipa`, and `publish-release` each check out with `fetch-depth: 0`, run `git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main`, and validate via `node .github/validate-release-tag.js` (`VALIDATE_MODE: source`) **before** JDK setup, `npm ci`, secret access, builds, or artifact downloads. `publish-release` never trusts upstream job outputs alone.
+     - `publish-release` is gated by `if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')`, so manual `workflow_dispatch` never creates or updates any GitHub Release.
+   - **Mandatory release notes (`release_notes_<tag>.md`):** Stable releases (`vX.Y.Z`) **must** provide a non-empty `release_notes_<tag>.md` at the repository root (for example, `release_notes_v1.3.0.md`). Both `Prepare Release Notes` and `Generate Auto-Updater latest.json Manifest` fail closed (`exit 1`) when missing or empty and re-verify `origin/main` ancestry.
+   - **Draft-only uploads:** `softprops/action-gh-release@v2` uploads strictly with `draft: true`, `make_latest: 'false'`, and hardcoded `prerelease: false` until the owner verifies artifacts and promotes the release manually.
+   - Top-level workflow permissions remain `contents: read`; `contents: write` is scoped exclusively to `publish-release`.
 
-5. **Updater Endpoint, Integrity & Semver** — `SUPPORTED`
+5. **Updater Endpoint, Integrity & `latest.json` Schema** — `SUPPORTED`
    - `update-notifier.js` fetches `releases/latest/download/latest.json`, falls back to GitHub API `releases/latest`, and compares semver.
-   - `latest.json` includes `version`, `versionCode`, `minSupportedVersion`, `releaseDate`, `page`, `notes`, `blocked`, and `packages.{standard,vivo}` with `sha512` (Base64) and non-zero `size`.
-   - Pre-releases (`dev-build`) are never returned as `latest`.
-   - Android APK downloads/installs must pass fail-closed SHA-512 verification, HTTPS-only URLs (including redirects), HTTP `200`/`206` `Content-Range` checks, and `verifyApk` (`packageName`, `versionCode`, `sameSigner`).
+   - `latest.json` validates `GITHUB_REPOSITORY` format, enforces non-empty `notes` identical to the Draft Release body, sets `minSupportedVersion`, `releaseDate`, `page`, `blocked`, and emits `packages`:
+     - `packages.universal` (canonical): `packageName: "com.valzevox.eclipsemobile"`, `url: .../Eclipse.apk`, `fallbackUrl: .../Eclipse-vX.Y.Z.apk`, `sha512` (Base64, 64-byte decoded), and non-zero `size`.
+     - `packages.standard` (compatibility alias): exact copy of `packages.universal` pointing to the same binary, URL, `fallbackUrl`, `sha512`, and `size`.
+     - `packages.vivo` is **removed** and must never be emitted by `release.yml` or selected by `update-notifier.js`.
+   - Pre-releases are never returned as `latest`.
+   - Android APK downloads/installs must pass fail-closed Base64 SHA-512 verification, exact byte-size checks, HTTPS-only URLs (including redirect hops up to `MAX_REDIRECTS = 5` and post-loop protocol check), HTTP `200`/`206` `Content-Range` checks, and `verifyApk` (`packageName`, `versionCode`, null-safe `sameSigner`).
+   - Legacy `com.spotify.music` installs must never be offered or allowed to download the Universal `com.valzevox.eclipsemobile` APK (even when blocked or mandatory); they receive migration guidance for Backup → Uninstall → Install → Restore. Unknown/missing Android package IDs fail closed.
 
-6. **Flavor-Based APK Selection & Asset Names** — `SUPPORTED`
-   - Updater selects APK by installed `packageName` (`standard` vs `vivo`).
-   - Asset names `Eclipse.apk`, `Eclipse-vivo.apk`, `Eclipse-vX.Y.Z.apk`, `Eclipse-vX.Y.Z-vivo.apk` must not be changed.
+6. **Single Universal APK Asset Names, Build Assertions & CI Metadata Gate** — `SUPPORTED`
+   - Both `ci.yml` and `release.yml` assert an **exact count of 1** built Android APK (excluding `androidTest`) and reject any `*vivo*` or `*standard*` flavor APK paths.
+   - `ci.yml` verifies `app-debug.apk`, runs **`Inspect Debug APK Metadata`** immediately after building (locating `aapt2`/`aapt` in `$ANDROID_HOME`/`$ANDROID_SDK_ROOT` `build-tools` or `PATH`, with `apkanalyzer` fallback; failing loudly if missing or unreadable), asserts exact `packageName === 'com.valzevox.eclipsemobile'`, `versionCode === maj*10000+min*100+pat` derived dynamically from `package.json`, and `versionName === pkg.version`, and confirms `:app:validateSigningRelease --no-daemon` fails closed without signing secrets.
+   - `release.yml` verifies the single signed release APK, rejects `*unsigned*`, copies it to both `Eclipse.apk` and `Eclipse-vX.Y.Z.apk`, and verifies identical SHA-256/SHA-512 and non-zero byte size in both packaging and `latest.json` generation.
+   - `Eclipse-vivo.apk` and `Eclipse-vX.Y.Z-vivo.apk` must never be emitted or uploaded.
+   - SideStore / AltStore exact IPA filename and metadata generation remain unchanged (`.github/sidestore-source.js`).
 
-7. **Manual `release.yml` Dispatch** — `SUPPORTED`
-   - When running `release.yml` manually for testing: ALWAYS set `prerelease=true` and `release_tag=dev-build`.
-   - Running with `prerelease=false` publishes a dev build to all users.
+7. **Backup Credential Safety Invariant (PR #2)** — `SUPPORTED`
+   - `src/renderer/features/backup-core.js` `NEVER` must exclude:
+     - Credential and link keys: `eclipse_listenbrainz_token` (also strips legacy mapped `riff_listenbrainz_token` into `skipped` via `fromRiff()` on restore), `eclipse_secret_*`, `eclipse_lastfm_(?!enabled$)`, `eclipse_sync_*`, `eclipse_profiles?(?:_|$)`, `eclipse_p:`.
+     - Device-bound and installation-specific state: `eclipse_custom_css*`, `eclipse_bg_(?:url|vpath)`, `eclipse_banner_media`, `eclipse_debug_log`, `eclipse_exit_reports`, `eclipse_installed_(?:flavor|asset_pattern)`, `eclipse_downloaded_tracks`, `eclipse_cached_tracks`, `eclipse_first_launch_*`, `eclipse_perm_intro_done`, `eclipse_island_(?:asked|refused_seen)`, `eclipse_durable_v1`, `eclipse_idb_migrated_v1`, `eclipse_accounts_synced_at`, `eclipse_yt_after_switch`.
+   - `eclipse_listenbrainz_token` must remain **per-profile** (never added to `DEVICE` in `src/renderer/features/profiles-core.js`) so scrobble tokens never leak across profiles on a shared device. Only truly device-bound keys (`eclipse_exit_reports`, `eclipse_installed_flavor`, `eclipse_installed_asset_pattern`, `eclipse_durable_v1`, `eclipse_idb_migrated_v1`) belong in `DEVICE`.
+   - Backup `version: 1` compatibility, valid playlist/favorite/history/settings restoration, and `keepOnRestore()` preservation of excluded keys must stay green in `test/backup-core.test.js` and `test/profiles-core.test.js`.
 
-8. **Feature PR Isolation** — `SUPPORTED`
-   - Feature PRs must NOT modify: `update-notifier.js`, `.github/workflows/release.yml`, product flavors, signing config, or `MediaControlsPlugin.downloadAndInstall` / `installApk` unless explicitly authorized for a release-hardening PR.
+8. **Manual Workflow Dispatch** — `SUPPORTED`
+   - `ci.yml` supports `workflow_dispatch` so release-prep branches can run full Node and Android Gradle CI (including APK metadata verification and fail-closed release signing check) without modifying `main` or `dev`.
+   - `release.yml` `workflow_dispatch` is **restricted to `refs/heads/main`** and is **build/test-only** — it never executes `publish-release` and never publishes Draft or Latest releases.
+
+9. **Feature PR Isolation & Migration Gates** — `SUPPORTED`
+   - Feature PRs must NOT modify: `update-notifier.js`, `.github/workflows/release.yml`, `.github/validate-release-tag.js`, Android `applicationId`/signing config, `MediaControlsPlugin.startUpdate` / `installApk`, or `backup-core.js` credential exclusions unless explicitly authorized for a release-hardening PR.
+   - Signing key cutover (`com.valzevox.eclipsemobile` old signer vs new signer) and package ID migration (legacy `com.spotify.music` vs Universal `com.valzevox.eclipsemobile`) are independent release gates and must both pass owner sign-off, security remediation (**P0/P1**), and real-device migration QA before publishing a stable release.

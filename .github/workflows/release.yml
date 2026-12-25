@@ -5,16 +5,6 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
-    inputs:
-      prerelease:
-        description: 'Publish as Pre-release (dev-build)?'
-        required: true
-        type: boolean
-        default: true
-      release_tag:
-        description: 'Custom Tag (e.g. dev-build or v1.1.1)'
-        required: false
-        default: 'dev-build'
 
 permissions:
   contents: read
@@ -31,6 +21,8 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -38,16 +30,18 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
-      - name: Resolve & Validate Release Tag
+      - name: Validate Release Source & Ref
         id: rel_tag
         env:
-          IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
-          PRERELEASE: ${{ inputs.prerelease }}
-          DISPATCH_TAG: ${{ inputs.release_tag }}
+          VALIDATE_MODE: source
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          COMMIT_SHA: ${{ github.sha }}
         run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
           TARGET_TAG="$(node .github/validate-release-tag.js)"
           echo "target_tag=$TARGET_TAG" >> "$GITHUB_OUTPUT"
-          echo "Validated release tag: $TARGET_TAG"
+          echo "Validated release source and tag: $TARGET_TAG"
 
       - name: Setup Java JDK
         uses: actions/setup-java@v4
@@ -108,27 +102,56 @@ jobs:
         env:
           TARGET_TAG: ${{ steps.rel_tag.outputs.target_tag }}
         run: |
+          rm -rf build-artifacts
           mkdir -p build-artifacts
-          echo "Searching for APKs..."
-          find android/app/build/outputs/apk -type f -name "*.apk"
-
-          STD_APK=$(find android/app/build/outputs/apk -type f -name "*standard*release*.apk" | head -n 1)
-          if [ -z "$STD_APK" ]; then
-            STD_APK=$(find android/app/build/outputs/apk -type f -name "*.apk" ! -name "*vivo*" | head -n 1)
+          echo "Searching for release APKs..."
+          mapfile -t RELEASE_APKS < <(find android/app/build/outputs/apk -type f -name "*.apk" ! -path "*/androidTest/*" | sort)
+          count="${#RELEASE_APKS[@]}"
+          if [ "$count" -ne 1 ]; then
+            echo "::error::Expected exact count of 1 release APK under android/app/build/outputs/apk (excluding androidTest), found $count"
+            printf '%s\n' "${RELEASE_APKS[@]}"
+            exit 1
           fi
 
-          VIVO_APK=$(find android/app/build/outputs/apk -type f -name "*vivo*release*.apk" | head -n 1)
+          UNIVERSAL_APK="${RELEASE_APKS[0]}"
+          case "$UNIVERSAL_APK" in
+            *vivo*|*standard*)
+              echo "::error::Unexpected flavor APK detected: $UNIVERSAL_APK"
+              exit 1
+              ;;
+          esac
+          case "$(basename "$UNIVERSAL_APK")" in
+            *release*.apk) ;;
+            *)
+              echo "::error::Expected a release APK binary, found: $UNIVERSAL_APK"
+              exit 1
+              ;;
+          esac
+          case "$(basename "$UNIVERSAL_APK")" in
+            *unsigned*)
+              echo "::error::Refusing to package unsigned release APK: $UNIVERSAL_APK"
+              exit 1
+              ;;
+          esac
 
-          if [ -n "$STD_APK" ]; then
-            cp "$STD_APK" "build-artifacts/Eclipse-${TARGET_TAG}.apk"
-            cp "$STD_APK" "build-artifacts/Eclipse.apk"
+          cp "$UNIVERSAL_APK" "build-artifacts/Eclipse-${TARGET_TAG}.apk"
+          cp "$UNIVERSAL_APK" "build-artifacts/Eclipse.apk"
+
+          if find build-artifacts -type f -iname "*vivo*.apk" | grep -q .; then
+            echo "::error::Forbidden legacy flavor APK asset detected in build-artifacts/"
+            exit 1
           fi
 
-          if [ -n "$VIVO_APK" ]; then
-            cp "$VIVO_APK" "build-artifacts/Eclipse-${TARGET_TAG}-vivo.apk"
-            cp "$VIVO_APK" "build-artifacts/Eclipse-vivo.apk"
+          HASH_TAGGED="$(sha256sum "build-artifacts/Eclipse-${TARGET_TAG}.apk" | awk '{print $1}')"
+          HASH_LATEST="$(sha256sum "build-artifacts/Eclipse.apk" | awk '{print $1}')"
+          SIZE_TAGGED="$(wc -c < "build-artifacts/Eclipse-${TARGET_TAG}.apk" | tr -d ' ')"
+          SIZE_LATEST="$(wc -c < "build-artifacts/Eclipse.apk" | tr -d ' ')"
+          if [ "$HASH_TAGGED" != "$HASH_LATEST" ] || [ "$SIZE_TAGGED" != "$SIZE_LATEST" ] || [ "$SIZE_LATEST" -le 0 ]; then
+            echo "::error::Universal APK copy verification failed (hash or byte size mismatch)"
+            exit 1
           fi
 
+          echo "Verified universal APK copies: Eclipse.apk and Eclipse-${TARGET_TAG}.apk (size=${SIZE_LATEST} bytes, sha256=${HASH_LATEST})"
           ls -la build-artifacts/
 
       - name: Upload APK Artifact
@@ -136,6 +159,7 @@ jobs:
         with:
           name: Eclipse-apk
           path: build-artifacts/*.apk
+          if-no-files-found: error
 
       - name: Cleanup Decoded Keystore
         if: always()
@@ -148,6 +172,8 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -155,16 +181,18 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
-      - name: Resolve & Validate Release Tag
+      - name: Validate Release Source & Ref
         id: rel_tag
         env:
-          IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
-          PRERELEASE: ${{ inputs.prerelease }}
-          DISPATCH_TAG: ${{ inputs.release_tag }}
+          VALIDATE_MODE: source
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          COMMIT_SHA: ${{ github.sha }}
         run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
           TARGET_TAG="$(node .github/validate-release-tag.js)"
           echo "target_tag=$TARGET_TAG" >> "$GITHUB_OUTPUT"
-          echo "Validated release tag: $TARGET_TAG"
+          echo "Validated release source and tag: $TARGET_TAG"
 
       - name: Install Dependencies
         run: npm ci --no-audit --no-fund
@@ -209,7 +237,7 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
           IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
-          PRERELEASE: ${{ inputs.prerelease }}
+          PRERELEASE: 'false'
           TAG: ${{ steps.rel_tag.outputs.target_tag }}
         run: node .github/sidestore-source.js
 
@@ -221,6 +249,7 @@ jobs:
 
   publish-release:
     needs: [build-apk, build-ipa]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -230,51 +259,67 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Validate Release Source & Tag
+        id: rel_meta
+        env:
+          VALIDATE_MODE: source
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          TARGET_TAG="$(node .github/validate-release-tag.js)"
+          echo "target_tag=$TARGET_TAG" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=false" >> "$GITHUB_OUTPUT"
+          echo "Release Meta: Tag = $TARGET_TAG, Prerelease = false"
+
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
           path: release-assets
           merge-multiple: true
 
-      - name: Prepare Release Tag & Title
-        id: rel_meta
-        env:
-          IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
-          PRERELEASE: ${{ inputs.prerelease }}
-          DISPATCH_TAG: ${{ inputs.release_tag }}
-        run: |
-          TARGET_TAG="$(node .github/validate-release-tag.js)"
-          IS_PRERELEASE="false"
-          if [ "$IS_DISPATCH" = "true" ] && [ "$PRERELEASE" = "true" ]; then
-            IS_PRERELEASE="true"
-          fi
-          echo "target_tag=$TARGET_TAG" >> "$GITHUB_OUTPUT"
-          echo "is_prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
-          echo "Release Meta: Tag = $TARGET_TAG, Prerelease = $IS_PRERELEASE"
-
       - name: Prepare Release Notes
         id: release_notes
+        env:
+          TARGET_TAG: ${{ steps.rel_meta.outputs.target_tag }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          COMMIT_SHA: ${{ github.sha }}
         run: |
           ls -la release-assets/
           node -e '
             const fs = require("fs");
             const crypto = require("crypto");
-            const { execFileSync } = require("child_process");
+            const pkg = require("./package.json");
+            const { checkAncestorOfMain, validateReleaseSource } = require("./.github/validate-release-tag.js");
 
-            let prevTag = "";
-            try {
-              prevTag = execFileSync("git", ["describe", "--tags", "--abbrev=0", "HEAD^"], {
-                encoding: "utf8",
-                stdio: ["ignore", "pipe", "ignore"],
-              }).trim();
-            } catch {
-              prevTag = "";
+            const checked = checkAncestorOfMain(process.env.COMMIT_SHA, "origin/main", process.cwd());
+            const { tag } = validateReleaseSource({
+              eventName: process.env.EVENT_NAME,
+              ref: process.env.REF,
+              sha: process.env.COMMIT_SHA,
+              mainSha: checked.mainSha,
+              isAncestorOfMain: checked.isAncestor,
+              rawTag: process.env.TARGET_TAG,
+              pkgVersion: pkg.version,
+            });
+
+            const notesFile = `release_notes_${tag}.md`;
+            let notes = "";
+            if (fs.existsSync(notesFile) && fs.statSync(notesFile).isFile()) {
+              notes = fs.readFileSync(notesFile, "utf8").replace(/\r\n/g, "\n").trim();
             }
 
-            const args = prevTag
-              ? ["log", `${prevTag}..HEAD`, "--pretty=format:* %s", "--reverse"]
-              : ["log", "-n", "10", "--pretty=format:* %s", "--reverse"];
-            const notes = execFileSync("git", args, { encoding: "utf8" });
+            if (!notes) {
+              throw new Error(`Missing or empty required release notes file for stable tag ${tag}: ${notesFile}`);
+            }
 
             let delim = `EOF_${crypto.randomBytes(16).toString("hex")}`;
             while (notes.includes(delim)) {
@@ -282,13 +327,15 @@ jobs:
             }
 
             fs.appendFileSync(process.env.GITHUB_OUTPUT, `NOTES<<${delim}\n${notes}\n${delim}\n`);
+            console.log(`Prepared release notes for ${tag} (${notes.length} chars).`);
           '
 
       - name: Generate Auto-Updater latest.json Manifest
         env:
           TARGET_TAG: ${{ steps.rel_meta.outputs.target_tag }}
-          IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
-          PRERELEASE: ${{ inputs.prerelease }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          COMMIT_SHA: ${{ github.sha }}
           RELEASE_NOTES: ${{ steps.release_notes.outputs.NOTES }}
         run: |
           cd release-assets
@@ -296,62 +343,79 @@ jobs:
             const fs = require("fs");
             const crypto = require("crypto");
             const pkg = require("../package.json");
-            const { validateReleaseTag } = require("../.github/validate-release-tag.js");
+            const { checkAncestorOfMain, validateReleaseSource } = require("../.github/validate-release-tag.js");
 
-            const m = String(pkg.version || "").match(/^(\d+)\.(\d+)\.(\d+)/);
-            if (!m) throw new Error(`Invalid package.json version: ${pkg.version}`);
-            const maj = Number(m[1]), min = Number(m[2]), pat = Number(m[3]);
-            if (min >= 100 || pat >= 100) {
-              throw new Error(`Invalid version components for versionCode: ${pkg.version}`);
+            const checked = checkAncestorOfMain(process.env.COMMIT_SHA, "origin/main", "..");
+            const { tag, version, versionCode } = validateReleaseSource({
+              eventName: process.env.EVENT_NAME,
+              ref: process.env.REF,
+              sha: process.env.COMMIT_SHA,
+              mainSha: checked.mainSha,
+              isAncestorOfMain: checked.isAncestor,
+              rawTag: process.env.TARGET_TAG,
+              pkgVersion: pkg.version,
+            });
+
+            const notes = String(process.env.RELEASE_NOTES || "").trim();
+            if (!notes) {
+              throw new Error(`Missing or empty release notes for stable tag ${tag}`);
             }
 
-            const requireAsset = (candidates) => {
-              const found = candidates.find((p) => fs.existsSync(p) && fs.statSync(p).size > 0);
-              if (!found) throw new Error(`Missing or empty release asset: ${candidates.join(" or ")}`);
-              return found;
+            const entries = fs.readdirSync(".");
+            const forbiddenVivo = entries.filter((name) => /vivo.*\.apk$/i.test(name));
+            if (forbiddenVivo.length > 0) {
+              throw new Error(`Forbidden legacy vivo APK asset(s) present in release-assets/: ${forbiddenVivo.join(", ")}`);
+            }
+
+            const requireExactAsset = (name) => {
+              if (!fs.existsSync(name) || !fs.statSync(name).isFile() || fs.statSync(name).size <= 0) {
+                throw new Error(`Missing or empty required release asset: ${name}`);
+              }
+              return name;
             };
             const hashFile = (p) => crypto.createHash("sha512").update(fs.readFileSync(p)).digest("base64");
             const sizeFile = (p) => fs.statSync(p).size;
 
-            const tag = validateReleaseTag({
-              rawTag: process.env.TARGET_TAG,
-              isDispatch: process.env.IS_DISPATCH === "true",
-              prerelease: process.env.PRERELEASE === "true",
-              pkgVersion: pkg.version,
-            });
-            const repo = process.env.GITHUB_REPOSITORY;
-            if (!repo) throw new Error("Missing GITHUB_REPOSITORY");
+            const repo = String(process.env.GITHUB_REPOSITORY || "").trim();
+            if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
+              throw new Error(`Missing or invalid GITHUB_REPOSITORY: ${JSON.stringify(repo)}`);
+            }
 
             const baseUrl = `https://github.com/${repo}/releases/download/${tag}`;
             const pageUrl = `https://github.com/${repo}/releases/tag/${tag}`;
-            const stdApkName = `Eclipse-${tag}.apk`;
-            const vivoApkName = `Eclipse-${tag}-vivo.apk`;
-            const stdFile = requireAsset(["Eclipse.apk", stdApkName]);
-            const vivoFile = requireAsset(["Eclipse-vivo.apk", vivoApkName]);
+            const universalApkName = `Eclipse-${tag}.apk`;
+            const stableApkFile = requireExactAsset("Eclipse.apk");
+            const taggedApkFile = requireExactAsset(universalApkName);
+
+            const stableHash = hashFile(stableApkFile);
+            const taggedHash = hashFile(taggedApkFile);
+            const stableSize = sizeFile(stableApkFile);
+            const taggedSize = sizeFile(taggedApkFile);
+            if (stableHash !== taggedHash || stableSize !== taggedSize) {
+              throw new Error(
+                `Universal APK mismatch: Eclipse.apk (size=${stableSize}, sha512=${stableHash}) != ${universalApkName} (size=${taggedSize}, sha512=${taggedHash})`
+              );
+            }
+
+            const universalPkg = {
+              packageName: "com.valzevox.eclipsemobile",
+              url: `${baseUrl}/Eclipse.apk`,
+              fallbackUrl: `${baseUrl}/${universalApkName}`,
+              sha512: stableHash,
+              size: stableSize
+            };
 
             const manifest = {
-              version: pkg.version,
-              versionCode: maj * 10000 + min * 100 + pat,
+              version,
+              versionCode,
               minSupportedVersion: "1.0.0",
               releaseDate: new Date().toISOString(),
               page: pageUrl,
-              notes: (process.env.RELEASE_NOTES || "").trim(),
+              notes,
               blocked: [],
               packages: {
-                standard: {
-                  packageName: "com.valzevox.eclipsemobile",
-                  url: `${baseUrl}/Eclipse.apk`,
-                  fallbackUrl: `${baseUrl}/${stdApkName}`,
-                  sha512: hashFile(stdFile),
-                  size: sizeFile(stdFile)
-                },
-                vivo: {
-                  packageName: "com.spotify.music",
-                  url: `${baseUrl}/Eclipse-vivo.apk`,
-                  fallbackUrl: `${baseUrl}/${vivoApkName}`,
-                  sha512: hashFile(vivoFile),
-                  size: sizeFile(vivoFile)
-                }
+                universal: { ...universalPkg },
+                standard: { ...universalPkg }
               }
             };
             fs.writeFileSync("latest.json", JSON.stringify(manifest, null, 2));
@@ -366,6 +430,6 @@ jobs:
           name: ${{ steps.rel_meta.outputs.target_tag }}
           body: ${{ steps.release_notes.outputs.NOTES }}
           draft: true
-          prerelease: ${{ steps.rel_meta.outputs.is_prerelease == 'true' }}
+          prerelease: false
           make_latest: 'false'
           files: release-assets/*
