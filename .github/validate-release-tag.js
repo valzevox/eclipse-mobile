@@ -1,6 +1,8 @@
 // .github/validate-release-tag.js
 // Zero-dependency release tag and source-policy validator shared by GitHub Actions and tests.
 const { execFileSync } = require('child_process');
+const fs = require('fs');
+const path = require('path');
 
 const STABLE_TAG_RE = /^v[0-9]+\.[0-9]+\.[0-9]+$/;
 const SEMVER_RE = /^([0-9]+)\.([0-9]+)\.([0-9]+)$/;
@@ -117,6 +119,29 @@ function validateReleaseTag({ rawTag, isDispatch = false, prerelease = false, pk
   return candidate;
 }
 
+function validateReleaseNotesFile(tag, cwd = process.cwd()) {
+  const cleanTag = tag === undefined || tag === null ? '' : String(tag);
+  if (!STABLE_TAG_RE.test(cleanTag)) {
+    throw new Error(`Invalid release tag for release notes lookup: ${JSON.stringify(cleanTag)}`);
+  }
+  const notesFile = `release_notes_${cleanTag}.md`;
+  const notesPath = path.join(cwd, notesFile);
+  let stat;
+  try {
+    stat = fs.lstatSync(notesPath);
+  } catch {
+    throw new Error(`Missing or empty required release notes file for stable tag ${cleanTag}: ${notesFile}`);
+  }
+  if (!stat.isFile()) {
+    throw new Error(`Required release notes path must be a regular file for stable tag ${cleanTag}: ${notesFile}`);
+  }
+  const notes = fs.readFileSync(notesPath, 'utf8').replace(/\r\n/g, '\n').trim();
+  if (!notes) {
+    throw new Error(`Missing or empty required release notes file for stable tag ${cleanTag}: ${notesFile}`);
+  }
+  return { notesFile, notes };
+}
+
 function validateReleaseSource({
   eventName,
   ref,
@@ -125,6 +150,7 @@ function validateReleaseSource({
   isAncestorOfMain,
   rawTag,
   pkgVersion,
+  expectedVersionCode,
 } = {}) {
   const { version, tag: expectedTag, versionCode } = parseSemver(pkgVersion);
   const event = eventName === undefined || eventName === null ? '' : String(eventName).trim();
@@ -139,34 +165,9 @@ function validateReleaseSource({
   }
 
   if (event === 'workflow_dispatch') {
-    if (gitRef !== MAIN_BRANCH_REF) {
-      throw new Error(
-        `workflow_dispatch is restricted to ${MAIN_BRANCH_REF} (got ${JSON.stringify(gitRef || '<empty>')}); ` +
-          'refusing to run release workflow from a non-main branch'
-      );
-    }
-    if (raw === DEV_BUILD_TAG) {
-      throw new Error('Tag "dev-build" draft publishing path has been removed; workflow_dispatch is build/test-only on main');
-    }
-    if (raw !== '' && raw !== expectedTag) {
-      throw new Error(
-        `workflow_dispatch tag ${JSON.stringify(raw)} does not match package.json version ${JSON.stringify(version)} (expected ${expectedTag})`
-      );
-    }
-    if (isAncestorOfMain === false) {
-      throw new Error(
-        `Commit ${sha || '<unknown>'} is not reachable from origin/main${mainSha ? ` (${mainSha})` : ''}; refusing workflow_dispatch build`
-      );
-    }
-    return {
-      tag: expectedTag,
-      version,
-      versionCode,
-      eventName: 'workflow_dispatch',
-      ref: gitRef,
-      canPublish: false,
-      isPrerelease: false,
-    };
+    throw new Error(
+      'workflow_dispatch is disallowed for release.yml; use ci.yml for manual branch verification and push a stable vX.Y.Z tag on origin/main for releases'
+    );
   }
 
   if (event === 'push') {
@@ -190,6 +191,14 @@ function validateReleaseSource({
         `Release tag ${JSON.stringify(refTag)} does not match package.json version ${JSON.stringify(version)} (expected ${expectedTag})`
       );
     }
+    if (expectedVersionCode !== undefined && expectedVersionCode !== null && String(expectedVersionCode).trim() !== '') {
+      const providedCode = String(expectedVersionCode).trim();
+      if (providedCode !== String(versionCode)) {
+        throw new Error(
+          `Release versionCode mismatch: expected ${versionCode} for ${refTag}, got ${JSON.stringify(providedCode)}`
+        );
+      }
+    }
     if (isAncestorOfMain !== true) {
       throw new Error(
         `Tag ${refTag} (${sha || '<unknown>'}) is not reachable from origin/main${mainSha ? ` (${mainSha})` : ''}; ` +
@@ -208,7 +217,7 @@ function validateReleaseSource({
   }
 
   throw new Error(
-    `Unsupported release workflow event ${JSON.stringify(event || '<empty>')}: expected "push" or "workflow_dispatch"`
+    `Unsupported release workflow event ${JSON.stringify(event || '<empty>')}: expected "push"`
   );
 }
 
@@ -223,6 +232,8 @@ if (require.main === module) {
       const sha = process.env.COMMIT_SHA !== undefined ? process.env.COMMIT_SHA : process.env.GITHUB_SHA;
       const rawTag = process.env.RAW_TAG !== undefined ? process.env.RAW_TAG : process.env.DISPATCH_TAG;
       const mainRef = process.env.MAIN_REF || 'origin/main';
+      const expectedVersionCode = process.env.EXPECTED_VERSION_CODE;
+      const requireNotes = parseBooleanFlag(process.env.REQUIRE_RELEASE_NOTES, 'REQUIRE_RELEASE_NOTES');
 
       const cleanEvent = String(eventName || '').trim();
       const cleanRef = String(ref || '').trim();
@@ -237,13 +248,21 @@ if (require.main === module) {
           isAncestorOfMain = checked.isAncestor;
           mainSha = checked.mainSha;
         }
-      } else if (cleanEvent === 'workflow_dispatch' && cleanRef === MAIN_BRANCH_REF && sha) {
-        const checked = checkAncestorOfMain(sha, mainRef, process.cwd());
-        isAncestorOfMain = checked.isAncestor;
-        mainSha = checked.mainSha;
       }
 
-      const result = validateReleaseSource({ eventName, ref, sha, mainSha, isAncestorOfMain, rawTag, pkgVersion });
+      const result = validateReleaseSource({
+        eventName,
+        ref,
+        sha,
+        mainSha,
+        isAncestorOfMain,
+        rawTag,
+        pkgVersion,
+        expectedVersionCode,
+      });
+      if (requireNotes) {
+        validateReleaseNotesFile(result.tag, process.cwd());
+      }
       if (process.env.OUTPUT_FORMAT === 'json') {
         process.stdout.write(`${JSON.stringify(result)}\n`);
       } else {
@@ -276,6 +295,7 @@ module.exports = {
   MAIN_BRANCH_REF,
   parseSemver,
   checkAncestorOfMain,
+  validateReleaseNotesFile,
   validateReleaseTag,
   validateReleaseSource,
 };
