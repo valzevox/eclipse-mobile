@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { readAppSource } = require('./helpers/app-source');
 
-const src = readAppSource();
+const src = readAppSource().replace(/\r\n/g, '\n');
 const root = path.join(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'src/renderer/index.html'), 'utf8');
 
@@ -69,7 +69,7 @@ test('smart playlists are gone from the phone app, and saved ones become ordinar
     assert.equal(fs.existsSync(path.join(root, f)), false, f);
   }
   assert.doesNotMatch(fs.readFileSync(path.join(root, 'mobile/bridge.js'), 'utf8'), /smart-playlist/);
-  const body = src.match(/function dropSmartPlaylistRules\(\) \{[\s\S]*?\n\}\n/)[0];
+  const body = src.match(/function dropSmartPlaylistRules\(\) \{[\s\S]*?\r?\n\}\r?\n/)[0];
   const saved = {};
   const state = { playlists: [{ id: 'a', name: 'Top', smart: { order: 'plays' }, tracks: [{ id: 1 }] }, { id: 'b', name: 'Mine', tracks: [] }] };
   const run = new Function('state', 'localStorage', `${body}; return dropSmartPlaylistRules();`);

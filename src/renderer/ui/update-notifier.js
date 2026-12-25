@@ -124,6 +124,7 @@
           fallbackUrl: entry.fallbackUrl || entry.url,
           assetName: entry.assetName || '',
           sha512: entry.sha512 || '',
+          size: entry.size || 0,
           flavorKey: flavor
         };
       }
@@ -370,17 +371,17 @@
       subtitle = "Eclipse v" + update.version + " &bull; Just Updated";
       actionBtnText = 'Got it';
     } else if (isNoSafeTarget) {
-      title = "Cảnh Báo Thu Hồi Bản Phát Hành";
-      subtitle = "Phiên bản hiện tại (v" + CURRENT_VER + ") đã bị thu hồi";
-      actionBtnText = 'Đã Hiểu';
+      title = "Release Recalled";
+      subtitle = "Current version (v" + CURRENT_VER + ") has been recalled";
+      actionBtnText = 'Got it';
     } else if (isBlocked) {
-      title = "Cảnh Báo Phiên Bản Lỗi";
-      subtitle = "Bản hiện tại (v" + CURRENT_VER + ") đã bị thu hồi do lỗi nghiêm trọng.";
-      actionBtnText = 'Cập Nhật Bản Vá Ngay';
+      title = "Critical Update Required";
+      subtitle = "Current version (v" + CURRENT_VER + ") has been recalled due to a critical issue.";
+      actionBtnText = 'Update Now';
     } else if (isMandatory) {
-      title = "Bắt Buộc Cập Nhật";
-      subtitle = "Phiên bản hiện tại không còn được hỗ trợ.";
-      actionBtnText = 'Cập Nhật Ngay';
+      title = "Update Required";
+      subtitle = "This version is no longer supported.";
+      actionBtnText = 'Update Now';
     }
 
     let html = '<div style="width:100%;max-width:440px;max-height:85vh;background:var(--md-sys-color-surface-container-high,#1A1922);border:1px solid ' + (isBlocked ? 'rgba(239,68,68,0.5)' : 'rgba(var(--ink-rgb,255,255,255),0.14)') + ';border-radius:28px;padding:24px;display:flex;flex-direction:column;gap:16px;box-shadow:0 24px 60px rgba(0,0,0,0.7);color:var(--md-sys-color-on-surface,#fff);animation:popupFadeIn 0.25s cubic-bezier(0.2, 0, 0, 1);">';
@@ -451,21 +452,49 @@
   let nativeWanted = null; // update the user asked for: started again once the permission is granted
   let nativeSubscribed = false;
 
+  function formatNativeFailure(err) {
+    const errMsg = String(err || 'Download failed');
+    if (errMsg.includes('PERMISSION_NEEDED')) {
+      return 'Please allow "Install unknown apps", then tap Retry.';
+    }
+    if (errMsg.includes('PLAYBACK_ACTIVE')) {
+      return 'Please pause playback before installing.';
+    }
+    return 'Update failed: ' + errMsg;
+  }
+
   function paintNative(st) {
-    const flow = window.EclipseUpdateFlow;
-    if (!nativeUi || !flow || !document.body.contains(nativeUi.goBtn)) return null;
-    const v = flow.updateStep(st);
+    if (!nativeUi || !document.body.contains(nativeUi.goBtn)) return null;
     const u = nativeUi;
+    if (st && st.state === 'failed') {
+      const msg = formatNativeFailure(st.error);
+      u.goBtn.textContent = 'Retry';
+      u.goBtn.disabled = false;
+      u.goBtn.style.opacity = '1';
+      u.goBtn.dataset.step = 'download';
+      if (u.laterBtn) {
+        u.laterBtn.textContent = 'Later';
+        u.laterBtn.style.display = 'inline-block';
+      }
+      if (u.progWrap) u.progWrap.style.display = 'flex';
+      if (u.statusTxt) u.statusTxt.textContent = msg;
+      if (u.pctTxt) u.pctTxt.textContent = '';
+      if (u.bar) u.bar.style.width = '0%';
+      return { step: 'download', button: 'Retry', busy: false, percent: 0, text: msg };
+    }
+    const flow = window.EclipseUpdateFlow;
+    if (!flow) return null;
+    const v = flow.updateStep(st);
     u.goBtn.textContent = v.button;
     u.goBtn.disabled = v.busy && v.step === 'verifying';
     u.goBtn.style.opacity = u.goBtn.disabled ? '0.5' : '1';
     u.goBtn.dataset.step = v.step;
     if (u.laterBtn) {
-      u.laterBtn.textContent = v.busy ? 'Ẩn' : 'Later';
+      u.laterBtn.textContent = v.busy ? 'Hide' : 'Later';
       u.laterBtn.style.display = 'inline-block';
     }
     if (v.text || v.busy) {
-      u.progWrap.style.display = 'flex';
+      if (u.progWrap) u.progWrap.style.display = 'flex';
       if (u.statusTxt) u.statusTxt.textContent = v.text;
       if (u.pctTxt) u.pctTxt.textContent = (v.busy || v.step === 'install') ? v.percent + '%' : '';
       if (u.bar) u.bar.style.width = v.percent + '%';
@@ -475,7 +504,8 @@
 
   function onNativeState(st) {
     if (st && st.state === 'ready') persistPlaybackState(); // saved (commit) as soon as the file is ready
-    if (st && st.state === 'ready') setStatus('Eclipse v' + (st.version || '') + ' sẵn sàng để cài', current);
+    if (st && st.state === 'ready') setStatus('Eclipse v' + (st.version || '') + ' is ready to install', current);
+    if (st && st.state === 'failed') setStatus(formatNativeFailure(st.error), current);
     paintNative(st);
   }
 
@@ -578,11 +608,11 @@
 
     // Case: Both current and target versions are blocked -> no safe target
     if (isCurrentBlocked && isTargetBlocked) {
-      setStatus('Bản vá đang được chuẩn bị');
+      setStatus('A patch release is being prepared');
       showUpdateModal({
         version: CURRENT_VER,
         flavor: env.flavor,
-        notes: '### Cảnh Báo Bản Thu Hồi\n\nPhiên bản hiện tại gặp lỗi nghiêm trọng đã bị thu hồi. Bản vá đang được chuẩn bị, vui lòng quay lại sau.',
+        notes: '### Release Recalled\n\nThe current version has been recalled due to a critical issue. A patched release is being prepared. Please check back later.',
         page: manifest.page || ('https://github.com/' + REPO + '/releases')
       }, { isNoSafeTarget: true });
       return;
@@ -590,26 +620,31 @@
 
     // Case 1: Current version is revoked/blocked
     if (isCurrentBlocked) {
-      setStatus('Phiên bản v' + CURRENT_VER + ' bị thu hồi');
+      setStatus('Version v' + CURRENT_VER + ' has been recalled');
       showUpdateModal({
         version: manifest.version,
         flavor: env.flavor,
         assetName: pkg.assetName,
-        notes: '### Cảnh Báo Bản Thu Hồi\nPhiên bản hiện tại gặp lỗi nghiêm trọng đã bị thu hồi. Vui lòng cập nhật bản vá ngay.',
+        sha512: pkg.sha512,
+        size: pkg.size || 0,
+        notes: '### Release Recalled\nThe current version has been recalled due to a critical issue. Please install the patched release now.',
         url: targetUrl,
         page: manifest.page
       }, { isBlocked: true });
       return;
     }
 
-    // 2. Check if current version is below minSupported
-    if (manifest.minSupported && isNewerVer(manifest.minSupported, CURRENT_VER)) {
-      setStatus('Bản v' + CURRENT_VER + ' hết hạn hỗ trợ');
+    // 2. Check if current version is below minSupportedVersion
+    const minSupported = manifest.minSupportedVersion || manifest.minSupported;
+    if (minSupported && isNewerVer(minSupported, CURRENT_VER)) {
+      setStatus('Version v' + CURRENT_VER + ' is no longer supported');
       showUpdateModal({
         version: manifest.version,
         flavor: env.flavor,
         assetName: pkg.assetName,
-        notes: '### Yêu Cầu Cập Nhật\nPhiên bản hiện tại đã ngừng hỗ trợ. Vui lòng nâng cấp lên phiên bản mới nhất.',
+        sha512: pkg.sha512,
+        size: pkg.size || 0,
+        notes: '### Update Required\nThis version is no longer supported. Please upgrade to the latest release.',
         url: targetUrl,
         page: manifest.page
       }, { isMandatory: true });
@@ -653,7 +688,7 @@
   }
 
   if (checkBtn) checkBtn.addEventListener('click', () => (current ? showUpdateModal(current) : check(true)));
-  if (statusEl) setStatus('Eclipse v' + CURRENT_VER + ' &bull; Checks for updates automatically');
+  if (statusEl) setStatus('Eclipse v' + CURRENT_VER + ' • Checks for updates automatically');
 
   // "Just Updated" modal on fresh launch
   const lastSeenVer = store.get('eclipse_last_seen_version');
@@ -661,7 +696,7 @@
     store.set('eclipse_last_seen_version', CURRENT_VER);
     showUpdateModal({
       version: CURRENT_VER,
-      notes: '### Cập nhật thành công v' + CURRENT_VER + '\nChào mừng bạn đến với phiên bản mới nhất của Eclipse!',
+      notes: '### Updated to v' + CURRENT_VER + '\nWelcome to the latest version of Eclipse!',
       page: 'https://github.com/' + REPO + '/releases/latest'
     }, { isChangelogOnly: true });
   } else if (!lastSeenVer) {

@@ -521,14 +521,24 @@ public class MediaControlsPlugin extends Plugin {
         }
     }
 
+    // Legacy downloadAndInstall is intentionally removed so updates cannot bypass AppUpdater SHA-512 verification.
+
     @PluginMethod
     public void startUpdate(PluginCall call) {
         String url = call.getString("url", "");
-        if (url == null || !url.startsWith("https://")) { call.reject("no url"); return; }
-        bindUpdater();
+        if (url == null || !url.startsWith("https://")) { call.reject("invalid url: https required"); return; }
+        String sha512 = call.getString("sha512", "");
+        if (sha512 == null || sha512.trim().isEmpty() || !AppUpdater.isValidSha512Base64(sha512)) {
+            call.reject("missing or invalid sha512");
+            return;
+        }
         Double size = call.getDouble("size", 0d);
-        AppUpdater.start(getContext(), url, call.getString("sha512", ""), call.getString("version", "0"),
-            size == null ? 0 : size.longValue());
+        if (size == null || size.isNaN() || size.isInfinite() || size.longValue() <= 0) {
+            call.reject("invalid size");
+            return;
+        }
+        bindUpdater();
+        AppUpdater.start(getContext(), url, sha512.trim(), call.getString("version", "0"), size.longValue());
         try { call.resolve(JSObject.fromJSONObject(AppUpdater.status(getContext()))); } catch (Exception e) { call.resolve(); }
     }
 
@@ -550,6 +560,11 @@ public class MediaControlsPlugin extends Plugin {
             call.reject("no filePath");
             return;
         }
+        String sha512 = call.getString("sha512", "");
+        if (sha512 == null || sha512.trim().isEmpty() || !AppUpdater.isValidSha512Base64(sha512)) {
+            call.reject("INTEGRITY_REQUIRED: use startUpdate with sha512");
+            return;
+        }
 
         try {
             Context context = getContext();
@@ -567,7 +582,12 @@ public class MediaControlsPlugin extends Plugin {
                 return;
             }
 
-            // Enterprise verification gate before launching installer
+            if (!sha512.trim().equals(AppUpdater.sha512Base64(file))) {
+                call.reject("sha512 mismatch");
+                return;
+            }
+
+            // Fail-closed APK metadata and signer verification gate before launching installer
             verifyApkSecurity(context, file);
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

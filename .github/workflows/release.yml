@@ -57,20 +57,38 @@ jobs:
         run: npx cap sync android
 
       - name: Decode Release Keystore
-        if: env.RELEASE_KEYSTORE_BASE64 != ''
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
         run: |
-          echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > android/eclipse-release.jks
+          if [ -z "$RELEASE_KEYSTORE_BASE64" ]; then
+            echo "::error::Missing required secret RELEASE_KEYSTORE_BASE64"
+            exit 1
+          fi
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d > android/eclipse-release.jks
+          if [ ! -s android/eclipse-release.jks ]; then
+            echo "::error::Decoded release keystore android/eclipse-release.jks is empty"
+            exit 1
+          fi
 
       - name: Build Android Release APK
+        env:
+          ECLIPSE_KEYSTORE_PASSWORD: ${{ secrets.ECLIPSE_KEYSTORE_PASSWORD }}
+          ECLIPSE_KEY_PASSWORD: ${{ secrets.ECLIPSE_KEY_PASSWORD }}
+          ECLIPSE_KEY_ALIAS: ${{ secrets.ECLIPSE_KEY_ALIAS }}
         run: |
+          for var in ECLIPSE_KEYSTORE_PASSWORD ECLIPSE_KEY_PASSWORD ECLIPSE_KEY_ALIAS; do
+            if [ -z "${!var}" ]; then
+              echo "::error::Missing required secret $var"
+              exit 1
+            fi
+          done
           export ECLIPSE_VERSION_NAME="$(node -p "require('./package.json').version")"
-          export ECLIPSE_VERSION_CODE="$(node -e "const v=require('./package.json').version.split('.').map(Number);console.log(v[0]*10000+v[1]*100+v[2])")"
+          export ECLIPSE_VERSION_CODE="$(node -e "const m=require('./package.json').version.match(/^(\d+)\.(\d+)\.(\d+)/); if(!m) process.exit(1); const maj=+m[1],min=+m[2],pat=+m[3]; if(min>=100||pat>=100) process.exit(1); console.log(maj*10000+min*100+pat)")"
           export ECLIPSE_KEYSTORE="$(pwd)/android/eclipse-release.jks"
-          export ECLIPSE_KEYSTORE_PASSWORD="eclipse123"
-          export ECLIPSE_KEY_PASSWORD="eclipse123"
-          export ECLIPSE_KEY_ALIAS="eclipse"
+          if [ ! -s "$ECLIPSE_KEYSTORE" ]; then
+            echo "::error::Missing or empty release keystore at $ECLIPSE_KEYSTORE"
+            exit 1
+          fi
           cd android
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
@@ -141,6 +159,8 @@ jobs:
 
       - name: Compile iOS (unsigned)
         run: |
+          IOS_VERSION="$(node -p "require('./package.json').version")"
+          IOS_BUILD="$(node -e "const m=require('./package.json').version.match(/^(\d+)\.(\d+)\.(\d+)/); if(!m) process.exit(1); const maj=+m[1],min=+m[2],pat=+m[3]; if(min>=100||pat>=100) process.exit(1); console.log(maj*10000+min*100+pat)")"
           xcodebuild -quiet \
             -project ios/App/App.xcodeproj \
             -scheme App \
@@ -149,8 +169,8 @@ jobs:
             -destination 'generic/platform=iOS' \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            MARKETING_VERSION="$(node -p "require('./package.json').version")" \
-            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            MARKETING_VERSION="$IOS_VERSION" \
+            CURRENT_PROJECT_VERSION="$IOS_BUILD" \
             build
 
       - name: Package Eclipse.ipa
@@ -173,8 +193,17 @@ jobs:
           RUN: ${{ github.run_number }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
-          TAG: ${{ github.ref_name }}
-        run: node .github/sidestore-source.js || true
+          IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
+          DISPATCH_TAG: ${{ inputs.release_tag }}
+        run: |
+          TAG_VER="${GITHUB_REF_NAME}"
+          if [ "$IS_DISPATCH" = "true" ]; then
+            TAG_VER="$DISPATCH_TAG"
+          fi
+          if [ -z "$TAG_VER" ] || [ "$TAG_VER" = "main" ] || [ "$TAG_VER" = "dev" ]; then
+            TAG_VER="v$(node -p "require('./package.json').version")"
+          fi
+          TAG="$TAG_VER" node .github/sidestore-source.js
 
       - name: Upload IPA Artifact
         uses: actions/upload-artifact@v4
@@ -196,62 +225,6 @@ jobs:
         with:
           path: release-assets
           merge-multiple: true
-
-      - name: Generate Auto-Updater latest.json Manifest
-        run: |
-          cd release-assets
-          node -e '
-            const fs = require("fs");
-            const crypto = require("crypto");
-            const pkg = require("../package.json");
-
-            const hashFile = (p) => {
-              if (!fs.existsSync(p)) return "";
-              return crypto.createHash("sha512").update(fs.readFileSync(p)).digest("base64");
-            };
-            const sizeFile = (p) => fs.existsSync(p) ? fs.statSync(p).size : 0;
-
-            let tag = process.env.GITHUB_REF_NAME;
-            if (process.env.IS_DISPATCH === "true") {
-              tag = process.env.DISPATCH_TAG;
-            }
-            if (!tag || tag === "main" || tag === "dev") tag = "v" + pkg.version;
-
-            const baseUrl = `https://github.com/${process.env.GITHUB_REPOSITORY}/releases/download/${tag}`;
-            const stdApkName = `Eclipse-${tag}.apk`;
-            const vivoApkName = `Eclipse-${tag}-vivo.apk`;
-
-            const [maj, min, pat] = pkg.version.split(".").map(Number);
-            const manifest = {
-              version: pkg.version,
-              versionCode: maj * 10000 + min * 100 + pat,
-              minSupportedVersion: "1.0.0",
-              releaseDate: new Date().toISOString(),
-              blocked: [],
-              packages: {
-                standard: {
-                  packageName: "com.valzevox.eclipsemobile",
-                  url: `${baseUrl}/Eclipse.apk`,
-                  fallbackUrl: `${baseUrl}/${stdApkName}`,
-                  sha512: hashFile(fs.existsSync("Eclipse.apk") ? "Eclipse.apk" : stdApkName),
-                  size: sizeFile(fs.existsSync("Eclipse.apk") ? "Eclipse.apk" : stdApkName)
-                },
-                vivo: {
-                  packageName: "com.spotify.music",
-                  url: `${baseUrl}/Eclipse-vivo.apk`,
-                  fallbackUrl: `${baseUrl}/${vivoApkName}`,
-                  sha512: hashFile(fs.existsSync("Eclipse-vivo.apk") ? "Eclipse-vivo.apk" : vivoApkName),
-                  size: sizeFile(fs.existsSync("Eclipse-vivo.apk") ? "Eclipse-vivo.apk" : vivoApkName)
-                }
-              }
-            };
-            fs.writeFileSync("latest.json", JSON.stringify(manifest, null, 2));
-            console.log("Generated latest.json successfully:");
-            console.log(fs.readFileSync("latest.json", "utf8"));
-          '
-        env:
-          IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
-          DISPATCH_TAG: ${{ inputs.release_tag }}
 
       - name: Prepare Release Tag & Title
         id: rel_meta
@@ -291,6 +264,73 @@ jobs:
           echo "NOTES<<EOF" >> $GITHUB_OUTPUT
           echo "$NOTES" >> $GITHUB_OUTPUT
           echo "EOF" >> $GITHUB_OUTPUT
+
+      - name: Generate Auto-Updater latest.json Manifest
+        env:
+          TARGET_TAG: ${{ steps.rel_meta.outputs.target_tag }}
+          RELEASE_NOTES: ${{ steps.release_notes.outputs.NOTES }}
+        run: |
+          cd release-assets
+          node -e '
+            const fs = require("fs");
+            const crypto = require("crypto");
+            const pkg = require("../package.json");
+
+            const m = String(pkg.version || "").match(/^(\d+)\.(\d+)\.(\d+)/);
+            if (!m) throw new Error(`Invalid package.json version: ${pkg.version}`);
+            const maj = Number(m[1]), min = Number(m[2]), pat = Number(m[3]);
+            if (min >= 100 || pat >= 100) {
+              throw new Error(`Invalid version components for versionCode: ${pkg.version}`);
+            }
+
+            const requireAsset = (candidates) => {
+              const found = candidates.find((p) => fs.existsSync(p) && fs.statSync(p).size > 0);
+              if (!found) throw new Error(`Missing or empty release asset: ${candidates.join(" or ")}`);
+              return found;
+            };
+            const hashFile = (p) => crypto.createHash("sha512").update(fs.readFileSync(p)).digest("base64");
+            const sizeFile = (p) => fs.statSync(p).size;
+
+            const tag = process.env.TARGET_TAG || ("v" + pkg.version);
+            const repo = process.env.GITHUB_REPOSITORY;
+            if (!repo) throw new Error("Missing GITHUB_REPOSITORY");
+
+            const baseUrl = `https://github.com/${repo}/releases/download/${tag}`;
+            const pageUrl = `https://github.com/${repo}/releases/tag/${tag}`;
+            const stdApkName = `Eclipse-${tag}.apk`;
+            const vivoApkName = `Eclipse-${tag}-vivo.apk`;
+            const stdFile = requireAsset(["Eclipse.apk", stdApkName]);
+            const vivoFile = requireAsset(["Eclipse-vivo.apk", vivoApkName]);
+
+            const manifest = {
+              version: pkg.version,
+              versionCode: maj * 10000 + min * 100 + pat,
+              minSupportedVersion: "1.0.0",
+              releaseDate: new Date().toISOString(),
+              page: pageUrl,
+              notes: (process.env.RELEASE_NOTES || "").trim(),
+              blocked: [],
+              packages: {
+                standard: {
+                  packageName: "com.valzevox.eclipsemobile",
+                  url: `${baseUrl}/Eclipse.apk`,
+                  fallbackUrl: `${baseUrl}/${stdApkName}`,
+                  sha512: hashFile(stdFile),
+                  size: sizeFile(stdFile)
+                },
+                vivo: {
+                  packageName: "com.spotify.music",
+                  url: `${baseUrl}/Eclipse-vivo.apk`,
+                  fallbackUrl: `${baseUrl}/${vivoApkName}`,
+                  sha512: hashFile(vivoFile),
+                  size: sizeFile(vivoFile)
+                }
+              }
+            };
+            fs.writeFileSync("latest.json", JSON.stringify(manifest, null, 2));
+            console.log("Generated latest.json successfully:");
+            console.log(fs.readFileSync("latest.json", "utf8"));
+          '
 
       - name: Upload or Replace GitHub Release Asset
         uses: softprops/action-gh-release@v2

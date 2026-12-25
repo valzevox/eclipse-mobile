@@ -10,12 +10,32 @@ android {
         // Auto-derive versionCode from semantic version or environment to prevent downgrade rejections
         // the app's version is package.json's (the web side reads the same file), so the two never drift apart;
         // ECLIPSE_VERSION_NAME still wins for CI builds
-        def pkgVersion = new groovy.json.JsonSlurper().parse(rootProject.file("../package.json")).version
-        def verName = System.getenv("ECLIPSE_VERSION_NAME") ?: pkgVersion
-        def parts = verName.tokenize(".").collect { it.isInteger() ? it.toInteger() : 0 }
-        def fallbackCode = (parts.size() >= 3) ? (parts[0] * 10000 + parts[1] * 100 + parts[2]) : 10100
-        def envCode = (System.getenv("ECLIPSE_VERSION_CODE") ?: "0").toInteger()
-        versionCode(Math.max(envCode, fallbackCode))
+        def pkgJsonFile = rootProject.file("../package.json")
+        if (!pkgJsonFile.exists()) {
+            throw new GradleException("Missing package.json at ${pkgJsonFile.absolutePath}")
+        }
+        def pkgVersion = new groovy.json.JsonSlurper().parse(pkgJsonFile).version?.toString()?.trim()
+        def verName = (System.getenv("ECLIPSE_VERSION_NAME") ?: pkgVersion ?: "").trim()
+        def semverMatch = (verName =~ /^(\d+)\.(\d+)\.(\d+)(?:[-+][0-9A-Za-z.-]+)?$/)
+        if (!semverMatch.matches()) {
+            throw new GradleException("Invalid semantic version '${verName}' (expected X.Y.Z)")
+        }
+        def maj = semverMatch.group(1).toInteger()
+        def min = semverMatch.group(2).toInteger()
+        def pat = semverMatch.group(3).toInteger()
+        if (min >= 100 || pat >= 100) {
+            throw new GradleException("Semantic version components minor (${min}) and patch (${pat}) must be < 100")
+        }
+        def semverCode = maj * 10000 + min * 100 + pat
+        def envCodeRaw = System.getenv("ECLIPSE_VERSION_CODE")?.trim()
+        def envCode = 0
+        if (envCodeRaw) {
+            if (!envCodeRaw.isInteger()) {
+                throw new GradleException("Invalid ECLIPSE_VERSION_CODE '${envCodeRaw}' (expected integer)")
+            }
+            envCode = envCodeRaw.toInteger()
+        }
+        versionCode(Math.max(envCode, semverCode))
         versionName(verName)
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
@@ -24,20 +44,39 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    def isReleaseRequested = gradle.startParameter.taskNames.any { taskName ->
+        def lower = taskName.toLowerCase()
+        lower.contains("release") && !lower.contains("clean")
+    }
+    def ksPath = (System.getenv("ECLIPSE_KEYSTORE") ?: "eclipse-release.jks").trim()
+    File ksFile = file(ksPath)
+    if (!ksFile.exists()) {
+        ksFile = file("../" + ksPath)
+    }
+    def ksPass = System.getenv("ECLIPSE_KEYSTORE_PASSWORD")?.trim()
+    def keyAliasVal = System.getenv("ECLIPSE_KEY_ALIAS")?.trim()
+    def keyPass = System.getenv("ECLIPSE_KEY_PASSWORD")?.trim()
+    def hasCompleteSigningConfig = ksFile.exists() && ksPass && keyAliasVal && keyPass
+
     // Release key comes from GitHub secrets (decoded to a file by the workflow). One stable key means
     // new APKs install over old ones instead of requiring an uninstall.
     signingConfigs {
         release {
-            def ks = System.getenv("ECLIPSE_KEYSTORE") ?: "eclipse-release.jks"
-            File ksFile = file(ks)
-            if (!ksFile.exists()) {
-                ksFile = file("../" + ks)
+            if (isReleaseRequested) {
+                def missing = []
+                if (!ksFile.exists()) missing << "keystore file (${ksPath})"
+                if (!ksPass) missing << "ECLIPSE_KEYSTORE_PASSWORD"
+                if (!keyAliasVal) missing << "ECLIPSE_KEY_ALIAS"
+                if (!keyPass) missing << "ECLIPSE_KEY_PASSWORD"
+                if (!missing.isEmpty()) {
+                    throw new GradleException("Release signing is fail-closed. Missing required input(s): ${missing.join(', ')}")
+                }
             }
-            if (ksFile.exists()) {
+            if (hasCompleteSigningConfig) {
                 storeFile ksFile
-                storePassword(System.getenv("ECLIPSE_KEYSTORE_PASSWORD") ?: "eclipse123")
-                keyAlias(System.getenv("ECLIPSE_KEY_ALIAS") ?: "eclipse")
-                keyPassword(System.getenv("ECLIPSE_KEY_PASSWORD") ?: "eclipse123")
+                storePassword ksPass
+                keyAlias keyAliasVal
+                keyPassword keyPass
             }
         }
     }
@@ -54,14 +93,29 @@ android {
 
     buildTypes {
         release {
-            def ks = System.getenv("ECLIPSE_KEYSTORE") ?: "eclipse-release.jks"
-            File ksFile = file(ks)
-            if (!ksFile.exists()) ksFile = file("../" + ks)
-            if (ksFile.exists()) {
+            if (isReleaseRequested || hasCompleteSigningConfig) {
                 signingConfig signingConfigs.release
             }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+tasks.matching { it.name ==~ /^(?:pre|validateSigning|package).*Release.*/ }.configureEach {
+    doFirst {
+        def missing = []
+        def ksPathCheck = (System.getenv("ECLIPSE_KEYSTORE") ?: "eclipse-release.jks").trim()
+        File ksFileCheck = file(ksPathCheck)
+        if (!ksFileCheck.exists()) {
+            ksFileCheck = file("../" + ksPathCheck)
+        }
+        if (!ksFileCheck.exists()) missing << "keystore file (${ksPathCheck})"
+        if (!System.getenv("ECLIPSE_KEYSTORE_PASSWORD")?.trim()) missing << "ECLIPSE_KEYSTORE_PASSWORD"
+        if (!System.getenv("ECLIPSE_KEY_ALIAS")?.trim()) missing << "ECLIPSE_KEY_ALIAS"
+        if (!System.getenv("ECLIPSE_KEY_PASSWORD")?.trim()) missing << "ECLIPSE_KEY_PASSWORD"
+        if (!missing.isEmpty()) {
+            throw new GradleException("Release signing is fail-closed. Missing required input(s): ${missing.join(', ')}")
         }
     }
 }
