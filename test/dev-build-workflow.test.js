@@ -158,6 +158,11 @@ test('dev-build.yml embedded manifest generator rejects forbidden files and emit
     // Symlink repo .github so require('./.github/sidestore-source.js') resolves when cwd is tmp
     const ghLink = path.join(tmp, '.github');
     fs.cpSync(path.join(root, '.github'), ghLink, { recursive: true });
+    // Initialize an isolated git repo so git log succeeds deterministically on all runners
+    assert.equal(spawnSync('git', ['init', '-q'], { cwd: tmp }).status, 0);
+    assert.equal(spawnSync('git', ['config', 'user.email', 'ci@example.invalid'], { cwd: tmp }).status, 0);
+    assert.equal(spawnSync('git', ['config', 'user.name', 'CI'], { cwd: tmp }).status, 0);
+    assert.equal(spawnSync('git', ['commit', '-q', '--allow-empty', '-m', 'feat: sample dev change'], { cwd: tmp }).status, 0);
     const fakeApk = Buffer.from('FAKE-UNIVERSAL-APK-BYTES');
     const fakeIpa = Buffer.from('FAKE-UNSIGNED-IPA-BYTES');
     fs.writeFileSync(path.join(dir, 'Eclipse-dev-build.apk'), fakeApk);
