@@ -326,13 +326,11 @@ test('P0-A: .github/validate-release-tag.js accepts valid tags and rejects malic
   assert.notEqual(badCli.status, 0);
 });
 
-test('P0-B: release.yml removes workflow_dispatch, gates all jobs to tag pushes, and enforces draft: true, prerelease: false, make_latest: false', () => {
+test('P0-B: release.yml runs on v* tags (draft) and manually from dev only (dev-build Pre-release)', () => {
   const releaseYml = read('.github/workflows/release.yml');
   const onSection = sliceTopSection(releaseYml, 'on');
-  assert.doesNotMatch(onSection, /workflow_dispatch/, 'release.yml must not expose workflow_dispatch trigger');
-  assert.doesNotMatch(onSection, /dev-build|prerelease|release_tag/, 'release.yml must remove dev-build draft publishing inputs');
-  assert.doesNotMatch(releaseYml, /workflow_dispatch/, 'release.yml must not reference workflow_dispatch anywhere');
-  assert.doesNotMatch(releaseYml, /dev-build/, 'release.yml must not contain dev-build publishing path');
+  assert.match(onSection, /^\s{2}workflow_dispatch:\s*$/m);
+  assert.doesNotMatch(onSection, /inputs:|release_tag/, 'a manual run takes no inputs, so it cannot name another tag');
   assert.match(onSection, /^\s{2}push:\s*\n\s{4}tags:\s*\n\s{6}-\s*'v\*'\s*$/m, 'release.yml must trigger only on v* tag pushes');
 
   const concurrencySection = sliceTopSection(releaseYml, 'concurrency');
@@ -345,21 +343,31 @@ test('P0-B: release.yml removes workflow_dispatch, gates all jobs to tag pushes,
     const header = body.split('\n    steps:\n')[0];
     assert.match(
       header,
-      /^\s{4}if:\s*github\.event_name == 'push' && startsWith\(github\.ref, 'refs\/tags\/'\)\s*$/m,
-      `job ${name} must only run on tag push, never on workflow_dispatch`
+      /^\s{4}if: \(github\.event_name == 'push' && startsWith\(github\.ref, 'refs\/tags\/'\)\) \|\| \(github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/dev'\)$/m,
+      `job ${name} must only run on a tag push or by hand from dev`
     );
   }
 
   const pubJob = jobs['publish-release'] || '';
   const pubSteps = extractSteps(pubJob);
-  const ghReleaseStep = pubSteps.find((s) => s.includes('softprops/action-gh-release@v2'));
+  const ghReleaseStep = pubSteps.find((s) => getStepName(s) === 'Upload or Replace GitHub Release Asset');
   assert.ok(ghReleaseStep, 'publish-release must use softprops/action-gh-release@v2');
   assert.match(ghReleaseStep, /^\s+draft:\s*true\s*$/m);
   assert.match(ghReleaseStep, /^\s+prerelease:\s*false\s*$/m);
   assert.match(ghReleaseStep, /^\s+make_latest:\s*['"]false['"]\s*$/m);
 
-  assert.doesNotMatch(releaseYml, /^\s+draft:\s*false\s*$/m);
-  assert.doesNotMatch(releaseYml, /^\s+prerelease:\s*true\s*$/m);
+  assert.match(ghReleaseStep, /^\s+if: steps\.rel_meta\.outputs\.is_prerelease != 'true'$/m);
+
+  // The dev-build step has its own fixed tag, so it can never publish a stable release.
+  const devStep = pubSteps.find((s) => getStepName(s) === 'Update dev-build Pre-release');
+  assert.ok(devStep);
+  assert.match(devStep, /^\s+if: steps\.rel_meta\.outputs\.is_prerelease == 'true'$/m);
+  assert.match(devStep, /^\s+tag_name: dev-build$/m);
+  assert.match(devStep, /^\s+prerelease: true$/m);
+  assert.equal(pubSteps.filter((s) => s.includes('softprops/action-gh-release')).length, 2);
+  const others = releaseYml.replace(devStep, '');
+  assert.doesNotMatch(others, /^\s+draft:\s*false\s*$/m);
+  assert.doesNotMatch(others, /^\s+prerelease:\s*true\s*$/m);
   assert.doesNotMatch(releaseYml, /^\s+make_latest:\s*['"]?true['"]?\s*$/m);
   assert.doesNotMatch(releaseYml, /gh\s+release\s+(create|edit\b[^\n]*--draft=false|upload)/);
 });
@@ -585,8 +593,8 @@ test('release.yml enforces main-only source policy before builds/keystore decode
   );
   assert.match(
     getStepEnvSection(ipaSteps[ipaSideStore]),
-    /^\s+IS_DISPATCH:\s*'false'\s*$/m,
-    'build-ipa: Write SideStore / AltStore source must hardcode IS_DISPATCH to false'
+    /^\s+IS_DISPATCH: \$\{\{ github\.event_name == 'workflow_dispatch' \}\}$/m,
+    'build-ipa: only a manual run may write a dev-build source'
   );
 
   // publish-release: independent source/tag validation before artifact download, notes, manifest, and release upload
@@ -886,12 +894,19 @@ test('release.yml inspects release APK metadata with exact-boundary regexes and 
   assert.equal(parseAttr('ACTUAL_VERSION', suffixedOnly), '');
 });
 
-test('validateReleaseSource(), validateReleaseNotesFile(), and CLI enforce tag-push-only main policy, versionCode, and notes', () => {
-  // workflow_dispatch is disallowed on ALL refs (including main) because release.yml is tag-push-only
-  for (const ref of ['refs/heads/main', 'refs/heads/dev', 'refs/heads/release/v1.3.0-prep', 'refs/heads/fix/foo', 'refs/tags/v1.3.0', '']) {
+test('validateReleaseSource(), validateReleaseNotesFile(), and CLI enforce stable tags from main, dev-build from dev, versionCode, and notes', () => {
+  // a manual run is allowed from dev only, and only ever gives dev-build
+  const devOk = validateReleaseSource({ eventName: 'workflow_dispatch', ref: 'refs/heads/dev', pkgVersion: '1.3.0' });
+  assert.equal(devOk.tag, 'dev-build');
+  assert.equal(devOk.isPrerelease, true);
+  assert.throws(
+    () => validateReleaseSource({ eventName: 'workflow_dispatch', ref: 'refs/heads/dev', rawTag: 'v1.3.0', pkgVersion: '1.3.0' }),
+    /can only publish "dev-build"/
+  );
+  for (const ref of ['refs/heads/main', 'refs/heads/dev2', 'refs/heads/release/v1.3.0-prep', 'refs/heads/fix/foo', 'refs/tags/v1.3.0', '']) {
     assert.throws(
       () => validateReleaseSource({ eventName: 'workflow_dispatch', ref, isAncestorOfMain: true, pkgVersion: '1.3.0' }),
-      /workflow_dispatch is disallowed/,
+      /workflow_dispatch is only allowed from dev/,
       `must reject workflow_dispatch from ${JSON.stringify(ref)}`
     );
   }
@@ -1023,13 +1038,13 @@ test('validateReleaseSource(), validateReleaseNotesFile(), and CLI enforce tag-p
     assert.notEqual(badSidePush.status, 0, 'push tag on non-main commit must fail closed');
     assert.match(badSidePush.stderr, /not reachable from origin\/main/);
 
-    const badDispatchDev = runCli({ EVENT_NAME: 'workflow_dispatch', REF: 'refs/heads/dev', COMMIT_SHA: sideSha });
-    assert.notEqual(badDispatchDev.status, 0, 'workflow_dispatch from dev must fail closed');
-    assert.match(badDispatchDev.stderr, /workflow_dispatch is disallowed/);
+    const okDispatchDev = runCli({ EVENT_NAME: 'workflow_dispatch', REF: 'refs/heads/dev', COMMIT_SHA: sideSha, REQUIRE_RELEASE_NOTES: 'true' });
+    assert.equal(okDispatchDev.status, 0, okDispatchDev.stderr);
+    assert.equal(okDispatchDev.stdout, 'dev-build\n');
 
     const badDispatchMain = runCli({ EVENT_NAME: 'workflow_dispatch', REF: 'refs/heads/main', COMMIT_SHA: mainSha });
     assert.notEqual(badDispatchMain.status, 0, 'workflow_dispatch from main must fail closed');
-    assert.match(badDispatchMain.stderr, /workflow_dispatch is disallowed/);
+    assert.match(badDispatchMain.stderr, /workflow_dispatch is only allowed from dev/);
 
     const badMismatch = runCli({ EVENT_NAME: 'push', REF: 'refs/tags/v1.2.9', COMMIT_SHA: mainSha });
     assert.notEqual(badMismatch.status, 0);

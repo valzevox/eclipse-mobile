@@ -11,6 +11,7 @@ const FORBIDDEN_CHARS_RE = /[\x00-\x1f\x7f\s/\\]/;
 const COMMIT_SHA_RE = /^[0-9a-fA-F]{7,64}$/;
 const SAFE_GIT_REF_RE = /^[A-Za-z0-9._/-]+$/;
 const MAIN_BRANCH_REF = 'refs/heads/main';
+const DEV_BRANCH_REF = 'refs/heads/dev';
 const TAG_REF_PREFIX = 'refs/tags/';
 
 function parseBooleanFlag(value, name) {
@@ -164,10 +165,25 @@ function validateReleaseSource({
     assertNoForbiddenChars(raw, 'release tag');
   }
 
+  // Manual runs only ever update the dev-build Pre-release, and only from dev.
   if (event === 'workflow_dispatch') {
-    throw new Error(
-      'workflow_dispatch is disallowed for release.yml; use ci.yml for manual branch verification and push a stable vX.Y.Z tag on origin/main for releases'
-    );
+    if (gitRef !== DEV_BRANCH_REF) {
+      throw new Error(
+        `workflow_dispatch is only allowed from dev (dev-build Pre-release), got ${JSON.stringify(gitRef || '<empty>')}; push a stable vX.Y.Z tag on origin/main for releases`
+      );
+    }
+    if (raw !== '' && raw !== DEV_BUILD_TAG) {
+      throw new Error(`workflow_dispatch can only publish "dev-build", got ${JSON.stringify(raw)}`);
+    }
+    return {
+      tag: DEV_BUILD_TAG,
+      version,
+      versionCode,
+      eventName: 'workflow_dispatch',
+      ref: gitRef,
+      canPublish: true,
+      isPrerelease: true,
+    };
   }
 
   if (event === 'push') {
@@ -217,7 +233,7 @@ function validateReleaseSource({
   }
 
   throw new Error(
-    `Unsupported release workflow event ${JSON.stringify(event || '<empty>')}: expected "push"`
+    `Unsupported release workflow event ${JSON.stringify(event || '<empty>')}: expected "push" or "workflow_dispatch"`
   );
 }
 
@@ -260,7 +276,7 @@ if (require.main === module) {
         pkgVersion,
         expectedVersionCode,
       });
-      if (requireNotes) {
+      if (requireNotes && !result.isPrerelease) {
         validateReleaseNotesFile(result.tag, process.cwd());
       }
       if (process.env.OUTPUT_FORMAT === 'json') {
@@ -293,6 +309,7 @@ module.exports = {
   STABLE_TAG_RE,
   DEV_BUILD_TAG,
   MAIN_BRANCH_REF,
+  DEV_BRANCH_REF,
   parseSemver,
   checkAncestorOfMain,
   validateReleaseNotesFile,
