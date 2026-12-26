@@ -165,25 +165,11 @@ function validateReleaseSource({
     assertNoForbiddenChars(raw, 'release tag');
   }
 
-  // Manual runs only ever update the dev-build Pre-release, and only from dev.
+  // Manual workflow_dispatch is forbidden in the production release workflow.
   if (event === 'workflow_dispatch') {
-    if (gitRef !== DEV_BRANCH_REF) {
-      throw new Error(
-        `workflow_dispatch is only allowed from dev (dev-build Pre-release), got ${JSON.stringify(gitRef || '<empty>')}; push a stable vX.Y.Z tag on origin/main for releases`
-      );
-    }
-    if (raw !== '' && raw !== DEV_BUILD_TAG) {
-      throw new Error(`workflow_dispatch can only publish "dev-build", got ${JSON.stringify(raw)}`);
-    }
-    return {
-      tag: DEV_BUILD_TAG,
-      version,
-      versionCode,
-      eventName: 'workflow_dispatch',
-      ref: gitRef,
-      canPublish: true,
-      isPrerelease: true,
-    };
+    throw new Error(
+      'workflow_dispatch is forbidden for production release.yml; use ci.yml or ios-preview.yml for manual builds, and push a stable vX.Y.Z tag on origin/main for Draft Releases'
+    );
   }
 
   if (event === 'push') {
@@ -233,7 +219,7 @@ function validateReleaseSource({
   }
 
   throw new Error(
-    `Unsupported release workflow event ${JSON.stringify(event || '<empty>')}: expected "push" or "workflow_dispatch"`
+    `Unsupported release workflow event ${JSON.stringify(event || '<empty>')}: expected "push" with refs/tags/vX.Y.Z on origin/main`
   );
 }
 

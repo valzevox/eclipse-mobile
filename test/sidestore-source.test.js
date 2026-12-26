@@ -1,5 +1,5 @@
 // test/sidestore-source.test.js
-// Regression tests for .github/sidestore-source.js schema, fail-closed IPA validation, and icon integrity.
+// Regression tests for .github/sidestore-source.js schema, semver buildVersion, minOSVersion consistency, IPA validation, and icon integrity.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -9,11 +9,24 @@ const { spawnSync } = require('node:child_process');
 
 const ROOT = path.resolve(__dirname, '..');
 const SCRIPT = path.join(ROOT, '.github', 'sidestore-source.js');
-const { ICON_REPO_PATH, resolveIpaFile, buildSideStoreSource, writeSideStoreSource } = require(SCRIPT);
+const {
+  ICON_REPO_PATH,
+  PBXPROJ_REL_PATH,
+  resolveIosMinOsVersion,
+  resolveIpaFile,
+  buildSideStoreSource,
+  writeSideStoreSource,
+} = require(SCRIPT);
 
-function withTempDir(fn) {
+function withTempDir(fn, { minOS = '16.2', version = '1.3.0', skipPbx = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eclipse-sidestore-'));
   try {
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ version }));
+    if (!skipPbx) {
+      const pbxFull = path.join(dir, PBXPROJ_REL_PATH);
+      fs.mkdirSync(path.dirname(pbxFull), { recursive: true });
+      fs.writeFileSync(pbxFull, `\t\tIPHONEOS_DEPLOYMENT_TARGET = ${minOS};\n\t\tIPHONEOS_DEPLOYMENT_TARGET = ${minOS};\n`);
+    }
     return fn(dir);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -23,13 +36,13 @@ function withTempDir(fn) {
 test('rejects missing IPA via API and CLI (fail-closed)', () => {
   withTempDir((cwd) => {
     assert.throws(
-      () => buildSideStoreSource({ run: '42', repo: 'valzevox/eclipse-mobile', sha: 'abc1234', tag: 'v1.3.0', version: '1.3.0', cwd }),
+      () => buildSideStoreSource({ repo: 'valzevox/eclipse-mobile', sha: 'abc1234', tag: 'v1.3.0', version: '1.3.0', cwd }),
       /Missing IPA artifact/
     );
 
     const cli = spawnSync(process.execPath, [SCRIPT], {
       cwd,
-      env: { ...process.env, RUN: '42', REPO: 'valzevox/eclipse-mobile', SHA: 'abc1234', TAG: 'v1.3.0' },
+      env: { ...process.env, REPO: 'valzevox/eclipse-mobile', SHA: 'abc1234', TAG: 'v1.3.0' },
       encoding: 'utf8',
     });
     assert.notEqual(cli.status, 0, 'CLI must exit non-zero when IPA is missing');
@@ -44,7 +57,7 @@ test('rejects 0-byte IPA artifact (fail-closed)', () => {
     fs.writeFileSync(path.join(dir, 'Eclipse-v1.3.0.ipa'), Buffer.alloc(0));
 
     assert.throws(
-      () => buildSideStoreSource({ run: '42', repo: 'valzevox/eclipse-mobile', sha: 'abc1234', tag: 'v1.3.0', version: '1.3.0', cwd }),
+      () => buildSideStoreSource({ repo: 'valzevox/eclipse-mobile', sha: 'abc1234', tag: 'v1.3.0', version: '1.3.0', cwd }),
       /empty \(0 bytes\)/
     );
   });
@@ -57,17 +70,19 @@ test('rejects missing REPO or SHA', () => {
     fs.writeFileSync(path.join(dir, 'Eclipse-v1.3.0.ipa'), Buffer.from('PK\x03\x04fake-ipa-payload'));
 
     assert.throws(
-      () => buildSideStoreSource({ run: '42', repo: '', sha: 'abc1234', tag: 'v1.3.0', version: '1.3.0', cwd }),
+      () => buildSideStoreSource({ repo: '', sha: 'abc1234', tag: 'v1.3.0', version: '1.3.0', cwd }),
       /REPO/
     );
     assert.throws(
-      () => buildSideStoreSource({ run: '42', repo: 'valzevox/eclipse-mobile', sha: '', tag: 'v1.3.0', version: '1.3.0', cwd }),
+      () => buildSideStoreSource({ repo: 'valzevox/eclipse-mobile', sha: '', tag: 'v1.3.0', version: '1.3.0', cwd }),
       /SHA/
     );
   });
 });
 
-test('generates valid SideStore schema with non-zero size and matching tag downloadURL', () => {
+test('generates valid SideStore schema with semver buildVersion 10300 and project minOSVersion 16.2 (ignores run number)', () => {
+  assert.equal(resolveIosMinOsVersion(ROOT), '16.2');
+
   withTempDir((cwd) => {
     const dir = path.join(cwd, 'build-artifacts');
     fs.mkdirSync(dir, { recursive: true });
@@ -75,13 +90,13 @@ test('generates valid SideStore schema with non-zero size and matching tag downl
     fs.writeFileSync(path.join(dir, 'Eclipse-v1.3.0.ipa'), payload);
 
     const { outFile, source } = writeSideStoreSource({
-      run: '123',
+      run: '999', // must be ignored in favor of semver versionCode 10300
       repo: 'valzevox/eclipse-mobile',
       sha: 'deadbeef1234567890',
       tag: 'v1.3.0',
       version: '1.3.0',
       cwd,
-      now: '2026-12-25T00:00:00.000Z',
+      now: '2026-12-27T00:00:00.000Z',
     });
 
     assert.ok(fs.existsSync(outFile), 'sidestore.json must be written');
@@ -108,11 +123,49 @@ test('generates valid SideStore schema with non-zero size and matching tag downl
     assert.equal(Array.isArray(app.versions), true);
     assert.equal(app.versions.length, 1);
     assert.equal(app.versions[0].version, '1.3.0');
-    assert.equal(app.versions[0].buildVersion, '123');
+    assert.equal(app.versions[0].buildVersion, '10300');
     assert.equal(app.versions[0].size, payload.length);
     assert.equal(app.versions[0].downloadURL, expectedUrl);
-    assert.equal(app.versions[0].minOSVersion, '15.0');
+    assert.equal(app.versions[0].minOSVersion, '16.2');
   });
+});
+
+test('rejects malformed versions, out-of-range semver, version/tag mismatch, and minOSVersion mismatch/inconsistency', () => {
+  withTempDir((cwd) => {
+    const dir = path.join(cwd, 'build-artifacts');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'Eclipse-v1.3.0.ipa'), Buffer.from('PK\x03\x04payload'));
+
+    for (const badVersion of ['1.3', '1.3.0-rc1', 'v1.3.0', '1.100.0', '1.3.100', 'abc']) {
+      assert.throws(
+        () => buildSideStoreSource({ repo: 'valzevox/eclipse-mobile', sha: 'abc1234', tag: 'v1.3.0', version: badVersion, cwd }),
+        /Invalid package\.json version|out-of-range|minor and patch must be < 100/
+      );
+    }
+
+    assert.throws(
+      () => buildSideStoreSource({ repo: 'valzevox/eclipse-mobile', sha: 'abc1234', tag: 'v1.2.0', version: '1.3.0', cwd }),
+      /tag mismatch/i
+    );
+
+    assert.throws(
+      () => buildSideStoreSource({ repo: 'valzevox/eclipse-mobile', sha: 'abc1234', tag: 'v1.3.0', version: '1.3.0', minOSVersion: '15.0', cwd }),
+      /minOSVersion mismatch/i
+    );
+
+    assert.throws(
+      () => buildSideStoreSource({ repo: 'valzevox/eclipse-mobile', sha: 'abc1234', tag: 'v1.3.0', version: '1.3.0', minOSVersion: 'ios16', cwd }),
+      /Invalid minOSVersion/i
+    );
+
+    const pbxFull = path.join(cwd, PBXPROJ_REL_PATH);
+    fs.writeFileSync(pbxFull, '\t\tIPHONEOS_DEPLOYMENT_TARGET = 15.0;\n\t\tIPHONEOS_DEPLOYMENT_TARGET = 16.2;\n');
+    assert.throws(() => resolveIosMinOsVersion(cwd), /Inconsistent IPHONEOS_DEPLOYMENT_TARGET/);
+  });
+
+  withTempDir((cwd) => {
+    assert.throws(() => resolveIosMinOsVersion(cwd), /Missing Xcode project file/);
+  }, { skipPbx: true });
 });
 
 test('resolveIpaFile and downloadURL cover every fallback case with exact filename match', () => {
@@ -138,13 +191,12 @@ test('resolveIpaFile and downloadURL cover every fallback case with exact filena
       assert.equal(resolved.size, payload.length);
 
       const source = buildSideStoreSource({
-        run: '77',
         repo: 'valzevox/eclipse-mobile',
         sha: 'abc1234',
         tag: 'v1.3.0',
         version: '1.3.0',
         cwd,
-        now: '2026-12-25T00:00:00.000Z',
+        now: '2026-12-27T00:00:00.000Z',
       });
       const app = source.apps[0];
       const expectedUrl = `https://github.com/valzevox/eclipse-mobile/releases/download/v1.3.0/${tc.fileName}`;
@@ -152,11 +204,12 @@ test('resolveIpaFile and downloadURL cover every fallback case with exact filena
       assert.ok(app.size > 0, `size must be > 0 for ${tc.rel}`);
       assert.equal(app.downloadURL, expectedUrl);
       assert.equal(app.versions[0].downloadURL, expectedUrl);
+      assert.equal(app.versions[0].buildVersion, '10300');
+      assert.equal(app.versions[0].minOSVersion, '16.2');
       assert.equal(app.versions[0].size, payload.length);
     });
   }
 
-  // Precedence check: when all 4 exist, build-artifacts/Eclipse-${tag}.ipa wins.
   withTempDir((cwd) => {
     const ba = path.join(cwd, 'build-artifacts');
     fs.mkdirSync(ba, { recursive: true });
@@ -174,7 +227,7 @@ test('resolveIpaFile and downloadURL cover every fallback case with exact filena
   });
 });
 
-test('supports dev-build only on workflow_dispatch prerelease and rejects invalid/malicious tags', () => {
+test('supports dev-build only on explicit helper dispatch prerelease and rejects invalid/malicious tags', () => {
   withTempDir((cwd) => {
     const dir = path.join(cwd, 'build-artifacts');
     fs.mkdirSync(dir, { recursive: true });
@@ -182,7 +235,6 @@ test('supports dev-build only on workflow_dispatch prerelease and rejects invali
     fs.writeFileSync(path.join(dir, 'Eclipse-dev-build.ipa'), devPayload);
 
     const devSrc = buildSideStoreSource({
-      run: '99',
       repo: 'valzevox/eclipse-mobile',
       sha: 'deadbeef',
       tag: 'dev-build',
@@ -190,33 +242,22 @@ test('supports dev-build only on workflow_dispatch prerelease and rejects invali
       isDispatch: true,
       prerelease: true,
       cwd,
-      now: '2026-12-25T00:00:00.000Z',
+      now: '2026-12-27T00:00:00.000Z',
     });
     assert.equal(
       devSrc.apps[0].downloadURL,
       'https://github.com/valzevox/eclipse-mobile/releases/download/dev-build/Eclipse-dev-build.ipa'
     );
+    assert.equal(devSrc.apps[0].versions[0].buildVersion, '10300');
     assert.equal(devSrc.apps[0].size, devPayload.length);
 
-    // dev-build rejected when not dispatch+prerelease
-    assert.throws(() => buildSideStoreSource({ run: '99', repo: 'valzevox/eclipse-mobile', sha: 'deadbeef', tag: 'dev-build', version: '1.3.0', isDispatch: false, prerelease: true, cwd }));
-    assert.throws(() => buildSideStoreSource({ run: '99', repo: 'valzevox/eclipse-mobile', sha: 'deadbeef', tag: 'dev-build', version: '1.3.0', isDispatch: true, prerelease: false, cwd }));
+    assert.throws(() => buildSideStoreSource({ repo: 'valzevox/eclipse-mobile', sha: 'deadbeef', tag: 'dev-build', version: '1.3.0', isDispatch: false, prerelease: true, cwd }));
+    assert.throws(() => buildSideStoreSource({ repo: 'valzevox/eclipse-mobile', sha: 'deadbeef', tag: 'dev-build', version: '1.3.0', isDispatch: true, prerelease: false, cwd }));
 
-    const badTags = [
-      '../v1.3.0',
-      'v1.3.0; id',
-      'v1.3.0\nrm -rf /',
-      '$(whoami)',
-      '`id`',
-      'v1.3.0-rc1',
-      'v1.3',
-      'v1.3.0/../../etc',
-      'v1.3.0\x00',
-    ];
-    for (const bad of badTags) {
+    for (const bad of ['../v1.3.0', 'v1.3.0; id', 'v1.3.0\nrm -rf /', '$(whoami)', '`id`', 'v1.3.0-rc1', 'v1.3', 'v1.3.0/../../etc', 'v1.3.0\x00']) {
       assert.throws(() => resolveIpaFile(bad, cwd), `resolveIpaFile must reject ${JSON.stringify(bad)}`);
       assert.throws(
-        () => buildSideStoreSource({ run: '99', repo: 'valzevox/eclipse-mobile', sha: 'deadbeef', tag: bad, version: '1.3.0', isDispatch: true, prerelease: true, cwd }),
+        () => buildSideStoreSource({ repo: 'valzevox/eclipse-mobile', sha: 'deadbeef', tag: bad, version: '1.3.0', isDispatch: true, prerelease: true, cwd }),
         `buildSideStoreSource must reject ${JSON.stringify(bad)}`
       );
     }
