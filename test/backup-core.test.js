@@ -6,8 +6,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
-const B = require('../backup-core.js');
-const P = require('../profiles-core.js');
+const B = require('../src/renderer/features/backup-core.js');
+const P = require('../src/renderer/features/profiles-core.js');
 
 const YT = 'dQw4w9WgXcQ';
 
@@ -184,4 +184,138 @@ test('an .rfacc that inflates into something huge is refused', async () => {
   const enc = Buffer.concat([c.update(bomb), c.final()]);
   const file = new Uint8Array(Buffer.concat([Buffer.from('RFAC'), iv, c.getAuthTag(), enc]));
   await assert.rejects(B.parseBackupFile(file), /too big/);
+});
+
+const EXCLUDED_DEVICE_AND_TOKEN_ENTRIES = [
+  ['eclipse_listenbrainz_token', 'fake-lb-token-do-not-export'],
+  ['eclipse_exit_reports', '["exit 1"]'],
+  ['eclipse_installed_flavor', 'standard'],
+  ['eclipse_installed_asset_pattern', 'standard'],
+  ['eclipse_downloaded_tracks', '["t1"]'],
+  ['eclipse_cached_tracks', '["c1"]'],
+  ['eclipse_first_launch_done', 'true'],
+  ['eclipse_first_launch_time', '1700000000000'],
+  ['eclipse_perm_intro_done', '1'],
+  ['eclipse_island_asked', '1'],
+  ['eclipse_island_refused_seen', '1'],
+  ['eclipse_durable_v1', '1'],
+  ['eclipse_idb_migrated_v1', '1'],
+  ['eclipse_accounts_synced_at', '1700000000000'],
+  ['eclipse_yt_after_switch', '{"profile":"p2","sync":true}'],
+];
+
+test('makeBackup excludes ListenBrainz token and all device-bound keys with or without isDevice', () => {
+  const valid = [
+    ['devsize_playlists', JSON.stringify([{ id: 'pl_1', name: 'Keep', tracks: [{ id: YT, title: 'Song' }] }])],
+    ['devsize_favorites', JSON.stringify([{ id: YT, title: 'Fav' }])],
+    ['devsize_history', JSON.stringify([{ id: YT, title: 'Hist' }])],
+    ['eclipse_listens_v1', '{"total":3}'],
+    ['eclipse_theme_mode', 'dark'],
+  ];
+  for (const opts of [{ profileName: 'Me', appVersion: '1.3.0', isDevice: P.isDevice }, { profileName: 'Me', appVersion: '1.3.0' }]) {
+    const b = B.makeBackup([...valid, ...EXCLUDED_DEVICE_AND_TOKEN_ENTRIES], opts);
+    assert.equal(b.version, 1);
+    assert.equal(b.kind, 'eclipse-backup');
+    assert.deepEqual(Object.keys(b.data).sort(), ['devsize_favorites', 'devsize_history', 'devsize_playlists', 'eclipse_listens_v1', 'eclipse_theme_mode']);
+    const serialized = JSON.stringify(b);
+    assert.ok(!serialized.includes('fake-lb-token-do-not-export'));
+    for (const [k] of EXCLUDED_DEVICE_AND_TOKEN_ENTRIES) assert.ok(!(k in b.data), `${k} must not be exported`);
+  }
+});
+
+test('readBackup strips ListenBrainz token and device-bound keys from legacy v1 backups into skipped', () => {
+  const data = {
+    devsize_playlists: JSON.stringify([{ id: 'pl_1', name: 'Keep', tracks: [{ id: YT, title: 'Song' }] }]),
+    devsize_favorites: JSON.stringify([{ id: YT, title: 'Fav' }]),
+    devsize_history: JSON.stringify([{ id: YT, title: 'Hist' }]),
+    eclipse_listens_v1: '{"total":7}',
+    eclipse_theme_mode: 'light',
+    eclipse_lastfm_enabled: 'true',
+  };
+  for (const [k, v] of EXCLUDED_DEVICE_AND_TOKEN_ENTRIES) data[k] = v;
+  const r = B.readBackup({ app: 'Eclipse', kind: 'eclipse-backup', version: 1, profile: { name: 'Legacy' }, data }, { isDevice: P.isDevice });
+  assert.equal(r.source, 'eclipse');
+  assert.equal(r.profileName, 'Legacy');
+  assert.deepEqual(Object.keys(r.entries).sort(), ['devsize_favorites', 'devsize_history', 'devsize_playlists', 'eclipse_lastfm_enabled', 'eclipse_listens_v1', 'eclipse_theme_mode']);
+  assert.deepEqual(r.counts, { playlists: 1, favorites: 1, history: 1, keys: 6 });
+  assert.ok(!JSON.stringify(r.entries).includes('fake-lb-token-do-not-export'));
+  for (const [k] of EXCLUDED_DEVICE_AND_TOKEN_ENTRIES) {
+    assert.ok(!(k in r.entries), `${k} must not be restored`);
+    assert.ok(r.skipped.includes(k), `${k} must appear in skipped`);
+  }
+});
+
+test('readBackup strips legacy riff_listenbrainz_token into skipped and preserves valid keys', () => {
+  const r = B.readBackup({
+    app: 'Eclipse',
+    version: '1.0',
+    localStorage: {
+      devsize_playlists: JSON.stringify([{ id: 'pl_r', name: 'Riff', tracks: [{ id: YT, title: 'Song' }] }]),
+      riff_theme_mode: 'dark',
+      riff_listens_v1: '{"total":2}',
+      riff_listenbrainz_token: 'fake-legacy-lb-token',
+      riff_installed_flavor: 'vivo',
+    },
+  }, { isDevice: P.isDevice });
+  assert.equal(r.source, 'riff');
+  assert.deepEqual(Object.keys(r.entries).sort(), ['devsize_playlists', 'eclipse_listens_v1', 'eclipse_theme_mode']);
+  assert.ok(r.skipped.includes('eclipse_listenbrainz_token'));
+  assert.ok(r.skipped.includes('eclipse_installed_flavor'));
+  assert.ok(!JSON.stringify(r.entries).includes('fake-legacy-lb-token'));
+});
+
+test('keepOnRestore preserves device-local ListenBrainz token, installed flavor, and excluded keys', () => {
+  for (const [k] of EXCLUDED_DEVICE_AND_TOKEN_ENTRIES) {
+    assert.equal(B.keepOnRestore(k, P.isDevice), true, `${k} must be kept on restore (with isDevice)`);
+    assert.equal(B.keepOnRestore(k), true, `${k} must be kept on restore (without isDevice)`);
+  }
+  assert.equal(B.keepOnRestore('eclipse_listens_v1', P.isDevice), false);
+  assert.equal(B.keepOnRestore('eclipse_theme_mode', P.isDevice), false);
+  assert.equal(B.keepOnRestore('devsize_favorites', P.isDevice), false);
+});
+
+test('backup-core excludes custom Last.fm keys, session keys, and mobile vault while keeping enabled flag', () => {
+  const secretEntries = [
+    ['eclipse_lastfm_api_key', 'synthetic-key-do-not-export'],
+    ['eclipse_lastfm_api_secret', 'synthetic-secret-do-not-export'],
+    ['eclipse_lastfm_apikey', 'synthetic-key-compact'],
+    ['eclipse_lastfm_apisecret', 'synthetic-secret-compact'],
+    ['eclipse_lastfm_sk', 'synthetic-session-key'],
+    ['eclipse_lastfm_session', 'synthetic-session-blob'],
+    ['eclipse_lastfm_token', 'synthetic-auth-token'],
+    ['eclipse_secret_lastfm', '{"default":{"sk":"synthetic-sk","key":"k","secret":"s"}}'],
+  ];
+  const valid = [['eclipse_lastfm_enabled', 'true'], ['eclipse_theme_mode', 'dark']];
+  const exported = B.makeBackup([...valid, ...secretEntries], { profileName: 'Me', appVersion: '1.3.0', isDevice: P.isDevice });
+  assert.deepEqual(Object.keys(exported.data).sort(), ['eclipse_lastfm_enabled', 'eclipse_theme_mode']);
+  for (const [k, v] of secretEntries) {
+    assert.ok(!(k in exported.data), `${k} must not be exported`);
+    assert.ok(!JSON.stringify(exported).includes(v));
+    assert.equal(B.keepOnRestore(k, P.isDevice), true, `${k} must stay device-local on restore`);
+  }
+
+  const v1 = B.readBackup({
+    app: 'Eclipse',
+    kind: 'eclipse-backup',
+    version: 1,
+    data: { ...Object.fromEntries(valid), ...Object.fromEntries(secretEntries) },
+  }, { isDevice: P.isDevice });
+  assert.deepEqual(Object.keys(v1.entries).sort(), ['eclipse_lastfm_enabled', 'eclipse_theme_mode']);
+  for (const [k] of secretEntries) assert.ok(v1.skipped.includes(k), `${k} must be skipped on restore`);
+
+  const legacy = B.readBackup({
+    app: 'Eclipse',
+    version: '1.0',
+    localStorage: {
+      riff_lastfm_enabled: 'false',
+      riff_lastfm_api_key: 'synthetic-legacy-key',
+      riff_lastfm_api_secret: 'synthetic-legacy-secret',
+      riff_lastfm_sk: 'synthetic-legacy-sk',
+      riff_secret_lastfm: '{"default":{"sk":"legacy"}}',
+    },
+  }, { isDevice: P.isDevice });
+  assert.deepEqual(Object.keys(legacy.entries), ['eclipse_lastfm_enabled']);
+  for (const k of ['eclipse_lastfm_api_key', 'eclipse_lastfm_api_secret', 'eclipse_lastfm_sk', 'eclipse_secret_lastfm']) {
+    assert.ok(legacy.skipped.includes(k), `${k} mapped from legacy prefix must be skipped`);
+  }
 });

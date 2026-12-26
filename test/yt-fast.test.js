@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const ytFast = require('../yt-fast');
+const ytFast = require('../src/server/yt-fast');
 
 test('fast lookup picks plain-link audio formats, Opus first', () => {
   const player = { streamingData: { adaptiveFormats: [
@@ -23,7 +23,7 @@ test('video ids come from links and bare ids only', () => {
 });
 
 test('song start and next-song lookups try the fast way before yt-dlp', () => {
-  const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const server = fs.readFileSync(path.join(__dirname, '..', 'src', 'server', 'server.js'), 'utf8');
   assert.equal((server.match(/await fastYouTubeStream\(/g) || []).length, 2);
   assert.ok(server.indexOf('await fastYouTubeStream(trackUrl, cleanId);') < server.indexOf("reason: 'stream' }"));
 });

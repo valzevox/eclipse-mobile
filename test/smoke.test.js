@@ -9,7 +9,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { PassThrough } = require('node:stream');
 
-const { startServer, stopServer, getServerToken } = require('../server');
+const { startServer, stopServer, getServerToken } = require('../src/server/server');
 
 function request(port, path, headers = {}) {
   return new Promise((resolve, reject) => {
@@ -83,7 +83,7 @@ test('Spotify login reports callback errors and protects account routes', async 
 });
 
 test('renderer fetch sends the server token to Spotify account routes', async () => {
-  const source = fs.readFileSync(path.join(__dirname, '../app.js'), 'utf8');
+  const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'app.js'), 'utf8'); // the token patch is app.js's first statement
   const renderer = { electronAPI: { serverToken: getServerToken() }, fetch: fetch.bind(globalThis) };
   vm.runInNewContext(source.slice(0, source.indexOf('})();') + 5), { window: renderer, Headers, URL });
   const port = await startServer(0);
@@ -176,9 +176,9 @@ test('Spotify library reports skipped playlists and rejects malformed pages', as
 });
 
 test('renderer requires consent before importing a partial Spotify library', async () => {
-  const source = fs.readFileSync(path.join(__dirname, '../app.js'), 'utf8');
-  const start = source.indexOf('  async function handleSpotifyLoginImport()');
-  const end = source.indexOf('  async function handleSpotifyImportAction()', start);
+  const source = require('./helpers/app-source').readAppSource();
+  const start = source.search(/^ *async function handleSpotifyLoginImport\(\)/m);
+  const end = source.indexOf('async function handleSpotifyImportAction()', start);
   assert.ok(start > 0 && end > start);
   let approved = false;
   let imported = null;

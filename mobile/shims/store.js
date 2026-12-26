@@ -67,7 +67,7 @@ function saved(vpath, loc) {
 // Android 10 and older only index new files at their next full scan: tell the media index now, so the song shows
 // up in music apps right away (Android 11+ does that by itself; MediaControlsPlugin.java)
 function scan(loc) {
-  const media = Capacitor.Plugins && Capacitor.Plugins.EclipseMedia; // registered by media-controls.js
+  const media = Capacitor.Plugins && Capacitor.Plugins.MurielMedia; // registered by media-controls.js
   if (loc.directory !== PUBLIC || !media) return;
   Filesystem.getUri(loc).then(({ uri }) => media.scanFile({ path: uri })).catch(() => {});
 }
@@ -179,6 +179,28 @@ module.exports = {
     const loc = saveTo(vpath);
     await Filesystem.writeFile({ ...loc, data: text, encoding: Encoding.UTF8, recursive: true });
     saved(vpath, loc);
+  },
+
+  // A file that arrives bit by bit (a song being downloaded): every part goes to disk as it comes, so the song is
+  // never held whole in memory. abort() leaves nothing behind.
+  openWriter(vpath) {
+    const loc = saveTo(vpath);
+    let size = 0;
+    let started = false;
+    const put = async (bytes) => {
+      const data = b64FromBytes(bytes);
+      if (started) return Filesystem.appendFile({ ...loc, data });
+      started = true;
+      return Filesystem.writeFile({ ...loc, data, recursive: true });
+    };
+    return {
+      async write(bytes) {
+        for (let at = 0; at < bytes.length; at += PIECE) await put(bytes.subarray(at, at + PIECE));
+        size += bytes.length;
+      },
+      async close() { if (!started) await put(new Uint8Array(0)); saved(vpath, loc); return size; },
+      async abort() { if (started) await Filesystem.deleteFile(loc).catch(() => {}); },
+    };
   },
 
   writeBytes: (vpath, bytes) => writeInPieces(vpath, bytes.length, async (from, to) => bytes.subarray(from, to)),

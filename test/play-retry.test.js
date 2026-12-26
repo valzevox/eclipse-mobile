@@ -12,7 +12,7 @@ const path = require('node:path');
 const http = require('node:http');
 const childProcess = require('node:child_process');
 const { EventEmitter } = require('node:events');
-const { createTaskQueue } = require('../ytdlp-queue');
+const { createTaskQueue } = require('../src/server/ytdlp-queue');
 
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
 const tick = () => new Promise((r) => setImmediate(r));
@@ -70,7 +70,7 @@ before(async () => {
   try { fs.chmodSync(fake, 0o755); } catch (_) {}
   process.env.ECLIPSE_YTDLP = fake;
   process.env.ECLIPSE_FFMPEG = fake;
-  const platform = require('../platform');
+  const platform = require('../src/shared/platform');
   if (platform && typeof platform.clearBinaryCache === 'function') {
     platform.clearBinaryCache();
   }
@@ -102,7 +102,7 @@ before(async () => {
     return p;
   };
 
-  server = require('../server.js');
+  server = require('../src/server/server.js');
   port = await server.startServer(0);
   token = server.getServerToken();
 });
@@ -156,7 +156,7 @@ test('fresh=1 skips the remembered stream URL', async () => {
 });
 
 test('the app looks a failing song up once more, afresh, before telling the listener', () => {
-  const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  const app = require('./helpers/app-source').readAppSource();
   assert.match(app, /function retryFresh\(token, track\)/);
   assert.match(app, /fresh \? '&fresh=1' : ''/);
   // every place that shows "try again or skip" (lookup, audio element error, HLS error, nothing loading) tries it first

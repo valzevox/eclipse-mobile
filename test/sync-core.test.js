@@ -4,7 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const crypto = require('crypto');
-const C = require('../sync-core.js');
+const C = require('../src/renderer/features/sync-core.js');
 
 const byId = (x) => x && x.id;
 const side = (items, prev, now, base) => ({ items, meta: C.stampList(prev, items, byId, now, base) });

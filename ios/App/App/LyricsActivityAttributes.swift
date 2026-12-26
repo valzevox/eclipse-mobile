@@ -24,6 +24,7 @@ struct EclipseLyricsAttributes: ActivityAttributes {
         var position: Double = 0
         var start: Date? = nil
         var shuffle: Bool = false
+        var compactMode: String = "wave"
     }
 }
 #endif

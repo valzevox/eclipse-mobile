@@ -3,7 +3,7 @@
 // profiles-core.js: each profile is its own set of localStorage keys, the first one keeps the plain keys.
 const test = require('node:test');
 const assert = require('node:assert');
-const P = require('../profiles-core.js');
+const P = require('../src/renderer/features/profiles-core.js');
 
 // the real localStorage, as profiles-core.js reaches it
 const over = (m) => ({ get: (k) => (m.has(k) ? m.get(k) : null), set: (k, v) => { m.set(k, String(v)); }, remove: (k) => { m.delete(k); }, keys: () => [...m.keys()] });
@@ -197,4 +197,46 @@ test('install(): localStorage shows the open profile, and later Storage patches 
   assert.strictEqual(win.raw.get(`eclipse_p:${b.id}:eclipse_queue_state`), '{}');
   assert.strictEqual(api.peek('default', 'devsize_playlists'), '[1]');
   assert.strictEqual(api.remove(b.id), false);
+});
+
+test('a profile keeps the YouTube account it is linked to, and can be unlinked', () => {
+  const store = (() => { const m = new Map(); return { get: (k) => (m.has(k) ? m.get(k) : null), set: (k, v) => m.set(k, String(v)), remove: (k) => m.delete(k), keys: () => [...m.keys()] }; })();
+  const Core = require('../src/renderer/features/profiles-core');
+  const p = Core.create(store, { name: 'Dũng', ytAccountId: 'UCabc' });
+  assert.equal(Core.list(store).find((q) => q.id === p.id).ytAccountId, 'UCabc');
+  Core.update(store, p.id, { ytAccountId: 'UCxyz', name: 'Nam' });
+  const q = Core.list(store).find((x) => x.id === p.id);
+  assert.equal(q.ytAccountId, 'UCxyz'); assert.equal(q.name, 'Nam');
+  Core.update(store, p.id, { ytAccountId: '' });
+  assert.equal(Core.list(store).find((x) => x.id === p.id).ytAccountId, undefined);
+});
+
+test('device-bound keys are shared across profiles while ListenBrainz token stays per-profile', () => {
+  const deviceBound = [
+    'eclipse_exit_reports',
+    'eclipse_installed_flavor',
+    'eclipse_installed_asset_pattern',
+    'eclipse_durable_v1',
+    'eclipse_idb_migrated_v1',
+  ];
+  const store = memory({
+    eclipse_exit_reports: '["exit"]',
+    eclipse_installed_flavor: 'standard',
+    eclipse_installed_asset_pattern: 'standard',
+    eclipse_durable_v1: '1',
+    eclipse_idb_migrated_v1: '1',
+    eclipse_listenbrainz_token: 'fake-profile-a-token',
+  });
+  const b = P.create(store, { name: 'B' });
+  const vb = P.view(store, b.id);
+  for (const k of deviceBound) {
+    assert.strictEqual(P.isDevice(k), true, `${k} must be device-scoped`);
+    assert.strictEqual(vb.getItem(k), store.get(k));
+  }
+  // mobile/listenbrainz.js uses profile-scoped localStorage after profiles-core.js loads
+  assert.strictEqual(P.isDevice('eclipse_listenbrainz_token'), false);
+  assert.strictEqual(vb.getItem('eclipse_listenbrainz_token'), null);
+  vb.setItem('eclipse_listenbrainz_token', 'fake-profile-b-token');
+  assert.strictEqual(store.get('eclipse_listenbrainz_token'), 'fake-profile-a-token');
+  assert.strictEqual(store.get(`eclipse_p:${b.id}:eclipse_listenbrainz_token`), 'fake-profile-b-token');
 });

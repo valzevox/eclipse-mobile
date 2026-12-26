@@ -118,7 +118,7 @@ globalThis.fetch = async (input) => {
   throw new Error('offline');
 };
 
-const { startServer, stopServer, getServerToken } = require('../server');
+const { startServer, stopServer, getServerToken } = require('../src/server/server');
 let port;
 before(async () => { port = await startServer(0); });
 after(async () => {

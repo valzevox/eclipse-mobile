@@ -12,7 +12,7 @@ const https = require('node:https');
 const crypto = require('node:crypto');
 const Module = require('node:module');
 const { PassThrough } = require('node:stream');
-const L = require('../lastfm-core.js');
+const L = require('../src/renderer/features/lastfm-core.js');
 
 test('a song is scrobbled after half its length or 4 minutes, and only if longer than 30 seconds', () => {
   assert.equal(L.scrobbleAfter(30), 0);
@@ -118,9 +118,32 @@ function post(port, route, body, token) {
   });
 }
 
+function loadFreshServer() {
+  delete require.cache[require.resolve('../src/shared/platform')];
+  delete require.cache[require.resolve('../src/server/server')];
+  return require('../src/server/server');
+}
+
+const DEFAULT_PAIR = { key: 'a'.repeat(32), secret: 'b'.repeat(32) };
+
+function saveLastfmEnv() {
+  return {
+    key: process.env.ECLIPSE_LASTFM_API_KEY,
+    secret: process.env.ECLIPSE_LASTFM_API_SECRET,
+    disable: process.env.ECLIPSE_LASTFM_DISABLE_DEFAULT,
+  };
+}
+
+function restoreLastfmEnv(saved) {
+  if (saved.key === undefined) delete process.env.ECLIPSE_LASTFM_API_KEY; else process.env.ECLIPSE_LASTFM_API_KEY = saved.key;
+  if (saved.secret === undefined) delete process.env.ECLIPSE_LASTFM_API_SECRET; else process.env.ECLIPSE_LASTFM_API_SECRET = saved.secret;
+  if (saved.disable === undefined) delete process.env.ECLIPSE_LASTFM_DISABLE_DEFAULT; else process.env.ECLIPSE_LASTFM_DISABLE_DEFAULT = saved.disable;
+}
+
 test('server: Last.fm logins are per profile, kept encrypted, and never handed to the page', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eclipse-lastfm-'));
   const oldDataDir = process.env.ECLIPSE_DATA_DIR;
+  const oldEnv = saveLastfmEnv();
   const oldElectron = process.versions.electron;
   const oldLoad = Module._load;
   const oldRequest = https.request;
@@ -136,6 +159,9 @@ test('server: Last.fm logins are per profile, kept encrypted, and never handed t
   const CUSTOM = { key: 'c'.repeat(32), secret: 'd'.repeat(32) };
   try {
     process.env.ECLIPSE_DATA_DIR = dir;
+    delete process.env.ECLIPSE_LASTFM_DISABLE_DEFAULT;
+    process.env.ECLIPSE_LASTFM_API_KEY = DEFAULT_PAIR.key;
+    process.env.ECLIPSE_LASTFM_API_SECRET = DEFAULT_PAIR.secret;
     process.versions.electron = '41';
     Module._load = function (name, parent, isMain) {
       if (name === 'electron') return { safeStorage };
@@ -151,7 +177,7 @@ test('server: Last.fm logins are per profile, kept encrypted, and never handed t
         const p = Object.fromEntries(params);
         calls.push(p);
         // every call is signed: md5 of the sorted params (minus format) and the secret
-        const secret = p.api_key === CUSTOM.key ? CUSTOM.secret : '716cc0a784bb62835de5bd674e65eb57';
+        const secret = p.api_key === CUSTOM.key ? CUSTOM.secret : DEFAULT_PAIR.secret;
         const sig = crypto.createHash('md5').update(Object.keys(p).filter((k) => k !== 'format' && k !== 'api_sig').sort().map((k) => k + p[k]).join('') + secret).digest('hex');
         assert.equal(p.api_sig, sig, `bad signature for ${p.method}`);
         let answer;
@@ -169,20 +195,25 @@ test('server: Last.fm logins are per profile, kept encrypted, and never handed t
       return req;
     };
 
-    delete require.cache[require.resolve('../server')];
-    server = require('../server');
+    server = loadFreshServer();
     let port = await server.startServer(0);
     let token = server.getServerToken();
 
     // no token, no Last.fm (any web page can reach 127.0.0.1)
     assert.equal((await post(port, '/api/lastfm/status', { profile: 'default' })).status, 403);
     assert.equal((await post(port, '/api/lastfm/status', { profile: '../x' }, token)).status, 400);
-    assert.equal((await post(port, '/api/lastfm/status', { profile: 'default' }, token)).data.connected, false);
+    const initialStatus = await post(port, '/api/lastfm/status', { profile: 'default' }, token);
+    assert.equal(initialStatus.data.connected, false);
+    assert.equal(initialStatus.data.configured, true);
+    assert.equal(initialStatus.data.defaultConfigured, true);
+    assert.equal(initialStatus.data.credentialSource, 'env');
+    assert.equal(initialStatus.data.needsSetup, false);
+    assert.ok(!initialStatus.raw.includes(DEFAULT_PAIR.key) && !initialStatus.raw.includes(DEFAULT_PAIR.secret));
 
     // browser sign-in: token, a first poll before approval, then the session
     const start = await post(port, '/api/lastfm/token', { profile: 'default' }, token);
     assert.equal(start.data.success, true);
-    assert.match(start.data.authUrl, /^https:\/\/www\.last\.fm\/api\/auth\/\?api_key=[a-f0-9]{32}&token=tok12345678$/);
+    assert.equal(start.data.authUrl, `https://www.last.fm/api/auth/?api_key=${DEFAULT_PAIR.key}&token=tok12345678`);
     assert.equal((await post(port, '/api/lastfm/session', { profile: 'default' }, token)).data.pending, true);
     const done = await post(port, '/api/lastfm/session', { profile: 'default' }, token);
     assert.equal(done.data.success, true);
@@ -227,8 +258,7 @@ test('server: Last.fm logins are per profile, kept encrypted, and never handed t
 
     // the logins survive a restart
     await server.stopServer();
-    delete require.cache[require.resolve('../server')];
-    server = require('../server');
+    server = loadFreshServer();
     port = await server.startServer(0);
     token = server.getServerToken();
     assert.deepEqual((await post(port, '/api/lastfm/status', { profile: 'abcd1234' }, token)).data.username, 'phone');
@@ -250,9 +280,11 @@ test('server: Last.fm logins are per profile, kept encrypted, and never handed t
     assert.equal((await post(port, '/api/lastfm/token', { profile: 'default' }, token)).status, 200);
   } finally {
     if (server) await server.stopServer();
-    delete require.cache[require.resolve('../server')];
+    delete require.cache[require.resolve('../src/shared/platform')];
+    delete require.cache[require.resolve('../src/server/server')];
     https.request = oldRequest;
     Module._load = oldLoad;
+    restoreLastfmEnv(oldEnv);
     if (oldDataDir === undefined) delete process.env.ECLIPSE_DATA_DIR; else process.env.ECLIPSE_DATA_DIR = oldDataDir;
     if (oldElectron === undefined) delete process.versions.electron; else process.versions.electron = oldElectron;
     fs.rmSync(dir, { recursive: true, force: true });
@@ -262,10 +294,14 @@ test('server: Last.fm logins are per profile, kept encrypted, and never handed t
 test('server: without a keychain the login lasts until Eclipse closes, and says so', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eclipse-lastfm-'));
   const oldDataDir = process.env.ECLIPSE_DATA_DIR;
+  const oldEnv = saveLastfmEnv();
   const oldRequest = https.request;
   let server;
   try {
     process.env.ECLIPSE_DATA_DIR = dir;
+    delete process.env.ECLIPSE_LASTFM_DISABLE_DEFAULT;
+    process.env.ECLIPSE_LASTFM_API_KEY = DEFAULT_PAIR.key;
+    process.env.ECLIPSE_LASTFM_API_SECRET = DEFAULT_PAIR.secret;
     https.request = (opts, callback) => {
       const req = new PassThrough();
       req.write = () => true;
@@ -273,8 +309,7 @@ test('server: without a keychain the login lasts until Eclipse closes, and says 
       req.on = function (ev, fn) { PassThrough.prototype.on.call(this, ev, fn); return this; };
       return req;
     };
-    delete require.cache[require.resolve('../server')];
-    server = require('../server');
+    server = loadFreshServer();
     const port = await server.startServer(0);
     const token = server.getServerToken();
     const r = await post(port, '/api/lastfm/mobile-session', { profile: 'default', username: 'u', password: 'p' }, token);
@@ -284,9 +319,342 @@ test('server: without a keychain the login lasts until Eclipse closes, and says 
     assert.ok(!fs.existsSync(path.join(dir, 'lastfm-auth.enc')));
   } finally {
     if (server) await server.stopServer();
-    delete require.cache[require.resolve('../server')];
+    delete require.cache[require.resolve('../src/shared/platform')];
+    delete require.cache[require.resolve('../src/server/server')];
     https.request = oldRequest;
+    restoreLastfmEnv(oldEnv);
     if (oldDataDir === undefined) delete process.env.ECLIPSE_DATA_DIR; else process.env.ECLIPSE_DATA_DIR = oldDataDir;
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+test('server: disabled default fallback fails closed, preserves BYO custom keys, isolates profiles, and never logs secrets', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eclipse-lastfm-byo-'));
+  const oldDataDir = process.env.ECLIPSE_DATA_DIR;
+  const oldEnv = saveLastfmEnv();
+  const oldElectron = process.versions.electron;
+  const oldLoad = Module._load;
+  const oldRequest = https.request;
+  const origLog = console.log;
+  const origWarn = console.warn;
+  const origError = console.error;
+  const logs = [];
+  const capture = (...args) => { logs.push(args.map(String).join(' ')); };
+  const safeStorage = {
+    isEncryptionAvailable: () => true,
+    encryptString: (v) => Buffer.from(`sealed:${Buffer.from(v).toString('base64')}`),
+    decryptString: (v) => Buffer.from(v.toString().slice(7), 'base64').toString(),
+  };
+  const CUSTOM = { key: '1'.repeat(32), secret: '2'.repeat(32) };
+  const SK = '3'.repeat(32);
+  let outboundCalls = 0;
+  let server;
+  try {
+    console.log = capture;
+    console.warn = capture;
+    console.error = capture;
+    process.env.ECLIPSE_DATA_DIR = dir;
+    process.env.ECLIPSE_LASTFM_DISABLE_DEFAULT = '1';
+    delete process.env.ECLIPSE_LASTFM_API_KEY;
+    delete process.env.ECLIPSE_LASTFM_API_SECRET;
+    process.versions.electron = '41';
+    Module._load = function (name, parent, isMain) {
+      if (name === 'electron') return { safeStorage };
+      return oldLoad.call(this, name, parent, isMain);
+    };
+    https.request = (opts, callback) => {
+      outboundCalls += 1;
+      let body = '';
+      const req = new PassThrough();
+      req.write = (c) => { body += c; return true; };
+      req.end = () => {
+        const params = new URLSearchParams(opts.method === 'GET' ? opts.path.split('?')[1] : body);
+        const p = Object.fromEntries(params);
+        assert.equal(p.api_key, CUSTOM.key);
+        const sig = crypto.createHash('md5').update(Object.keys(p).filter((k) => k !== 'format' && k !== 'api_sig').sort().map((k) => k + p[k]).join('') + CUSTOM.secret).digest('hex');
+        assert.equal(p.api_sig, sig);
+        let answer = { ok: true };
+        if (p.method === 'auth.getMobileSession') answer = { session: { name: 'byouser', key: SK } };
+        else if (p.method === 'track.updateNowPlaying') answer = { nowplaying: {} };
+        else if (p.method === 'track.scrobble') answer = { scrobbles: { '@attr': { accepted: 1, ignored: 0 } } };
+        const res = new PassThrough();
+        res.statusCode = 200;
+        process.nextTick(() => { callback(res); res.end(JSON.stringify(answer)); });
+      };
+      req.on = function (ev, fn) { PassThrough.prototype.on.call(this, ev, fn); return this; };
+      return req;
+    };
+
+    server = loadFreshServer();
+    const port = await server.startServer(0);
+    const token = server.getServerToken();
+
+    const st = await post(port, '/api/lastfm/status', { profile: 'default' }, token);
+    assert.equal(st.data.connected, false);
+    assert.equal(st.data.configured, false);
+    assert.equal(st.data.defaultConfigured, false);
+    assert.equal(st.data.credentialSource, 'none');
+    assert.equal(st.data.needsSetup, true);
+    assert.match(st.data.error, /not configured/i);
+
+    const tok = await post(port, '/api/lastfm/token', { profile: 'default' }, token);
+    assert.equal(tok.status, 503);
+    assert.equal(tok.data.code, 'not_configured');
+    const mob = await post(port, '/api/lastfm/mobile-session', { profile: 'default', username: 'u', password: 'pw-value' }, token);
+    assert.equal(mob.status, 503);
+    assert.equal(mob.data.code, 'not_configured');
+    assert.equal(outboundCalls, 0, 'unconfigured requests must not hit Last.fm');
+
+    // Partial or malformed env override fails closed instead of falling back to the legacy pair
+    delete process.env.ECLIPSE_LASTFM_DISABLE_DEFAULT;
+    process.env.ECLIPSE_LASTFM_API_KEY = DEFAULT_PAIR.key;
+    delete process.env.ECLIPSE_LASTFM_API_SECRET;
+    const partial = await post(port, '/api/lastfm/status', { profile: 'default' }, token);
+    assert.equal(partial.data.configured, false);
+    assert.equal(partial.data.credentialSource, 'none');
+    assert.equal((await post(port, '/api/lastfm/token', { profile: 'default' }, token)).status, 503);
+    process.env.ECLIPSE_LASTFM_API_KEY = 'not-hex';
+    process.env.ECLIPSE_LASTFM_API_SECRET = 'short';
+    assert.equal((await post(port, '/api/lastfm/token', { profile: 'default' }, token)).status, 503);
+    assert.equal(outboundCalls, 0);
+
+    // Restore strict disabled flag and connect profile with its own BYO pair
+    process.env.ECLIPSE_LASTFM_DISABLE_DEFAULT = '1';
+    delete process.env.ECLIPSE_LASTFM_API_KEY;
+    delete process.env.ECLIPSE_LASTFM_API_SECRET;
+    const ok = await post(port, '/api/lastfm/mobile-session', {
+      profile: 'abcd1234', username: 'byouser', password: 'pw-value', apiKey: CUSTOM.key, apiSecret: CUSTOM.secret,
+    }, token);
+    assert.equal(ok.status, 200);
+    assert.equal(ok.data.success, true);
+    assert.ok(!ok.raw.includes(SK) && !ok.raw.includes(CUSTOM.secret) && !ok.raw.includes(CUSTOM.key));
+
+    const stCustom = await post(port, '/api/lastfm/status', { profile: 'abcd1234' }, token);
+    assert.equal(stCustom.data.connected, true);
+    assert.equal(stCustom.data.configured, true);
+    assert.equal(stCustom.data.usingCustomKey, true);
+    assert.equal(stCustom.data.credentialSource, 'custom');
+    assert.equal(stCustom.data.needsSetup, false);
+    assert.ok(!stCustom.raw.includes(SK) && !stCustom.raw.includes(CUSTOM.secret) && !stCustom.raw.includes(CUSTOM.key));
+
+    assert.equal((await post(port, '/api/lastfm/now-playing', { profile: 'abcd1234', artist: 'A', track: 'T' }, token)).data.success, true);
+    assert.equal((await post(port, '/api/lastfm/scrobble', { profile: 'abcd1234', artist: 'A', track: 'T', timestamp: Math.floor(Date.now() / 1000) - 30 }, token)).data.accepted, 1);
+
+    // Second profile remains isolated and unconfigured
+    const stOther = await post(port, '/api/lastfm/status', { profile: 'zzzz9999' }, token);
+    assert.equal(stOther.data.connected, false);
+    assert.equal(stOther.data.needsSetup, true);
+    assert.equal((await post(port, '/api/lastfm/scrobble', { profile: 'zzzz9999', artist: 'A', track: 'T' }, token)).data.code, 'not_connected');
+
+    const stored = fs.readFileSync(path.join(dir, 'lastfm-auth.enc'));
+    for (const s of [SK, CUSTOM.secret, 'pw-value']) assert.ok(!stored.includes(Buffer.from(s)));
+    const combinedLogs = logs.join('\n');
+    for (const s of [SK, CUSTOM.key, CUSTOM.secret, 'pw-value', DEFAULT_PAIR.key, DEFAULT_PAIR.secret]) {
+      assert.ok(!combinedLogs.includes(s), 'Last.fm values must never be logged');
+    }
+  } finally {
+    console.log = origLog;
+    console.warn = origWarn;
+    console.error = origError;
+    if (server) await server.stopServer();
+    delete require.cache[require.resolve('../src/shared/platform')];
+    delete require.cache[require.resolve('../src/server/server')];
+    https.request = oldRequest;
+    Module._load = oldLoad;
+    restoreLastfmEnv(oldEnv);
+    if (oldDataDir === undefined) delete process.env.ECLIPSE_DATA_DIR; else process.env.ECLIPSE_DATA_DIR = oldDataDir;
+    if (oldElectron === undefined) delete process.versions.electron; else process.versions.electron = oldElectron;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('server: existing default-connected session returns not_configured without wiping vault when default fallback is disabled', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eclipse-lastfm-keep-'));
+  const oldDataDir = process.env.ECLIPSE_DATA_DIR;
+  const oldEnv = saveLastfmEnv();
+  const oldElectron = process.versions.electron;
+  const oldLoad = Module._load;
+  const oldRequest = https.request;
+  const safeStorage = {
+    isEncryptionAvailable: () => true,
+    encryptString: (v) => Buffer.from(`sealed:${Buffer.from(v).toString('base64')}`),
+    decryptString: (v) => Buffer.from(v.toString().slice(7), 'base64').toString(),
+  };
+  let outboundCalls = 0;
+  let server;
+  try {
+    process.env.ECLIPSE_DATA_DIR = dir;
+    delete process.env.ECLIPSE_LASTFM_DISABLE_DEFAULT;
+    process.env.ECLIPSE_LASTFM_API_KEY = DEFAULT_PAIR.key;
+    process.env.ECLIPSE_LASTFM_API_SECRET = DEFAULT_PAIR.secret;
+    process.versions.electron = '41';
+    Module._load = function (name, parent, isMain) {
+      if (name === 'electron') return { safeStorage };
+      return oldLoad.call(this, name, parent, isMain);
+    };
+    https.request = (opts, callback) => {
+      outboundCalls += 1;
+      const req = new PassThrough();
+      req.write = () => true;
+      req.end = () => {
+        const res = new PassThrough();
+        res.statusCode = 200;
+        process.nextTick(() => {
+          callback(res);
+          res.end(JSON.stringify({ session: { name: 'legacy', key: '4'.repeat(32) }, nowplaying: {} }));
+        });
+      };
+      req.on = function (ev, fn) { PassThrough.prototype.on.call(this, ev, fn); return this; };
+      return req;
+    };
+
+    server = loadFreshServer();
+    let port = await server.startServer(0);
+    let token = server.getServerToken();
+    assert.equal((await post(port, '/api/lastfm/mobile-session', { profile: 'default', username: 'legacy', password: 'pw' }, token)).data.success, true);
+    await server.stopServer();
+
+    outboundCalls = 0;
+    process.env.ECLIPSE_LASTFM_DISABLE_DEFAULT = '1';
+    delete process.env.ECLIPSE_LASTFM_API_KEY;
+    delete process.env.ECLIPSE_LASTFM_API_SECRET;
+    server = loadFreshServer();
+    port = await server.startServer(0);
+    token = server.getServerToken();
+
+    const st = await post(port, '/api/lastfm/status', { profile: 'default' }, token);
+    assert.equal(st.data.connected, true);
+    assert.equal(st.data.usingCustomKey, false);
+    assert.equal(st.data.configured, false);
+    assert.equal(st.data.missingDefaultForSession, true);
+    assert.equal(st.data.credentialSource, 'none');
+
+    const np = await post(port, '/api/lastfm/now-playing', { profile: 'default', artist: 'A', track: 'T' }, token);
+    assert.equal(np.data.success, false);
+    assert.equal(np.data.code, 'not_configured');
+    assert.equal(np.data.retry, false);
+    assert.equal(outboundCalls, 0);
+    const saved = JSON.parse(safeStorage.decryptString(fs.readFileSync(path.join(dir, 'lastfm-auth.enc'))));
+    assert.deepEqual(Object.keys(saved), ['default']);
+  } finally {
+    if (server) await server.stopServer();
+    delete require.cache[require.resolve('../src/shared/platform')];
+    delete require.cache[require.resolve('../src/server/server')];
+    https.request = oldRequest;
+    Module._load = oldLoad;
+    restoreLastfmEnv(oldEnv);
+    if (oldDataDir === undefined) delete process.env.ECLIPSE_DATA_DIR; else process.env.ECLIPSE_DATA_DIR = oldDataDir;
+    if (oldElectron === undefined) delete process.versions.electron; else process.versions.electron = oldElectron;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('server: Last.fm similarity lookup respects env override and skips cleanly when disabled', async () => {
+  const vm = require('node:vm');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'server', 'server.js'), 'utf8').replace(/\r\n/g, '\n');
+  const resolverMatch = src.match(/function resolveLastfmDefaultPair\(\) \{[\s\S]*?\n\}/);
+  const getMatch = src.match(/function lastfmGet\(params\) \{[\s\S]*?\n\}/);
+  assert.ok(resolverMatch && getMatch, 'expected Last.fm lookup helpers in server.js');
+  const calls = [];
+  const env = {};
+  const ctx = {
+    URLSearchParams,
+    LASTFM_API_KEY: '5'.repeat(32),
+    LASTFM_API_SECRET: '6'.repeat(32),
+    LASTFM_KEY_RE: /^[a-f0-9]{32}$/i,
+    LASTFM_MISSING_CONFIG_MSG: 'missing',
+    process: { env },
+    httpGetJson: (u) => { calls.push(u); return Promise.resolve({ ok: true }); },
+  };
+  vm.runInNewContext(`${resolverMatch[0]}\n${getMatch[0]}`, ctx);
+
+  env.ECLIPSE_LASTFM_DISABLE_DEFAULT = '1';
+  assert.equal(await ctx.lastfmGet({ method: 'track.getsimilar', artist: 'A', track: 'T' }), null);
+  assert.equal(calls.length, 0);
+
+  delete env.ECLIPSE_LASTFM_DISABLE_DEFAULT;
+  env.ECLIPSE_LASTFM_API_KEY = DEFAULT_PAIR.key;
+  env.ECLIPSE_LASTFM_API_SECRET = DEFAULT_PAIR.secret;
+  await ctx.lastfmGet({ method: 'track.getsimilar', artist: 'A', track: 'T' });
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].includes(`api_key=${DEFAULT_PAIR.key}`));
+});
+
+test('renderer: lastfm.js opens custom key fields on not_configured, clears secret on close, and keeps keys out of localStorage', async () => {
+  const vm = require('node:vm');
+  const code = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'features', 'lastfm.js'), 'utf8');
+  const makeEl = (extra = {}) => ({
+    value: '',
+    textContent: '',
+    style: {},
+    open: false,
+    disabled: false,
+    listeners: {},
+    classes: new Set(),
+    classList: {
+      toggle(c, force) { if (force === undefined ? !this._s.has(c) : force) this._s.add(c); else this._s.delete(c); },
+    },
+    addEventListener(ev, fn) { this.listeners[ev] = fn; },
+    ...extra,
+  });
+  const ids = [
+    'lastfm-modal', 'lastfm-modal-status', 'lastfm-status-label', 'btn-lastfm-toggle',
+    'btn-lastfm-open-modal', 'lastfm-modal-connected-box', 'lastfm-modal-auth-box',
+    'lastfm-modal-user', 'lastfm-input-user', 'lastfm-input-pass', 'lastfm-input-key',
+    'lastfm-input-secret', 'btn-close-lastfm-modal', 'btn-cancel-lastfm-modal',
+    'btn-lastfm-web-auth', 'btn-lastfm-login-direct', 'btn-lastfm-disconnect',
+  ];
+  const els = Object.fromEntries(ids.map((id) => {
+    const el = makeEl();
+    el.classList._s = el.classes;
+    return [id, el];
+  }));
+  const details = { open: false };
+  els['lastfm-modal-auth-box'].querySelector = (sel) => (sel === 'details' ? details : null);
+
+  const stored = new Map();
+  const localStorage = {
+    getItem: (k) => (stored.has(k) ? stored.get(k) : null),
+    setItem: (k, v) => { stored.set(k, String(v)); },
+  };
+  const audio = { paused: true, ended: false, readyState: 0, currentTime: 0, duration: 0, addEventListener() {} };
+  const win = {
+    EclipseLastfm: L,
+    EclipseCore: {
+      base: () => 'http://127.0.0.1:1',
+      audio,
+      state: {},
+      openModal() {},
+      closeModal() {},
+      toast() {},
+    },
+    EclipseI18n: { T: (s) => s, Tf: (s, ...a) => s.replace(/\{(\d+)\}/g, (m, i) => a[i]) },
+    addEventListener() {},
+  };
+  const ctx = {
+    window: win,
+    document: { getElementById: (id) => els[id] || null, addEventListener() {}, hidden: false },
+    localStorage,
+    fetch: async (url) => ({
+      json: async () => (url.endsWith('/status')
+        ? { success: true, connected: false, configured: false, needsSetup: true, error: 'Last.fm API credentials are not configured.' }
+        : { success: false, code: 'not_configured', error: 'Last.fm API credentials are not configured.' }),
+    }),
+    setInterval, clearInterval, Date, URL, console,
+  };
+  vm.runInNewContext(code, ctx);
+  await new Promise((r) => setImmediate(r));
+
+  assert.equal(details.open, true, 'custom API key section expands when setup is required');
+  assert.match(els['lastfm-status-label'].textContent, /not configured|API key/i);
+
+  els['btn-lastfm-open-modal'].listeners.click();
+  assert.match(els['lastfm-modal-status'].textContent, /API key/i);
+
+  els['lastfm-input-pass'].value = 'secret-pass';
+  els['lastfm-input-key'].value = 'c'.repeat(32);
+  els['lastfm-input-secret'].value = 'd'.repeat(32);
+  els['btn-close-lastfm-modal'].listeners.click();
+  assert.equal(els['lastfm-input-pass'].value, '');
+  assert.equal(els['lastfm-input-secret'].value, '');
+  assert.deepEqual([...stored.keys()], [], 'credentials must never be written to localStorage');
 });

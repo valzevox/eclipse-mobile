@@ -11,7 +11,7 @@ const path = require('node:path');
 const http = require('node:http');
 const https = require('node:https');
 
-const I18n = require('../i18n');
+const I18n = require('../src/renderer/ui/i18n');
 
 test('only Eclipse\'s own words are worth translating', () => {
   for (const s of ['Play next', 'Add to queue', 'No playlists yet. Create one first.', '{0} songs']) assert.equal(I18n.translatable(s), true, s);
@@ -43,16 +43,17 @@ test('numbers on the page become slots, so counts share one translation and neve
 });
 
 test('the language is per profile, the quick-start copy of its words belongs to the device', () => {
-  const P = require('../profiles-core');
+  const P = require('../src/renderer/features/profiles-core');
   assert.equal(P.isDevice(I18n.KEY), false);
   assert.equal(P.isDevice(I18n.SNAP), true);
 });
 
 test('i18n.js loads before app.js, after profiles-core.js, on desktop and phones', () => {
-  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'index.html'), 'utf8');
   const at = (f) => html.indexOf(`<script src="${f}"></script>`);
-  assert.ok(at('profiles-core.js') >= 0 && at('profiles-core.js') < at('i18n.js') && at('i18n.js') < at('app.js'));
-  assert.match(fs.readFileSync(path.join(__dirname, '..', 'mobile', 'build.mjs'), 'utf8'), /'i18n\.js'/);
+  assert.ok(at('features/profiles-core.js') >= 0 && at('features/profiles-core.js') < at('ui/i18n.js') && at('ui/i18n.js') < at('app.js'));
+  // phones: build.mjs copies the whole ui/ folder (where i18n.js lives) into www/
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'mobile', 'build.mjs'), 'utf8'), /'ui'/);
 });
 
 test('language codes and right-to-left languages', () => {
@@ -92,7 +93,7 @@ https.get = (target, opts, cb) => {
   return http.get(`http://127.0.0.1:${service.address().port}/?u=${encodeURIComponent(String(target))}`, opts || {}, cb);
 };
 
-const { startServer, stopServer, getServerToken } = require('../server');
+const { startServer, stopServer, getServerToken } = require('../src/server/server');
 let port;
 before(async () => {
   await new Promise((resolve) => service.listen(0, '127.0.0.1', resolve));
@@ -212,7 +213,7 @@ test('EclipseI18n.lang follows setLang (it used to stay at the startup language,
     document: { body: null, documentElement: { classList: { toggle() {} } } }, setTimeout, clearTimeout, console };
   ctx.window = ctx;
   vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'i18n.js'), 'utf8').replace(/typeof window !== 'undefined' \? window : globalThis/, 'window'), ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'ui', 'i18n.js'), 'utf8').replace(/typeof window !== 'undefined' \? window : globalThis/, 'window'), ctx);
   const api = ctx.EclipseI18n;
   assert.equal(api.lang, 'en');
   api.setLang('de');
@@ -221,4 +222,12 @@ test('EclipseI18n.lang follows setLang (it used to stay at the startup language,
   assert.equal(api.lang, 'en');
   assert.equal(store.get(I18n.KEY), 'en');
   assert.equal(api.T('Settings'), 'Settings');
+});
+
+test('fixed Vietnamese words win over the machine translation (Block artist is not "Khối nghệ sĩ")', () => {
+  const core = require('../src/renderer/ui/i18n.js');
+  assert.equal(core.fixedFor('vi', 'Block artist'), 'Chặn nghệ sĩ');
+  assert.equal(core.fixedFor('vi-VN', 'Unblock song'), 'Bỏ chặn bài hát');
+  assert.equal(core.fixedFor('en', 'Block artist'), undefined);
+  assert.equal(core.fixedFor('vi', 'toString'), undefined);
 });

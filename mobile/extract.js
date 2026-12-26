@@ -13,13 +13,15 @@ Platform.shim.eval = async (data, env) => {
   return new Function(`${data.output}\nreturn { ${props.join(', ')} }`)();
 };
 
-let ytPromise = null;
-function yt() {
-  if (!ytPromise) {
-    ytPromise = Innertube.create({ generate_session_locally: true, fetch: (...a) => globalThis.__eclipseFetch(...a) })
-      .catch((e) => { ytPromise = null; throw e; });
+// Lists (search, playlists) need no player: YouTube's player script is 2.5 MB, and reading it held the page still for
+// 1.4 s before the first search. Only a link that has to be deciphered asks for it: yt(true).
+const sessions = {};
+function yt(player = false) {
+  if (!sessions[player]) {
+    sessions[player] = Innertube.create({ generate_session_locally: true, retrieve_player: player, fetch: (...a) => globalThis.__eclipseFetch(...a) })
+      .catch((e) => { delete sessions[player]; throw e; });
   }
-  return ytPromise;
+  return sessions[player];
 }
 
 const ytId = (u) => {
@@ -77,7 +79,8 @@ async function getVisitorId(force) {
   return visitorId;
 }
 
-async function youtubeHlsAudio(id) {
+// The visionOS client's player answer (streamingData.hlsManifestUrl), retried once with a new visitor id.
+async function visionPlayer(id) {
   for (const force of [false, true]) {
     const visitor = await getVisitorId(force);
     const body = {
@@ -87,31 +90,63 @@ async function youtubeHlsAudio(id) {
     const headers = { 'User-Agent': VOS_UA, 'Content-Type': 'application/json', 'X-Youtube-Client-Name': '101', 'X-Youtube-Client-Version': '1.02', Origin: 'https://www.youtube.com' };
     if (visitor) headers['X-Goog-Visitor-Id'] = visitor;
     const j = await (await globalThis.__eclipseFetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', { method: 'POST', headers, body: JSON.stringify(body) })).json();
-    const master = j.streamingData && j.streamingData.hlsManifestUrl;
-    if (!master) {
-      // stale visitor id: try once with a new one, unless the current one is new already (then a refresh won't help)
-      if (j.playabilityStatus && j.playabilityStatus.status === 'LOGIN_REQUIRED' && !force && !visitorIsFresh()) continue;
-      throw new Error((j.playabilityStatus && j.playabilityStatus.reason) || 'no HLS stream');
-    }
-    const m3u = await (await globalThis.__eclipseFetch(master, { headers: { 'User-Agent': VOS_UA } })).text();
-    const pick = (itag) => (m3u.match(new RegExp(`#EXT-X-MEDIA:[^\\n]*URI="([^"]+/itag/${itag}/[^"]*)"`)) || [])[1];
-    const playlist = pick(234) || pick(233);
-    if (!playlist) throw new Error('no audio rendition');
-    const d = j.videoDetails || {};
-    // The same answer lists the full-quality Opus file (itag 251, ~130-160 kbps) as a plain link. For this
-    // client it downloads without a proof-of-origin token (yt-dlp has no GVS token policy for visionos).
-    // Phones that play Opus try it first and fall back to the HLS AAC if it fails (shims/child_process.js).
-    const f251 = ((j.streamingData && j.streamingData.adaptiveFormats) || []).find((f) => f.itag === 251 && f.url && Number(f.contentLength) > 0);
-    const opus = f251 ? { url: f251.url, size: Number(f251.contentLength) } : null;
-    return { kind: 'hls', url: playlist, headers: { 'User-Agent': VOS_UA }, ext: 'aac', opus, artist: (d.author || '').replace(/\s*-\s*Topic$/i, ''), title: d.title, duration: Number(d.lengthSeconds) || 0 };
+    if (j.streamingData && j.streamingData.hlsManifestUrl) return j;
+    // stale visitor id: try once with a new one, unless the current one is new already (then a refresh won't help)
+    if (j.playabilityStatus && j.playabilityStatus.status === 'LOGIN_REQUIRED' && !force && !visitorIsFresh()) continue;
+    throw new Error((j.playabilityStatus && j.playabilityStatus.reason) || 'no HLS stream');
   }
   throw new Error('YouTube refused the request');
+}
+
+async function youtubeHlsAudio(id) {
+  const j = await visionPlayer(id);
+  const master = j.streamingData.hlsManifestUrl;
+  const m3u = await (await globalThis.__eclipseFetch(master, { headers: { 'User-Agent': VOS_UA } })).text();
+  const pick = (itag) => (m3u.match(new RegExp(`#EXT-X-MEDIA:[^\\n]*URI="([^"]+/itag/${itag}/[^"]*)"`)) || [])[1];
+  const playlist = pick(234) || pick(233);
+  if (!playlist) throw new Error('no audio rendition');
+  const d = j.videoDetails || {};
+  // The same answer lists the full-quality Opus file (itag 251, ~130-160 kbps) as a plain link. For this
+  // client it downloads without a proof-of-origin token (yt-dlp has no GVS token policy for visionos).
+  // Phones that play Opus try it first and fall back to the HLS AAC if it fails (shims/child_process.js).
+  const f251 = ((j.streamingData && j.streamingData.adaptiveFormats) || []).find((f) => f.itag === 251 && f.url && Number(f.contentLength) > 0);
+  const opus = f251 ? { url: f251.url, size: Number(f251.contentLength) } : null;
+  return { kind: 'hls', url: playlist, headers: { 'User-Agent': VOS_UA }, ext: 'aac', opus, artist: (d.author || '').replace(/\s*-\s*Topic$/i, ''), title: d.title, duration: Number(d.lengthSeconds) || 0 };
+}
+
+// Canvas fallback (src/server/canvas-mv.js): the music video's H.264 picture-only rendition of at most `height` (user
+// request: 1080p, it was 240p). Same client as the audio: its segments download without a proof-of-origin token, while
+// direct googlevideo files 403 after the first MB.
+async function youtubeVideoHls(id, height = 1080) {
+  const v = await youtubeVideoInfo(id);
+  const sizes = v.renditions.sort((a, b) => a.height - b.height);
+  const best = sizes.filter((r) => r.height <= height).pop() || sizes[0];
+  return { url: best.url, headers: { 'User-Agent': VOS_UA }, duration: v.duration };
+}
+
+// Every H.264 picture-only size of a video (144p-1080p), its sound's playlist and the preview pictures for seeking:
+// for src/server/video-versions.js. Heights by itag, so a wide film (1920x800) still counts as 1080p.
+const VIDEO_ITAGS = { 269: 144, 229: 240, 230: 360, 231: 480, 232: 720, 311: 720, 270: 1080, 312: 1080 };
+async function youtubeVideoInfo(id) {
+  const j = await visionPlayer(id);
+  const lines = (await (await globalThis.__eclipseFetch(j.streamingData.hlsManifestUrl, { headers: { 'User-Agent': VOS_UA } })).text()).split('\n').map((l) => l.trim());
+  const byHeight = new Map();
+  lines.forEach((l, i) => {
+    const height = l && !l.startsWith('#') && VIDEO_ITAGS[(l.match(/\/itag\/(\d+)\//) || [])[1]];
+    if (!height || !/avc1/.test(lines[i - 1] || '') || byHeight.has(height)) return;
+    const size = lines[i - 1].match(/RESOLUTION=(\d+)x(\d+)/) || [];
+    byHeight.set(height, { height, w: Number(size[1]) || 0, h: Number(size[2]) || 0, url: l });
+  });
+  if (!byHeight.size) throw new Error('no video rendition');
+  const sound = (itag) => (lines.join('\n').match(new RegExp(`#EXT-X-MEDIA:[^\\n]*URI="([^"]+/itag/${itag}/[^"]*)"`)) || [])[1];
+  const sb = j.storyboards && j.storyboards.playerStoryboardSpecRenderer;
+  return { renditions: [...byHeight.values()], audio: sound(233) || sound(234) || '', duration: Number((j.videoDetails || {}).lengthSeconds) || 0, storyboard: (sb && sb.spec) || '' };
 }
 
 // Fallback: direct m4a (itag 140). Works for videos YouTube doesn't gate yet.
 async function youtubeAudio(id) {
   try { return await youtubeHlsAudio(id); } catch (e) { console.warn('[eclipse] HLS route failed, trying direct', e.message); }
-  const y = await yt();
+  const y = await yt(true);
   let lastErr = null;
   for (const client of ['IOS', 'MWEB', 'TV']) {
     try {
@@ -315,4 +350,4 @@ async function playlist(pageUrl, limit = 500) {
   throw new Error(`unsupported link ${s}`);
 }
 
-module.exports = { youtubeSearch, ytMusicSearch, soundcloudSearch, resolveAudio, playlist, scCandidates, scCanonicalUrl, isPlayable };
+module.exports = { youtubeVideoHls, youtubeVideoInfo, youtubeSearch, ytMusicSearch, soundcloudSearch, resolveAudio, playlist, scCandidates, scCanonicalUrl, isPlayable };

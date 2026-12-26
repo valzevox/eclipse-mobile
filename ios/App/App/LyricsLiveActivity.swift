@@ -1,6 +1,9 @@
 import Foundation
 import UIKit
 import Capacitor
+#if canImport(WidgetKit)
+import WidgetKit
+#endif
 #if canImport(ActivityKit)
 import ActivityKit
 #endif
@@ -69,13 +72,15 @@ public class EclipseLiveActivityPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func setPlayback(_ call: CAPPluginCall) {
         #if canImport(ActivityKit)
         if #available(iOS 16.2, *) {
+            let id = call.getString("id") ?? ""
             let playing = call.getBool("playing") ?? false
             let position = call.getDouble("position") ?? 0
             let rate = call.getDouble("rate") ?? 1
             let duration = call.getDouble("duration") ?? 0
             let shuffle = call.getBool("shuffle") ?? false
+            let compactMode = call.getString("compactMode") == "lyric" ? "lyric" : "wave"
             DispatchQueue.main.async {
-                LyricsActivity.shared.setPlayback(playing: playing, position: position, rate: rate, duration: duration, shuffle: shuffle)
+                LyricsActivity.shared.setPlayback(id: id, playing: playing, position: position, rate: rate, duration: duration, shuffle: shuffle, compactMode: compactMode)
             }
         }
         #endif
@@ -112,19 +117,46 @@ final class LyricsActivity {
     private var rate = 1.0
     private var duration = 0.0
     private var shuffle = false
+    private var compactMode = "wave"
     private var shown: State?
+    private struct PendingPlayback {
+        let playing: Bool; let position: Double; let rate: Double; let duration: Double; let shuffle: Bool; let compactMode: String
+    }
     private var nextLine: DispatchWorkItem?
     private var idleEnd: DispatchWorkItem?
+    private var pendingPlayback: [String: PendingPlayback] = [:]
+    private var dismissedTrackId: String?
+    private var updateChain: Task<Void, Never>?
 
     func setTrack(id: String, title: String, artist: String, artworkURL: String) {
+        if id != trackId {
+            dismissedTrackId = nil
+            nextLine?.cancel(); nextLine = nil
+            lines = []
+            playing = false
+            anchorPosition = 0
+            anchorTime = Date()
+            duration = 0
+            artwork = nil
+            self.artworkURL = ""
+            shown = nil
+        }
         trackId = id
         self.title = String(title.prefix(80))
         self.artist = String(artist.prefix(60))
-        lines = []
-        if artworkURL != self.artworkURL {
+        if !artworkURL.isEmpty && artworkURL != self.artworkURL {
             self.artworkURL = artworkURL
             artwork = nil
             loadArtwork(artworkURL, for: id)
+        }
+        if let pp = pendingPlayback.removeValue(forKey: id) {
+            self.playing = pp.playing
+            anchorPosition = max(0, pp.position)
+            anchorTime = Date()
+            self.rate = pp.rate > 0 ? pp.rate : 1
+            self.duration = pp.duration.isFinite && pp.duration > 0 ? pp.duration : 0
+            self.shuffle = pp.shuffle
+            self.compactMode = pp.compactMode
         }
         refresh()
     }
@@ -136,13 +168,19 @@ final class LyricsActivity {
         refresh()
     }
 
-    func setPlayback(playing: Bool, position: Double, rate: Double, duration: Double, shuffle: Bool) {
+    func setPlayback(id: String, playing: Bool, position: Double, rate: Double, duration: Double, shuffle: Bool, compactMode: String = "wave") {
+        if !id.isEmpty && id != trackId {
+            if pendingPlayback.count >= 4 { pendingPlayback.removeAll() }
+            pendingPlayback[id] = PendingPlayback(playing: playing, position: position, rate: rate, duration: duration, shuffle: shuffle, compactMode: compactMode)
+            return
+        }
         self.playing = playing
         anchorPosition = max(0, position)
         anchorTime = Date()
         self.rate = rate > 0 ? rate : 1
         self.duration = duration.isFinite && duration > 0 ? duration : 0
         self.shuffle = shuffle
+        self.compactMode = compactMode
         // a long pause ends the activity, so it doesn't stay on the lock screen all night
         idleEnd?.cancel()
         if !playing {
@@ -177,27 +215,23 @@ final class LyricsActivity {
         playing ? anchorPosition + Date().timeIntervalSince(anchorTime) * rate : anchorPosition
     }
 
-    // shows the line being sung now and wakes up again for the next one
     private func refresh() {
         nextLine?.cancel()
-        let pos = position()
-        var index = -1
-        for (i, l) in lines.enumerated() {
-            if l.t <= pos + 0.15 { index = i } else { break }
-        }
-        let line = index >= 0 ? lines[index].x : ""
-        let next = index + 1 < lines.count ? lines[index + 1].x : ""
         // while playing, the progress bar runs from when the song was at 0:00
         let start = playing && duration > 0 ? anchorTime.addingTimeInterval(-anchorPosition / rate) : nil
-        push(State(title: title, artist: artist, line: String(line.prefix(120)), next: String(next.prefix(120)),
+        push(State(title: title, artist: artist, line: "", next: "",
                    playing: playing, artwork: artwork, duration: duration, position: min(anchorPosition, duration > 0 ? duration : anchorPosition),
-                   start: start, shuffle: shuffle))
-        if playing, index + 1 < lines.count {
-            let delay = max(0.05, (lines[index + 1].t - pos) / rate)
-            let work = DispatchWorkItem { [weak self] in self?.refresh() }
-            nextLine = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+                   start: start, shuffle: shuffle, compactMode: compactMode))
+        let bid = Bundle.main.bundleIdentifier ?? "com.valzevox.eclipsemobile"
+        if let ud = UserDefaults(suiteName: "group.\(bid)") {
+            ud.set(title, forKey: "np_title")
+            ud.set(artist, forKey: "np_artist")
+            ud.set(playing, forKey: "np_playing")
+            ud.set(artwork, forKey: "np_artwork")
         }
+        #if canImport(WidgetKit)
+        WidgetCenter.shared.reloadTimelines(ofKind: "EclipseNowPlayingWidget")
+        #endif
     }
 
     private func push(_ state: State) {
@@ -205,12 +239,19 @@ final class LyricsActivity {
         let content = ActivityContent(state: state, staleDate: nil)
         if let a = activity, a.activityState == .active || a.activityState == .stale {
             shown = state
-            Task { await a.update(content) }
+            let prev = updateChain
+            updateChain = Task {
+                await prev?.value
+                await a.update(content)
+            }
             return
+        }
+        if let a = activity, a.activityState == .dismissed {
+            dismissedTrackId = trackId
         }
         activity = nil
         // only while something plays, and iOS only allows starting one while Eclipse is open
-        guard playing, !title.isEmpty, UIApplication.shared.applicationState == .active,
+        guard dismissedTrackId != trackId, playing, !title.isEmpty, UIApplication.shared.applicationState == .active,
               ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         do {
             activity = try Activity.request(attributes: EclipseLyricsAttributes(), content: content, pushType: nil)

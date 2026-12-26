@@ -1,0 +1,160 @@
+/* Song | MV (features/video-mode.js, video-page.js). The video page is always dark: it surrounds a picture. */
+.mv-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
+body:not(.mv-on) .mv-video { visibility: hidden; }
+
+.mv-pill { display: inline-flex; flex: 0 0 auto; border-radius: 999px; padding: 3px; background: rgba(0, 0, 0, .34); position: relative; }
+.mv-pill[hidden] { display: none; }
+.mv-pill button {
+  position: relative; border: 0; background: none; color: rgba(255, 255, 255, .72); font: 700 13px/1 inherit; font-family: inherit;
+  padding: 7px 12px; border-radius: 999px; transition: background .2s, color .2s;
+}
+.mv-pill button::after { content: ''; position: absolute; inset: -9px 0; } /* 44px to touch */
+.mv-pill button.on { background: #fff; color: #111; }
+.mv-pill.wait button.on { animation: mv-wait 1s ease-in-out infinite alternate; }
+@keyframes mv-wait { to { opacity: .45; } }
+.drawer-tabs .mv-pill { margin-left: auto; }
+.drawer-tabs .mv-pill:not([hidden]) + #btn-close-right-panel { margin-left: 4px; }
+.tv-top .mv-pill { margin: 0 auto; align-self: center; }
+
+/* Now Playing. The frame has the shape of the picture (--mv-ratio, hls-engine.js) and is never taller than its room
+   (--mv-tall): the width follows the height, so it is neither squashed nor cut off by the controls. */
+#mv-in-sheet { display: none; --mv-tall: 30vh; }
+body.mv-on #mv-in-sheet { display: block; position: relative; flex: 0 0 auto; align-self: center; width: min(100%, calc(var(--mv-tall) * var(--mv-ratio, 1.7778))); aspect-ratio: var(--mv-ratio, 1.7778); border-radius: 14px; overflow: hidden; margin: 8px 0; background: #000; }
+
+/* the fullscreen page: the whole picture, the words over it */
+#mv-in-tv { display: none; position: absolute; inset: 0; z-index: 1; }
+body.mv-on #mv-in-tv { display: block; }
+#btn-mv-words { display: none; }
+body.mv-on #btn-mv-words { display: inline-flex; }
+/* no settings button on the fullscreen page (user request); without a video its place stays empty, or the
+   Song | MV switch would leave the middle */
+#btn-tvk-settings { visibility: hidden; }
+body.mv-on #btn-tvk-settings { display: none; }
+#btn-mv-words[aria-pressed="false"] { opacity: .5; }
+body.mv-on.mv-no-words #tv-karaoke-content { visibility: hidden; }
+body.mv-on .tv-karaoke .lyric-line { filter: drop-shadow(0 0 1px rgba(0, 0, 0, .7)) drop-shadow(0 1px 5px rgba(0, 0, 0, .8)) !important; }
+
+/* the small window */
+#mv-mini { display: none; position: fixed; z-index: 3450; right: 12px; bottom: calc(var(--chrome-bottom, 90px) + 12px); width: min(46vw, 220px, calc(150px * var(--mv-ratio, 1.7778))); aspect-ratio: var(--mv-ratio, 1.7778); border-radius: 12px; overflow: hidden; background: #000; box-shadow: 0 8px 26px rgba(0, 0, 0, .5); touch-action: none; }
+body.mv-mini-on #mv-mini { display: block; }
+#mv-mini-x { position: absolute; z-index: 2; top: 0; right: 0; width: 44px; height: 44px; border: 0; background: none; color: #fff; display: grid; place-items: center; filter: drop-shadow(0 0 3px #000); }
+#mv-mini-x svg { width: 18px; height: 18px; }
+
+/* the video page */
+#video-page { position: fixed; inset: 0; z-index: 100000; display: none; flex-direction: column; background: #0f0f12; color: #fff; padding-top: var(--safe-top, 0px); }
+#video-page.open { display: flex; }
+.vp-screen { position: relative; flex: 0 0 auto; width: 100%; aspect-ratio: 16 / 9; max-height: 46vh; background: #000; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+.vp-poster { position: absolute; inset: 0; background: center / cover no-repeat; opacity: .5; }
+body.mv-on .vp-poster { display: none; }
+#video-page.fill .mv-video { object-fit: cover; }
+.vp-spin { display: none; position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, .25); border-top-color: #fff; animation: vp-spin .9s linear infinite; }
+#video-page.wait .vp-spin { display: block; }
+#video-page.wait .vp-mid { visibility: hidden; }
+@keyframes vp-spin { to { transform: rotate(360deg); } }
+.vp-controls { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; justify-content: space-between; background: rgba(0, 0, 0, .42); opacity: 0; pointer-events: none; transition: opacity .2s; }
+#video-page.controls .vp-controls { opacity: 1; }
+#video-page.controls .vp-controls :is(button, input) { pointer-events: auto; }
+.vp-row { display: flex; align-items: center; gap: 8px; padding: 4px 8px; }
+.vp-row button { width: 48px; height: 48px; border: 0; background: none; color: #fff; display: grid; place-items: center; flex: 0 0 auto; }
+.vp-mid { justify-content: center; gap: 28px; }
+.vp-mid #vp-play { width: 60px; height: 60px; border-radius: 50%; background: rgba(0, 0, 0, .45); }
+.vp-mid #vp-play svg { width: 32px; height: 32px; }
+.vp-full-title { flex: 1; min-width: 0; font-weight: 700; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; }
+.vp-seek { padding: 0 14px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.vp-seek input { flex: 1; min-width: 0; height: 44px; margin: 0; appearance: none; -webkit-appearance: none; background: none; }
+.vp-seek input::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: linear-gradient(90deg, var(--md-sys-color-primary, #a855f7) var(--at, 0%), rgba(255, 255, 255, .35) var(--at, 0%)); }
+.vp-seek input::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 50%; background: #fff; }
+.vp-peek { display: none; position: absolute; z-index: 3; bottom: 48px; transform: translateX(-50%); text-align: center; font-size: 13px; }
+.vp-peek i { border-radius: 8px; border: 2px solid #fff; background-color: #000; }
+#video-page.peeking .vp-peek { display: block; }
+#video-page.peeking .vp-mid { visibility: hidden; }
+.vp-jump { position: absolute; z-index: 3; top: 50%; transform: translateY(-50%); padding: 12px 16px; border-radius: 999px; background: rgba(0, 0, 0, .55); font-weight: 700; opacity: 0; transition: opacity .15s; pointer-events: none; }
+.vp-jump.left { left: 10%; }
+.vp-jump.right { right: 10%; }
+.vp-jump.show { opacity: 1; }
+
+.vp-body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px calc(var(--safe-bottom, 0px) + 24px); overscroll-behavior: contain; }
+.vp-body h2 { margin: 0; font-size: 19px; line-height: 1.3; }
+.vp-body p { margin: 4px 0 0; color: rgba(255, 255, 255, .65); font-size: 14px; }
+.vp-body h3 { margin: 22px 0 4px; font-size: 16px; }
+.vp-tools { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; margin-top: 16px; }
+.vp-tools .mv-pill { background: rgba(255, 255, 255, .12); }
+.vp-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.vp-chips:empty { display: none; }
+.vp-chip { min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .12); background: rgba(255, 255, 255, .08); color: #fff; font: inherit; font-size: 13px; font-weight: 600; }
+.vp-chip.on { background: var(--md-sys-color-primary, #a855f7); color: var(--md-sys-color-on-primary, #fff); }
+.vp-note { font-size: 13px !important; margin-bottom: 8px !important; }
+.vp-item { display: flex; gap: 12px; align-items: center; width: 100%; padding: 8px; margin: 0 -8px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: left; }
+.vp-item.now { background: rgba(255, 255, 255, .1); }
+.vp-item img { width: 112px; height: 63px; border-radius: 8px; object-fit: cover; flex: 0 0 auto; background: #222; }
+.vp-item.song img { width: 48px; height: 48px; }
+.vp-item span { min-width: 0; }
+.vp-item b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; line-height: 1.3; }
+.vp-item small { display: block; margin-top: 3px; color: rgba(255, 255, 255, .6); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* the whole screen: phone held sideways, or the button (then the picture is turned) */
+@media (orientation: landscape) {
+  #video-page { padding: 0; }
+  #video-page .vp-screen { flex: 1; max-height: none; aspect-ratio: auto; height: 100%; }
+  #video-page .vp-body { display: none; }
+  #video-page .vp-full-title { opacity: 1; }
+  #video-page .vp-row { padding-left: max(14px, env(safe-area-inset-left, 0px)); padding-right: max(14px, env(safe-area-inset-right, 0px)); }
+  #video-page #vp-full { visibility: hidden; }
+}
+@media (orientation: portrait) {
+  #video-page.full .vp-screen { position: fixed; z-index: 5; width: 100vh; height: 100vw; max-height: none; aspect-ratio: auto; left: 50%; top: 50%; transform: translate(-50%, -50%) rotate(90deg); }
+  #video-page.full .vp-full-title { opacity: 1; }
+}
+.track-src.mv-tag { opacity: .8; }
+
+/* Android's small window outside the app */
+#mv-pip { display: none; position: fixed; inset: 0; z-index: 200000; background: #000; }
+body.mv-pip-on #mv-pip { display: block; }
+#setting-video-pip[hidden] { display: none; }
+
+/* fullscreen page held upright: the picture on top, the words under it instead of across it */
+@media (max-aspect-ratio: 1/1) {
+  body.mv-on #tv-karaoke { --mv-tall: min(75vw, calc(100vw / var(--mv-ratio, 1.7778))); }
+  body.mv-on #mv-in-tv { inset: calc(var(--tv-top) + 58px) 0 auto; height: var(--mv-tall); }
+  body.mv-on #tv-karaoke .tv-karaoke-content { margin-top: calc(var(--mv-tall) + 12px); }
+}
+
+/* Now Playing with the video: the picture, one short row for the song, the rest for the words */
+.mv-size { position: absolute; z-index: 2; right: 8px; bottom: 8px; min-width: 52px; height: 30px; padding: 0 10px; border: 0; border-radius: 999px; background: rgba(0, 0, 0, .62); color: #fff; font: inherit; font-size: 12px; font-weight: 700; }
+.mv-size::after { content: ''; position: absolute; inset: -7px; } /* 44px to touch */
+.mv-sizes { position: absolute; z-index: 3; left: 8px; right: 8px; bottom: 46px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.mv-sizes:empty { display: none; }
+.mv-sizes .vp-chip { background: rgba(0, 0, 0, .78); }
+.mv-sizes .vp-chip.on { background: var(--md-sys-color-primary, #a855f7); }
+/* the same on the fullscreen page, in its top bar */
+.tv-top .mv-size { display: none; position: relative; right: auto; bottom: auto; flex: 0 0 auto; }
+body.mv-on .tv-top .mv-size:not(:empty) { display: block; }
+.tv-top .mv-sizes { left: 0; right: 0; top: 52px; bottom: auto; }
+body:not(.mv-on) .tv-top .mv-sizes { display: none; }
+/* sideways: what the tabs above and the controls below leave (mobile.css: 170px of controls) */
+@media (orientation: landscape) {
+  html.is-mobile #mv-in-sheet { --mv-tall: calc(100vh - var(--safe-top, 0px) - var(--safe-bottom, 0px) - 390px); }
+}
+/* on a phone the lyrics buttons stand above the lyrics then, or the picture would be ~100px high */
+@media (orientation: landscape) and (max-height: 600px) {
+  html.is-mobile #mv-in-sheet { --mv-tall: calc(100vh - var(--safe-top, 0px) - var(--safe-bottom, 0px) - 236px); }
+  html.is-mobile body.mv-on #mv-in-sheet { margin: 0; }
+  html.is-mobile body.mv-on #right-panel .right-panel-artwork-box { display: none !important; }
+  html.is-mobile body.mv-on #right-panel .right-panel-header { position: fixed !important; z-index: 2; top: calc(var(--safe-top, 0px) + 6px); left: 50vw; right: calc(env(safe-area-inset-right, 0px) + 12px); }
+  html.is-mobile body.mv-on #right-panel .lyrics-container { top: calc(var(--safe-top, 0px) + 54px) !important; }
+}
+@media (orientation: portrait) {
+  html.is-mobile body.mv-on #mv-in-sheet { margin: 0 0 8px; }
+  html.is-mobile body.mv-on #right-panel .right-panel-artwork-box { flex: 0 0 auto !important; flex-direction: row !important; align-items: center !important; justify-content: flex-start !important; gap: 12px !important; margin: 0 !important; padding: 0 !important; min-height: 0 !important; }
+  html.is-mobile body.mv-on #right-panel :is(.cover-container, .right-panel-cover, .right-panel-cover-fallback) { width: 44px !important; height: 44px !important; flex: 0 0 auto !important; border-radius: 8px !important; }
+  html.is-mobile body.mv-on #right-panel .right-panel-meta { flex: 1 1 auto !important; min-width: 0 !important; align-items: flex-start !important; text-align: left !important; }
+  html.is-mobile body.mv-on #right-panel .right-panel-title { font-size: 16px !important; text-align: left !important; }
+  html.is-mobile body.mv-on #right-panel :is(#lyrics-offset-group, #btn-right-panel-art, .right-panel-meta > :not(.right-panel-title-row, .right-panel-artist)) { display: none !important; }
+  html.is-mobile body.mv-on #right-panel { padding-bottom: calc(var(--safe-bottom, 0px) + 172px) !important; }
+  html.is-mobile body.mv-on #drawer-now { row-gap: 10px !important; }
+  html.is-mobile body.mv-on #mv-in-sheet { margin: 0; }
+  html.is-mobile body.mv-on #right-panel .right-panel-meta { gap: 0 !important; }
+  html.is-mobile body.mv-on #right-panel .right-panel-artist { margin-top: -4px; }
+  html.is-mobile body.mv-on #right-panel .lyrics-container { padding-block: 60px !important; } /* the usual 92 above and below alone is more than the room there is */
+  html.is-mobile body.mv-on #right-panel .lyrics-container .lyric-line { font-size: 21px !important; line-height: 1.3 !important; }
+}

@@ -10,6 +10,12 @@ import WidgetKit
 struct EclipseWidgets: WidgetBundle {
     var body: some Widget {
         EclipseLyricsLiveActivity()
+        if #available(iOS 17.0, *) {
+            EclipseNowPlayingWidget()
+        }
+        if #available(iOS 18.0, *) {
+            EclipsePlayPauseControl()
+        }
     }
 }
 
@@ -67,12 +73,132 @@ struct EclipseLyricsLiveActivity: Widget {
             } compactLeading: {
                 Artwork(data: state.artwork, size: 24, radius: 7)
             } compactTrailing: {
-                PlayingMark(playing: state.playing, size: 14)
+                if state.compactMode == "lyric" && !state.line.isEmpty {
+                    Text(state.line)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .frame(maxWidth: 72, alignment: .trailing)
+                } else {
+                    PlayingMark(playing: state.playing, size: 14)
+                }
             } minimal: {
                 Artwork(data: state.artwork, size: 24, radius: 12)
             }
             .keylineTint(pink)
         }
+    }
+}
+
+private func eclipseSharedDefaults() -> UserDefaults {
+    if let explicit = Bundle.main.object(forInfoDictionaryKey: "EclipseAppGroup") as? String, !explicit.isEmpty,
+       let ud = UserDefaults(suiteName: explicit) {
+        return ud
+    }
+    let bid = Bundle.main.bundleIdentifier ?? "com.valzevox.eclipsemobile"
+    let base = bid.hasSuffix(".EclipseWidgets") ? String(bid.dropLast(".EclipseWidgets".count)) : bid
+    return UserDefaults(suiteName: "group.\(base)") ?? .standard
+}
+
+struct NowPlayingEntry: TimelineEntry {
+    let date: Date
+    let title: String
+    let artist: String
+    let playing: Bool
+    let artwork: Data?
+}
+
+struct NowPlayingProvider: TimelineProvider {
+    func placeholder(in context: Context) -> NowPlayingEntry {
+        NowPlayingEntry(date: Date(), title: "Eclipse", artist: "Now Playing", playing: false, artwork: nil)
+    }
+
+    func getSnapshot(in context: Context, completion: @escaping (NowPlayingEntry) -> Void) {
+        completion(loadEntry())
+    }
+
+    func getTimeline(in context: Context, completion: @escaping (Timeline<NowPlayingEntry>) -> Void) {
+        completion(Timeline(entries: [loadEntry()], policy: .never))
+    }
+
+    private func loadEntry() -> NowPlayingEntry {
+        let ud = eclipseSharedDefaults()
+        return NowPlayingEntry(
+            date: Date(),
+            title: ud.string(forKey: "np_title") ?? "Eclipse",
+            artist: ud.string(forKey: "np_artist") ?? "",
+            playing: ud.bool(forKey: "np_playing"),
+            artwork: ud.data(forKey: "np_artwork")
+        )
+    }
+}
+
+@available(iOS 17.0, *)
+struct EclipseNowPlayingWidget: Widget {
+    let kind = "EclipseNowPlayingWidget"
+
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: kind, provider: NowPlayingProvider()) { entry in
+            NowPlayingWidgetView(entry: entry)
+                .containerBackground(.black, for: .widget)
+        }
+        .configurationDisplayName("Eclipse")
+        .description("Now playing song and playback controls.")
+        .supportedFamilies([.systemSmall, .systemMedium])
+    }
+}
+
+struct NowPlayingWidgetView: View {
+    let entry: NowPlayingEntry
+    @Environment(\.widgetFamily) var family
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Artwork(data: entry.artwork, size: family == .systemSmall ? 44 : 56, radius: 12)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(entry.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                if !entry.artist.isEmpty {
+                    Text(entry.artist)
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.65))
+                        .lineLimit(1)
+                }
+                if family == .systemMedium, #available(iOS 17.0, *) {
+                    HStack(spacing: 14) {
+                        Button(intent: EclipsePlayerIntent(action: "prev")) {
+                            Image(systemName: "backward.fill")
+                        }
+                        Button(intent: EclipsePlayerIntent(action: "play")) {
+                            Image(systemName: entry.playing ? "pause.fill" : "play.fill")
+                        }
+                        Button(intent: EclipsePlayerIntent(action: "next")) {
+                            Image(systemName: "forward.fill")
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.white)
+                    .padding(.top, 2)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+    }
+}
+
+@available(iOS 18.0, *)
+struct EclipsePlayPauseControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "EclipsePlayPauseControl") {
+            ControlWidgetButton(action: EclipsePlayerIntent(action: "play")) {
+                Label("Eclipse", systemImage: "playpause.fill")
+            }
+        }
+        .displayName("Eclipse Play/Pause")
+        .description("Toggle playback from Control Center.")
     }
 }
 
@@ -94,6 +220,10 @@ struct LockScreenLyrics: View {
                 LyricLines(state: state, big: 20, small: 15)
                 SongProgress(state: state)
                     .padding(.top, 4)
+                if #available(iOS 17.0, *) {
+                    PlayerButtons(state: state)
+                        .padding(.top, 4)
+                }
             }
         }
         .padding(16)
@@ -184,23 +314,22 @@ struct SongProgress: View {
     }
 }
 
-// shuffle · previous · play/pause · next, run in the app by EclipsePlayerIntent
+// previous · -10s · play/pause · +10s · next, run in the app by EclipsePlayerIntent
 @available(iOS 17.0, *)
 struct PlayerButtons: View {
     let state: EclipseLyricsAttributes.ContentState
 
     var body: some View {
         HStack {
-            button("shuffle", "shuffle", 17, on: state.shuffle)
+            button("prev", "backward.fill", 20)
             Spacer()
-            button("prev", "backward.fill", 21)
+            button("seekBack10", "gobackward.10", 20)
             Spacer()
             button("toggle", state.playing ? "pause.fill" : "play.fill", 28)
             Spacer()
-            button("next", "forward.fill", 21)
+            button("seekFwd10", "goforward.10", 20)
             Spacer()
-            // keeps play/pause in the middle
-            Color.clear.frame(width: 34, height: 34)
+            button("next", "forward.fill", 20)
         }
         .padding(.horizontal, 8)
     }

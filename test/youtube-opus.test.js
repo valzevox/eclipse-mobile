@@ -9,10 +9,12 @@ const Module = require('node:module');
 const path = require('node:path');
 
 const written = new Map();
+const aborted = [];
 const fakes = {
   [path.join(__dirname, '../mobile/shims/fs.js')]: { _register: () => {} },
   [path.join(__dirname, '../mobile/shims/store.js')]: {
     writeBytes: async (out, bytes) => { written.set(out, bytes); },
+    openWriter: (out) => { const got = []; return { write: async (b) => { got.push(Buffer.from(b)); }, close: async () => { const all = new Uint8Array(Buffer.concat(got)); written.set(out, all); return all.length; }, abort: async () => { aborted.push(out); } }; },
     download: async (url, out) => { written.set(out, { direct: url }); return 1000; },
   },
   [path.join(__dirname, '../mobile/cache-limit.js')]: { enforceCacheLimit: () => {} },
@@ -26,7 +28,7 @@ Module._load = function (request, parent, ...rest) {
   return realLoad.call(this, request, parent, ...rest);
 };
 
-const { spawn } = require('../mobile/shims/child_process');
+const { spawn, _resetOpusRefused, _opusRefused } = require('../mobile/shims/child_process');
 
 // ---- a fake YouTube ----
 const OPUS = 'https://rr1.googlevideo.com/videoplayback?itag=251&c=VISIONOS';
@@ -73,9 +75,9 @@ globalThis.__eclipseFetch = async (input) => {
   return respond('', 404);
 };
 
-function runDownload() {
+function runDownload(extra = []) {
   return new Promise((resolve, reject) => {
-    const p = spawn('yt-dlp', ['-x', '-o', '/data/cache/abc.temp.%(ext)s', '--', 'https://www.youtube.com/watch?v=nac6B__nFl0']);
+    const p = spawn('yt-dlp', ['-x', ...extra, '-o', '/data/cache/abc.temp.%(ext)s', '--', 'https://www.youtube.com/watch?v=nac6B__nFl0']);
     let err = '';
     p.stderr.on('data', (d) => { err += d; });
     p.on('close', (code) => (code === 0 ? resolve() : reject(new Error(err))));
@@ -83,7 +85,7 @@ function runDownload() {
 }
 
 const warn = console.warn;
-beforeEach(() => { written.clear(); requested = []; opusSize = (1 << 20) + 5; opusStatus = 200; opusShort = false; globalThis.__eclipsePlaysOpus = true; console.warn = () => {}; });
+beforeEach(() => { written.clear(); requested = []; opusSize = (1 << 20) + 5; opusStatus = 200; opusShort = false; globalThis.__eclipsePlaysOpus = true; _resetOpusRefused(); console.warn = () => {}; });
 afterEach(() => { console.warn = warn; });
 
 test('Android gets the whole Opus file, fetched in 1 MiB ranges', async () => {
@@ -115,4 +117,86 @@ test('iPhone keeps the AAC stream and never asks for Opus', async () => {
   await runDownload();
   assert.ok(written.has('/data/cache/abc.temp.aac'));
   assert.equal(requested.some((u) => u.startsWith(OPUS)), false);
+});
+
+test('after YouTube refuses the Opus file, the next songs go straight to AAC', async () => {
+  opusStatus = 403;
+  await runDownload();
+  assert.equal(_opusRefused(), true);
+  requested = [];
+  written.clear();
+  opusStatus = 200;
+  await runDownload();
+  assert.equal(requested.some((u) => u.startsWith(OPUS)), false);
+  assert.ok(written.has('/data/cache/abc.temp.aac'));
+});
+
+test('a cut-off file (not a refusal) does not stop the next song trying Opus', async () => {
+  opusShort = true;
+  await runDownload();
+  assert.equal(_opusRefused(), false);
+});
+
+test('a song fetched ahead (-f bestaudio[abr<=130]) takes the 128 kbps AAC stream, never the Opus file', async () => {
+  await runDownload(['-f', 'bestaudio[abr<=130]/bestaudio']);
+  assert.ok(!requested.some((u) => u.startsWith(OPUS)), 'Opus not requested');
+  assert.ok(requested.includes(AAC), 'AAC itag 234 used');
+  assert.ok(![...written.keys()].some((k) => k.endsWith('.webm')));
+});
+
+test('a song going to the cache is written as it arrives, never held whole', async () => {
+  opusSize = (12 << 20) + 5;
+  const real = globalThis.__eclipseFetch;
+  const store = fakes[path.join(__dirname, '../mobile/shims/store.js')];
+  const openWriter = store.openWriter;
+  let held = 0;
+  let most = 0;
+  let at = 0;
+  store.openWriter = () => ({
+    write: async (b) => { assert.equal(b[0], at % 251, 'in order'); at += b.length; await new Promise((r) => setTimeout(r, 2)); held--; },
+    close: async () => at,
+    abort: async () => assert.fail('not given up'),
+  });
+  globalThis.__eclipseFetch = async (u) => {
+    if (!String(u).includes('&range=')) return real(u);
+    most = Math.max(most, ++held);
+    // the later parts of a group come first
+    await new Promise((r) => setTimeout(r, 8 - (held % 4) * 2));
+    return real(u);
+  };
+  try { await runDownload(); } finally { globalThis.__eclipseFetch = real; store.openWriter = openWriter; }
+  assert.equal(at, opusSize);
+  assert.ok(most <= 4, `${most} parts in memory at once`);
+});
+
+test('a song that fails half-way is given up, a download with its final name is saved in one go', async () => {
+  aborted.length = 0;
+  opusShort = true;
+  await runDownload();
+  assert.deepEqual(aborted, ['/data/cache/abc.temp.webm']);
+  opusShort = false;
+  await new Promise((resolve, reject) => {
+    const p = spawn('yt-dlp', ['-x', '-o', '/data/Downloads/Artist - Song.%(ext)s', '--', 'https://www.youtube.com/watch?v=nac6B__nFl0']);
+    p.on('close', (code) => (code === 0 ? resolve() : reject(new Error('failed'))));
+  });
+  assert.equal(written.get('/data/Downloads/Artist - Song.webm').length, opusSize);
+});
+
+test('iPhone: a stream that cannot be packed into .m4a is still saved as .aac', async () => {
+  globalThis.__eclipsePlaysOpus = false;
+  globalThis.__eclipsePacksAac = () => true;
+  aborted.length = 0;
+  try { await runDownload(); } finally { delete globalThis.__eclipsePacksAac; }
+  assert.deepEqual([...written.keys()], ['/data/cache/abc.temp.aac']);
+  assert.deepEqual(aborted, ['/data/cache/abc.temp.m4a']);
+});
+
+test('a better copy of a song that is here already is the Opus file or nothing', async () => {
+  await runDownload(['-f', 'bestaudio[acodec=opus]']);
+  assert.deepEqual([...written.keys()], ['/data/cache/abc.temp.webm']);
+  written.clear();
+  opusStatus = 403;
+  await assert.rejects(runDownload(['-f', 'bestaudio[acodec=opus]']));
+  await assert.rejects(runDownload(['-f', 'bestaudio[acodec=opus]']), /no Opus/);
+  assert.equal(written.size, 0);
 });

@@ -4,29 +4,45 @@ on:
   push:
     tags:
       - 'v*'
-  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: mobile-release
-  cancel-in-progress: true
+  group: mobile-release-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build-apk:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: 'npm'
+
+      - name: Validate Release Source & Ref
+        id: rel_tag
+        env:
+          VALIDATE_MODE: source
+          REQUIRE_RELEASE_NOTES: 'true'
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          TARGET_TAG="$(node .github/validate-release-tag.js)"
+          echo "target_tag=$TARGET_TAG" >> "$GITHUB_OUTPUT"
+          echo "Validated release source, tag, and release notes: $TARGET_TAG"
 
       - name: Setup Java JDK
         uses: actions/setup-java@v4
@@ -36,7 +52,7 @@ jobs:
           cache: 'gradle'
 
       - name: Install Dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Stamp Build Info & Build Web Bundle
         run: |
@@ -46,50 +62,271 @@ jobs:
       - name: Sync Capacitor Android
         run: npx cap sync android
 
+      - name: Decode Release Keystore
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$RELEASE_KEYSTORE_BASE64" ]; then
+            echo "::error::Missing required secret RELEASE_KEYSTORE_BASE64"
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d > android/eclipse-release.jks
+          if [ ! -s android/eclipse-release.jks ]; then
+            echo "::error::Decoded release keystore android/eclipse-release.jks is empty"
+            exit 1
+          fi
+
       - name: Build Android Release APK
         env:
-          ECLIPSE_VERSION_CODE: ${{ github.run_number }}
+          TARGET_TAG: ${{ steps.rel_tag.outputs.target_tag }}
+          ECLIPSE_KEYSTORE_PASSWORD: ${{ secrets.ECLIPSE_KEYSTORE_PASSWORD }}
+          ECLIPSE_KEY_PASSWORD: ${{ secrets.ECLIPSE_KEY_PASSWORD }}
+          ECLIPSE_KEY_ALIAS: ${{ secrets.ECLIPSE_KEY_ALIAS }}
         run: |
-          export ECLIPSE_VERSION_NAME="$(node -p "require('./package.json').version")"
+          for var in ECLIPSE_KEYSTORE_PASSWORD ECLIPSE_KEY_PASSWORD ECLIPSE_KEY_ALIAS; do
+            if [ -z "${!var}" ]; then
+              echo "::error::Missing required secret $var"
+              exit 1
+            fi
+          done
+          export ECLIPSE_VERSION_NAME="$(node -p "require('./.github/validate-release-tag.js').parseSemver(require('./package.json').version).version")"
+          export ECLIPSE_VERSION_CODE="$(node -p "require('./.github/validate-release-tag.js').parseSemver(require('./package.json').version).versionCode")"
+          if [ "$TARGET_TAG" != "v${ECLIPSE_VERSION_NAME}" ]; then
+            echo "::error::TARGET_TAG mismatch: expected v${ECLIPSE_VERSION_NAME}, got ${TARGET_TAG}"
+            exit 1
+          fi
           export ECLIPSE_KEYSTORE="$(pwd)/android/eclipse-release.jks"
-          export ECLIPSE_KEYSTORE_PASSWORD="eclipse123"
-          export ECLIPSE_KEY_PASSWORD="eclipse123"
-          export ECLIPSE_KEY_ALIAS="eclipse"
+          if [ ! -s "$ECLIPSE_KEYSTORE" ]; then
+            echo "::error::Missing or empty release keystore at $ECLIPSE_KEYSTORE"
+            exit 1
+          fi
           cd android
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
 
       - name: Prepare APK Asset
+        env:
+          TARGET_TAG: ${{ steps.rel_tag.outputs.target_tag }}
         run: |
+          rm -rf build-artifacts
           mkdir -p build-artifacts
-          TAG_VER="${GITHUB_REF_NAME}"
-          if [ -z "$TAG_VER" ] || [ "$TAG_VER" = "main" ]; then
-            TAG_VER="v$(node -p "require('./package.json').version")"
+          echo "Searching for release APKs..."
+          mapfile -t RELEASE_APKS < <(find android/app/build/outputs/apk -type f -name "*.apk" ! -path "*/androidTest/*" | sort)
+          count="${#RELEASE_APKS[@]}"
+          if [ "$count" -ne 1 ]; then
+            echo "::error::Expected exact count of 1 release APK under android/app/build/outputs/apk (excluding androidTest), found $count"
+            printf '%s\n' "${RELEASE_APKS[@]}"
+            exit 1
           fi
-          APK_SRC=$(find android/app/build/outputs/apk/release -type f -name "*.apk" | head -n 1)
-          echo "Found APK at: $APK_SRC"
-          cp "$APK_SRC" "build-artifacts/Eclipse-${TAG_VER}.apk"
+
+          UNIVERSAL_APK="${RELEASE_APKS[0]}"
+          if printf '%s' "$UNIVERSAL_APK" | grep -qiE 'vivo|standard'; then
+            echo "::error::Unexpected flavor APK detected: $UNIVERSAL_APK"
+            exit 1
+          fi
+          APK_BASE_LOWER="$(basename "$UNIVERSAL_APK" | tr '[:upper:]' '[:lower:]')"
+          case "$APK_BASE_LOWER" in
+            *release*.apk) ;;
+            *)
+              echo "::error::Expected a release APK binary, found: $UNIVERSAL_APK"
+              exit 1
+              ;;
+          esac
+          case "$APK_BASE_LOWER" in
+            *unsigned*)
+              echo "::error::Refusing to package unsigned release APK: $UNIVERSAL_APK"
+              exit 1
+              ;;
+            *debug*)
+              echo "::error::Refusing to package debug APK as release asset: $UNIVERSAL_APK"
+              exit 1
+              ;;
+          esac
+
+          cp "$UNIVERSAL_APK" "build-artifacts/Eclipse-${TARGET_TAG}.apk"
+          cp "$UNIVERSAL_APK" "build-artifacts/Eclipse.apk"
+
+          if find build-artifacts -type f -iname "*vivo*.apk" | grep -q .; then
+            echo "::error::Forbidden legacy flavor APK asset detected in build-artifacts/"
+            exit 1
+          fi
+          STAGED_COUNT="$(find build-artifacts -type f -name "*.apk" | wc -l | tr -d ' ')"
+          if [ "$STAGED_COUNT" -ne 2 ]; then
+            echo "::error::Expected exactly 2 staged APK aliases (Eclipse.apk and Eclipse-${TARGET_TAG}.apk), found $STAGED_COUNT"
+            exit 1
+          fi
+
+          HASH256_TAGGED="$(sha256sum "build-artifacts/Eclipse-${TARGET_TAG}.apk" | awk '{print $1}')"
+          HASH256_LATEST="$(sha256sum "build-artifacts/Eclipse.apk" | awk '{print $1}')"
+          HASH512_TAGGED="$(sha512sum "build-artifacts/Eclipse-${TARGET_TAG}.apk" | awk '{print $1}')"
+          HASH512_LATEST="$(sha512sum "build-artifacts/Eclipse.apk" | awk '{print $1}')"
+          SIZE_TAGGED="$(wc -c < "build-artifacts/Eclipse-${TARGET_TAG}.apk" | tr -d ' ')"
+          SIZE_LATEST="$(wc -c < "build-artifacts/Eclipse.apk" | tr -d ' ')"
+          if [ "$HASH256_TAGGED" != "$HASH256_LATEST" ] || [ "$HASH512_TAGGED" != "$HASH512_LATEST" ] || [ "$SIZE_TAGGED" != "$SIZE_LATEST" ] || [ "$SIZE_LATEST" -le 0 ]; then
+            echo "::error::Universal APK copy verification failed (hash or byte size mismatch)"
+            exit 1
+          fi
+
+          echo "Verified universal APK copies: Eclipse.apk and Eclipse-${TARGET_TAG}.apk (size=${SIZE_LATEST} bytes, sha256=${HASH256_LATEST}, sha512=${HASH512_LATEST})"
           ls -la build-artifacts/
+
+      - name: Inspect Release APK Metadata
+        env:
+          TARGET_TAG: ${{ steps.rel_tag.outputs.target_tag }}
+        run: |
+          APK="build-artifacts/Eclipse-${TARGET_TAG}.apk"
+          if [ ! -s "$APK" ]; then
+            echo "::error::Missing or empty release APK at $APK"
+            exit 1
+          fi
+          EXPECTED_PKG="com.valzevox.eclipsemobile"
+          EXPECTED_TAG="$(node -p "require('./.github/validate-release-tag.js').parseSemver(require('./package.json').version).tag")"
+          EXPECTED_VERSION="$(node -p "require('./.github/validate-release-tag.js').parseSemver(require('./package.json').version).version")"
+          EXPECTED_CODE="$(node -p "require('./.github/validate-release-tag.js').parseSemver(require('./package.json').version).versionCode")"
+          if [ "$TARGET_TAG" != "$EXPECTED_TAG" ]; then
+            echo "::error::TARGET_TAG mismatch: expected '$EXPECTED_TAG', got '$TARGET_TAG'"
+            exit 1
+          fi
+
+          AAPT_TOOL=""
+          for sdk in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}"; do
+            if [ -n "$sdk" ] && [ -d "$sdk/build-tools" ]; then
+              FOUND="$(find "$sdk/build-tools" -mindepth 2 -maxdepth 2 -type f \( -name aapt2 -o -name aapt \) -executable 2>/dev/null | sort -V | awk '/\/aapt2$/{a2=$0} /\/aapt$/{a1=$0} END{if(a2) print a2; else if(a1) print a1}')"
+              if [ -n "$FOUND" ]; then
+                AAPT_TOOL="$FOUND"
+                break
+              fi
+            fi
+          done
+          if [ -z "$AAPT_TOOL" ]; then
+            for cand in aapt2 aapt; do
+              if command -v "$cand" >/dev/null 2>&1; then
+                AAPT_TOOL="$(command -v "$cand")"
+                break
+              fi
+            done
+          fi
+
+          if [ -n "$AAPT_TOOL" ]; then
+            echo "Inspecting release APK metadata with: $AAPT_TOOL"
+            BADGING="$("$AAPT_TOOL" dump badging "$APK")"
+            PKG_LINE="$(printf '%s\n' "$BADGING" | grep -m1 '^package:' || true)"
+            if [ -z "$PKG_LINE" ]; then
+              echo "::error::Failed to read package metadata line from $AAPT_TOOL dump badging $APK"
+              exit 1
+            fi
+            printf '%s\n' "$PKG_LINE"
+            ACTUAL_PKG="$(PKG_LINE="$PKG_LINE" node -e "const m=(process.env.PKG_LINE||'').match(/(?:^|\s)name='([^']*)'/); process.stdout.write(m?m[1]:'')")"
+            ACTUAL_CODE="$(PKG_LINE="$PKG_LINE" node -e "const m=(process.env.PKG_LINE||'').match(/(?:^|\s)versionCode='([^']*)'/); process.stdout.write(m?m[1]:'')")"
+            ACTUAL_VERSION="$(PKG_LINE="$PKG_LINE" node -e "const m=(process.env.PKG_LINE||'').match(/(?:^|\s)versionName='([^']*)'/); process.stdout.write(m?m[1]:'')")"
+          else
+            APKANALYZER_TOOL=""
+            for sdk in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}"; do
+              if [ -n "$sdk" ] && [ -d "$sdk/cmdline-tools" ]; then
+                FOUND="$(find "$sdk/cmdline-tools" -maxdepth 3 -type f -name apkanalyzer -executable 2>/dev/null | sort -V | tail -n 1)"
+                if [ -n "$FOUND" ]; then
+                  APKANALYZER_TOOL="$FOUND"
+                  break
+                fi
+              fi
+            done
+            if [ -z "$APKANALYZER_TOOL" ] && command -v apkanalyzer >/dev/null 2>&1; then
+              APKANALYZER_TOOL="$(command -v apkanalyzer)"
+            fi
+            if [ -z "$APKANALYZER_TOOL" ]; then
+              echo "::error::Could not locate Android SDK aapt2, aapt, or apkanalyzer to inspect $APK metadata"
+              exit 1
+            fi
+            echo "Inspecting release APK metadata with: $APKANALYZER_TOOL"
+            ACTUAL_PKG="$("$APKANALYZER_TOOL" manifest application-id "$APK" | tr -d '\r\n')"
+            ACTUAL_CODE="$("$APKANALYZER_TOOL" manifest version-code "$APK" | tr -d '\r\n')"
+            ACTUAL_VERSION="$("$APKANALYZER_TOOL" manifest version-name "$APK" | tr -d '\r\n')"
+          fi
+
+          echo "Release APK metadata: packageName=$ACTUAL_PKG versionCode=$ACTUAL_CODE versionName=$ACTUAL_VERSION"
+          if [ "$ACTUAL_PKG" != "$EXPECTED_PKG" ]; then
+            echo "::error::Release APK packageName mismatch: expected '$EXPECTED_PKG', got '$ACTUAL_PKG'"
+            exit 1
+          fi
+          if [ "$ACTUAL_CODE" != "$EXPECTED_CODE" ]; then
+            echo "::error::Release APK versionCode mismatch: expected '$EXPECTED_CODE', got '$ACTUAL_CODE'"
+            exit 1
+          fi
+          if [ "$ACTUAL_VERSION" != "$EXPECTED_VERSION" ]; then
+            echo "::error::Release APK versionName mismatch: expected '$EXPECTED_VERSION', got '$ACTUAL_VERSION'"
+            exit 1
+          fi
+
+          APKSIGNER_TOOL=""
+          for sdk in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}"; do
+            if [ -n "$sdk" ] && [ -d "$sdk/build-tools" ]; then
+              FOUND="$(find "$sdk/build-tools" -mindepth 2 -maxdepth 2 -type f -name apksigner -executable 2>/dev/null | sort -V | tail -n 1)"
+              if [ -n "$FOUND" ]; then
+                APKSIGNER_TOOL="$FOUND"
+                break
+              fi
+            fi
+          done
+          if [ -z "$APKSIGNER_TOOL" ] && command -v apksigner >/dev/null 2>&1; then
+            APKSIGNER_TOOL="$(command -v apksigner)"
+          fi
+          if [ -z "$APKSIGNER_TOOL" ]; then
+            echo "::error::Could not locate Android SDK apksigner to verify $APK signature"
+            exit 1
+          fi
+          if ! "$APKSIGNER_TOOL" verify "$APK"; then
+            echo "::error::Release APK signature verification failed for $APK"
+            exit 1
+          fi
+          CERT_INFO="$("$APKSIGNER_TOOL" verify --print-certs "$APK")"
+          if printf '%s\n' "$CERT_INFO" | grep -qi 'CN=Android Debug'; then
+            echo "::error::Release APK must not be signed with the Android Debug certificate"
+            exit 1
+          fi
+          echo "Verified release APK metadata and non-debug signature."
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Eclipse-apk
           path: build-artifacts/*.apk
+          if-no-files-found: error
+
+      - name: Cleanup Decoded Keystore
+        if: always()
+        run: rm -f android/eclipse-release.jks
 
   build-ipa:
-    runs-on: macos-15
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    runs-on: macos-15-intel
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: 'npm'
+
+      - name: Validate Release Source & Ref
+        id: rel_tag
+        env:
+          VALIDATE_MODE: source
+          REQUIRE_RELEASE_NOTES: 'true'
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          TARGET_TAG="$(node .github/validate-release-tag.js)"
+          echo "target_tag=$TARGET_TAG" >> "$GITHUB_OUTPUT"
+          echo "Validated release source, tag, and release notes: $TARGET_TAG"
 
       - name: Install Dependencies
         run: npm ci --no-audit --no-fund
@@ -103,7 +340,15 @@ jobs:
         run: npx cap sync ios
 
       - name: Compile iOS (unsigned)
+        env:
+          TARGET_TAG: ${{ steps.rel_tag.outputs.target_tag }}
         run: |
+          IOS_VERSION="$(node -p "require('./.github/validate-release-tag.js').parseSemver(require('./package.json').version).version")"
+          IOS_BUILD="$(node -p "require('./.github/validate-release-tag.js').parseSemver(require('./package.json').version).versionCode")"
+          if [ "$TARGET_TAG" != "v${IOS_VERSION}" ]; then
+            echo "::error::TARGET_TAG mismatch: expected v${IOS_VERSION}, got ${TARGET_TAG}"
+            exit 1
+          fi
           xcodebuild -quiet \
             -project ios/App/App.xcodeproj \
             -scheme App \
@@ -112,19 +357,18 @@ jobs:
             -destination 'generic/platform=iOS' \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            MARKETING_VERSION="$(node -p "require('./package.json').version")" \
-            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            MARKETING_VERSION="$IOS_VERSION" \
+            CURRENT_PROJECT_VERSION="$IOS_BUILD" \
             build
 
       - name: Package Eclipse.ipa
+        env:
+          TARGET_TAG: ${{ steps.rel_tag.outputs.target_tag }}
         run: |
           mkdir -p Payload build-artifacts
           cp -R build/Build/Products/Release-iphoneos/App.app Payload/
-          TAG_VER="${GITHUB_REF_NAME}"
-          if [ -z "$TAG_VER" ] || [ "$TAG_VER" = "main" ]; then
-            TAG_VER="v$(node -p "require('./package.json').version")"
-          fi
-          zip -qry "build-artifacts/Eclipse-${TAG_VER}.ipa" Payload
+          zip -qry "build-artifacts/Eclipse-${TARGET_TAG}.ipa" Payload
+          cp "build-artifacts/Eclipse-${TARGET_TAG}.ipa" "build-artifacts/Eclipse.ipa"
           ls -lh build-artifacts/
 
       - name: Write SideStore / AltStore source
@@ -132,7 +376,9 @@ jobs:
           RUN: ${{ github.run_number }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
-          TAG: ${{ github.ref_name }}
+          IS_DISPATCH: 'false'
+          PRERELEASE: 'false'
+          TAG: ${{ steps.rel_tag.outputs.target_tag }}
         run: node .github/sidestore-source.js
 
       - name: Upload IPA Artifact
@@ -143,12 +389,36 @@ jobs:
 
   publish-release:
     needs: [build-apk, build-ipa]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Validate Release Source & Tag
+        id: rel_meta
+        env:
+          VALIDATE_MODE: source
+          REQUIRE_RELEASE_NOTES: 'true'
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          TARGET_TAG="$(node .github/validate-release-tag.js)"
+          echo "target_tag=$TARGET_TAG" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=false" >> "$GITHUB_OUTPUT"
+          echo "Release Meta: Tag = $TARGET_TAG, Prerelease = false"
 
       - name: Download all artifacts
         uses: actions/download-artifact@v4
@@ -156,24 +426,153 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Prepare Assets & Release Notes
+      - name: Prepare Release Notes
         id: release_notes
+        env:
+          TARGET_TAG: ${{ steps.rel_meta.outputs.target_tag }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          COMMIT_SHA: ${{ github.sha }}
         run: |
           ls -la release-assets/
-          PREV_TAG=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
-          echo "Previous tag: $PREV_TAG"
-          if [ -n "$PREV_TAG" ]; then
-            NOTES=$(git log "$PREV_TAG..HEAD" --pretty=format:"* %s" --reverse)
-          else
-            NOTES=$(git log -n 10 --pretty=format:"* %s" --reverse)
-          fi
-          echo "NOTES<<EOF" >> $GITHUB_OUTPUT
-          echo "$NOTES" >> $GITHUB_OUTPUT
-          echo "EOF" >> $GITHUB_OUTPUT
+          node -e '
+            const fs = require("fs");
+            const crypto = require("crypto");
+            const pkg = require("./package.json");
+            const { checkAncestorOfMain, validateReleaseSource, validateReleaseNotesFile } = require("./.github/validate-release-tag.js");
 
-      - name: Upload to GitHub Release
+            const checked = checkAncestorOfMain(process.env.COMMIT_SHA, "origin/main", process.cwd());
+            const { tag } = validateReleaseSource({
+              eventName: process.env.EVENT_NAME,
+              ref: process.env.REF,
+              sha: process.env.COMMIT_SHA,
+              mainSha: checked.mainSha,
+              isAncestorOfMain: checked.isAncestor,
+              rawTag: process.env.TARGET_TAG,
+              pkgVersion: pkg.version,
+            });
+
+            const { notes } = validateReleaseNotesFile(tag, process.cwd());
+
+            let delim = `EOF_${crypto.randomBytes(16).toString("hex")}`;
+            while (notes.includes(delim)) {
+              delim = `EOF_${crypto.randomBytes(16).toString("hex")}`;
+            }
+
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `NOTES<<${delim}\n${notes}\n${delim}\n`);
+            console.log(`Prepared release notes for ${tag} (${notes.length} chars).`);
+          '
+
+      - name: Generate Auto-Updater latest.json Manifest
+        env:
+          TARGET_TAG: ${{ steps.rel_meta.outputs.target_tag }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          COMMIT_SHA: ${{ github.sha }}
+          RELEASE_NOTES: ${{ steps.release_notes.outputs.NOTES }}
+        run: |
+          cd release-assets
+          node -e '
+            const fs = require("fs");
+            const crypto = require("crypto");
+            const pkg = require("../package.json");
+            const { checkAncestorOfMain, validateReleaseSource } = require("../.github/validate-release-tag.js");
+
+            const checked = checkAncestorOfMain(process.env.COMMIT_SHA, "origin/main", "..");
+            const { tag, version, versionCode } = validateReleaseSource({
+              eventName: process.env.EVENT_NAME,
+              ref: process.env.REF,
+              sha: process.env.COMMIT_SHA,
+              mainSha: checked.mainSha,
+              isAncestorOfMain: checked.isAncestor,
+              rawTag: process.env.TARGET_TAG,
+              pkgVersion: pkg.version,
+            });
+
+            const notes = String(process.env.RELEASE_NOTES || "").trim();
+            if (!notes) {
+              throw new Error(`Missing or empty release notes for stable tag ${tag}`);
+            }
+
+            const entries = fs.readdirSync(".");
+            const forbiddenVivo = entries.filter((name) => /vivo.*\.apk$/i.test(name));
+            if (forbiddenVivo.length > 0) {
+              throw new Error(`Forbidden legacy vivo APK asset(s) present in release-assets/: ${forbiddenVivo.join(", ")}`);
+            }
+            const universalApkName = `Eclipse-${tag}.apk`;
+            const apkEntries = entries.filter((name) => /\.apk$/i.test(name)).sort();
+            const expectedApkEntries = ["Eclipse.apk", universalApkName].sort();
+            if (apkEntries.length !== expectedApkEntries.length || apkEntries.some((name, idx) => name !== expectedApkEntries[idx])) {
+              throw new Error(
+                `Unexpected APK asset set in release-assets/: expected [${expectedApkEntries.join(", ")}], found [${apkEntries.join(", ")}]`
+              );
+            }
+
+            const requireExactAsset = (name) => {
+              if (!fs.existsSync(name) || !fs.statSync(name).isFile() || fs.statSync(name).size <= 0) {
+                throw new Error(`Missing or empty required release asset: ${name}`);
+              }
+              return name;
+            };
+            const hashFile = (p) => crypto.createHash("sha512").update(fs.readFileSync(p)).digest("base64");
+            const sizeFile = (p) => fs.statSync(p).size;
+
+            const repo = String(process.env.GITHUB_REPOSITORY || "").trim();
+            if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
+              throw new Error(`Missing or invalid GITHUB_REPOSITORY: ${JSON.stringify(repo)}`);
+            }
+
+            const baseUrl = `https://github.com/${repo}/releases/download/${tag}`;
+            const pageUrl = `https://github.com/${repo}/releases/tag/${tag}`;
+            const stableApkFile = requireExactAsset("Eclipse.apk");
+            const taggedApkFile = requireExactAsset(universalApkName);
+
+            const stableHash = hashFile(stableApkFile);
+            const taggedHash = hashFile(taggedApkFile);
+            const stableSize = sizeFile(stableApkFile);
+            const taggedSize = sizeFile(taggedApkFile);
+            if (Buffer.from(stableHash, "base64").length !== 64) {
+              throw new Error(`Invalid SHA-512 Base64 digest length for ${stableApkFile}`);
+            }
+            if (stableHash !== taggedHash || stableSize !== taggedSize) {
+              throw new Error(
+                `Universal APK mismatch: Eclipse.apk (size=${stableSize}, sha512=${stableHash}) != ${universalApkName} (size=${taggedSize}, sha512=${taggedHash})`
+              );
+            }
+
+            const universalPkg = {
+              packageName: "com.valzevox.eclipsemobile",
+              url: `${baseUrl}/Eclipse.apk`,
+              fallbackUrl: `${baseUrl}/${universalApkName}`,
+              sha512: stableHash,
+              size: stableSize
+            };
+
+            const manifest = {
+              version,
+              versionCode,
+              minSupportedVersion: "1.0.0",
+              releaseDate: new Date().toISOString(),
+              page: pageUrl,
+              notes,
+              blocked: [],
+              packages: {
+                universal: { ...universalPkg },
+                standard: { ...universalPkg }
+              }
+            };
+            fs.writeFileSync("latest.json", JSON.stringify(manifest, null, 2));
+            console.log("Generated latest.json successfully:");
+            console.log(fs.readFileSync("latest.json", "utf8"));
+          '
+
+      - name: Upload or Replace GitHub Release Asset
         uses: softprops/action-gh-release@v2
         with:
-          name: ${{ github.ref_name }}
+          tag_name: ${{ steps.rel_meta.outputs.target_tag }}
+          name: ${{ steps.rel_meta.outputs.target_tag }}
           body: ${{ steps.release_notes.outputs.NOTES }}
+          draft: true
+          prerelease: false
+          make_latest: 'false'
           files: release-assets/*

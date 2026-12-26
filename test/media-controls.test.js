@@ -31,7 +31,7 @@ function setup(platform = 'android', { unrestricted = true, island = null } = {}
   global.window = new EventTarget();
   const store = new Map();
   global.localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)) };
-  global.document = { hidden: false };
+  global.document = { hidden: false, addEventListener() {}, removeEventListener() {} };
   window.EclipseCore = {
     state, audio, thumb: (t) => t.thumbnail,
     togglePlay: () => { did.push('toggle'); state.isPlaying = !state.isPlaying; },
@@ -53,7 +53,7 @@ test('one update per song change with title, cover, length and play state', asyn
   audio.dispatchEvent(new Event('playing'));
   await tick();
   assert.strictEqual(calls.length, 1);
-  assert.deepStrictEqual(calls[0], { title: 'Song', artist: 'Someone', album: '', artwork: 'https://i.ytimg.com/vi/a/mqdefault.jpg', duration: 201.5, position: 3, playing: true, loading: false, rate: 1, shuffle: false, repeat: 'off', island: 'auto' });
+  assert.deepStrictEqual(calls[0], { title: 'Song', artist: 'Someone', album: '', artwork: 'https://i.ytimg.com/vi/a/mqdefault.jpg', duration: 201.5, position: 3, playing: true, loading: false, rate: 1, shuffle: false, repeat: 'off', island: 'auto', ticker: '' });
 });
 
 test('the island setting goes along: the phone decides until it is picked, then on or off', async () => {
@@ -191,6 +191,95 @@ test('does nothing outside Android', async () => {
   window.dispatchEvent(new Event('eclipse:track'));
   await tick();
   assert.strictEqual(calls.length, 0);
+});
+
+test('ticker (a): off by default or non-1 keeps ticker empty', async () => {
+  const { calls, audio, state } = setup();
+  state.currentTrack = { title: 'T', artist: 'A', duration: 100 };
+  state.syncedLyrics = [{ time: 2, text: 'line1' }];
+  audio.currentTime = 3;
+  window.dispatchEvent(new Event('eclipse:track'));
+  await tick();
+  assert.strictEqual(calls[0].ticker, '');
+  localStorage.setItem('eclipse_status_lyrics', '0');
+  audio.dispatchEvent(new Event('playing'));
+  await tick();
+  assert.strictEqual(calls[1].ticker, '');
+});
+
+test('ticker (b): picks last line with time <= currentTime + 0.15', async () => {
+  const { calls, audio, state } = setup();
+  localStorage.setItem('eclipse_status_lyrics', '1');
+  state.currentTrack = { title: 'T', artist: 'A', duration: 100 };
+  state.syncedLyrics = [{ time: 5, text: 'L1' }, { time: 10, text: 'L2' }, { time: 15, text: 'L3' }];
+  audio.currentTime = 4;
+  window.dispatchEvent(new Event('eclipse:track'));
+  await tick();
+  assert.strictEqual(calls.at(-1).ticker, '');
+  audio.currentTime = 5.1;
+  audio.dispatchEvent(new Event('playing'));
+  await tick();
+  assert.strictEqual(calls.at(-1).ticker, 'L1');
+  audio.currentTime = 12;
+  audio.dispatchEvent(new Event('seeked'));
+  await tick();
+  assert.strictEqual(calls.at(-1).ticker, 'L2');
+  audio.currentTime = 20;
+  audio.dispatchEvent(new Event('seeked'));
+  await tick();
+  assert.strictEqual(calls.at(-1).ticker, 'L3');
+});
+
+test('ticker (c): timeupdate only posts when line changes', async () => {
+  const { calls, audio, state } = setup();
+  localStorage.setItem('eclipse_status_lyrics', '1');
+  state.currentTrack = { title: 'T', artist: 'A', duration: 100 };
+  state.syncedLyrics = [{ time: 5, text: 'L1' }, { time: 10, text: 'L2' }];
+  audio.currentTime = 6;
+  window.dispatchEvent(new Event('eclipse:track'));
+  await tick();
+  const n0 = calls.length;
+  audio.currentTime = 7;
+  audio.dispatchEvent(new Event('timeupdate'));
+  audio.currentTime = 8;
+  audio.dispatchEvent(new Event('timeupdate'));
+  await tick();
+  assert.strictEqual(calls.length, n0);
+  audio.currentTime = 10.5;
+  audio.dispatchEvent(new Event('timeupdate'));
+  await tick();
+  assert.strictEqual(calls.length, n0 + 1);
+  assert.strictEqual(calls.at(-1).ticker, 'L2');
+});
+
+test('ticker (d): eclipse:lyrics followed by timeupdate in same line does not duplicate update', async () => {
+  const { calls, audio, state } = setup();
+  localStorage.setItem('eclipse_status_lyrics', '1');
+  state.currentTrack = { title: 'T', artist: 'A', duration: 100 };
+  state.syncedLyrics = [{ time: 5, text: 'L1' }];
+  audio.currentTime = 6;
+  window.dispatchEvent(new Event('eclipse:lyrics'));
+  await tick();
+  const n0 = calls.length;
+  audio.currentTime = 7;
+  audio.dispatchEvent(new Event('timeupdate'));
+  await tick();
+  assert.strictEqual(calls.length, n0);
+});
+
+test('ticker (e): track change resets lastTicker so first line of new track is sent', async () => {
+  const { calls, audio, state } = setup();
+  localStorage.setItem('eclipse_status_lyrics', '1');
+  state.currentTrack = { title: 'T1', artist: 'A', duration: 100 };
+  state.syncedLyrics = [{ time: 5, text: 'L1' }];
+  audio.currentTime = 6;
+  window.dispatchEvent(new Event('eclipse:track'));
+  await tick();
+  state.currentTrack = { title: 'T2', artist: 'A', duration: 100 };
+  window.dispatchEvent(new Event('eclipse:track'));
+  await tick();
+  assert.strictEqual(calls.at(-1).ticker, 'L1');
+  assert.strictEqual(calls.at(-1).title, 'T2');
 });
 
 test.after(() => { delete global.window; delete global.localStorage; delete global.document; });

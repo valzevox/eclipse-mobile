@@ -14,6 +14,17 @@ html.is-mobile {
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
 }
+html.is-mobile.emi-style-island {
+  --mini-h: 0px;
+}
+html.is-mobile.emi-style-island body:not(.np-open) #playbar {
+  display: none !important;
+}
+/* See-through whites and blacks written by hand turn around with the theme: --ink-rgb is the colour of lines, tints and
+   faint text on a surface, --bar-rgb the glass of the player bar and the tab bar. Never write rgba(255, 255, 255, x)
+   for those: in light mode it is white on white (text over a picture stays white). */
+:root { --ink-rgb: 255, 255, 255; --bar-rgb: 16, 16, 20; }
+body.theme-light { --ink-rgb: 28, 27, 31; --bar-rgb: 250, 250, 253; }
 html.is-mobile body { overscroll-behavior: none; touch-action: manipulation; }
 
 /* ---------- top bar ---------- */
@@ -76,6 +87,17 @@ html.is-mobile .main-content {
 }
 /* the album page scrolls by itself (styles.css); the mini player is already below this area */
 html.is-mobile #view-album.active { padding-bottom: 24px; }
+/* a list opened from Home (chart, mood): a small cover beside the title, so its songs are on the first screen */
+html.is-mobile #view-album.song-list .album-side {
+  display: grid; grid-template-columns: 120px minmax(0, 1fr); grid-template-rows: auto auto 1fr;
+  column-gap: 16px; align-items: start; width: 100%; max-width: none; padding: 0;
+}
+html.is-mobile #view-album.song-list #album-detail-cover { grid-row: 1 / 4; width: 120px; height: 120px; margin: 0; }
+html.is-mobile #view-album.song-list #album-detail-title { margin: 0; font-size: 21px; line-height: 1.2; }
+html.is-mobile #view-album.song-list #album-detail-count { margin: 4px 0 0; }
+html.is-mobile #view-album.song-list #album-detail-artist { display: none; }
+html.is-mobile #view-album.song-list .album-actions { margin: 0; align-self: end; align-items: center; }
+html.is-mobile #view-album.song-list #btn-play-album { margin-top: 0 !important; width: 48px !important; height: 48px !important; min-width: 48px !important; min-height: 48px; }
 
 /* ---------- tab bar (the rail) ---------- */
 html.is-mobile .sidebar {
@@ -274,6 +296,7 @@ html.is-mobile .setting-hints { position: static !important; }
 html.is-mobile .setting-item-top { gap: 12px !important; align-items: center !important; }
 html.is-mobile .setting-item-top > div:first-child,
 html.is-mobile .setting-item-top > .setting-name:first-child { flex: 1 1 auto !important; min-width: 0 !important; }
+html.is-mobile .automix-row > .effect-switch-btn,
 html.is-mobile .setting-item-top > .effect-switch-btn,
 html.is-mobile .setting-item-top > button,
 html.is-mobile .setting-item-top > .theme-mode-toggle { flex: 0 0 auto !important; margin-left: auto !important; }
@@ -574,21 +597,21 @@ html.is-mobile .track-context-menu { background: var(--md-sys-color-surface-cont
 html.is-mobile .eclipse-toast { min-width: 0; max-width: 100%; border-radius: 22px; }
 html.is-mobile .eclipse-toast .toast-text { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
 
-/* phones play through a plain <audio> element (no Web Audio graph, see mobile-ui.js), so the Enhance,
-   Effects and EQ tabs had controls that did nothing; Tempo (speed/pitch) and Sleep still work */
-html.is-mobile .audio-tab[data-audio-tab="enhance"],
-html.is-mobile .audio-tab[data-audio-tab="effects"],
-html.is-mobile .audio-tab[data-audio-tab="eq"],
-html.is-mobile .audio-panel[data-audio-panel="enhance"],
-html.is-mobile .audio-panel[data-audio-panel="effects"],
-html.is-mobile .audio-panel[data-audio-panel="eq"] { display: none !important; }
+/* iPhones play through a plain <audio> element (no Web Audio graph, see mobile-ui.js), so the Enhance,
+   Effects and EQ tabs had controls that did nothing; Tempo (speed/pitch), Sleep and Repeat (it only seeks) still work */
+html.is-ios .audio-tab[data-audio-tab="enhance"],
+html.is-ios .audio-tab[data-audio-tab="effects"],
+html.is-ios .audio-tab[data-audio-tab="eq"],
+html.is-ios .audio-panel[data-audio-panel="enhance"],
+html.is-ios .audio-panel[data-audio-panel="effects"],
+html.is-ios .audio-panel[data-audio-panel="eq"] { display: none !important; }
 
 /* no color-mix() in old Android WebViews (see the end of styles.css) */
 @supports not (color: color-mix(in srgb, red 50%, transparent)) {
-  html.is-mobile .sidebar { border-top: 1px solid rgba(255, 255, 255, .08); }
-  html.is-mobile .playbar::after { background: linear-gradient(90deg, var(--md-sys-color-primary) calc(var(--mini-progress, 0) * 100%), rgba(255, 255, 255, .12) 0); }
-  html.is-mobile #right-panel::before { background: rgba(255, 255, 255, .3); }
-  html.is-mobile #right-panel .lyric-line.active .lyric-word { color: rgba(255, 255, 255, .38); }
+  html.is-mobile .sidebar { border-top: 1px solid rgba(var(--ink-rgb), .08); }
+  html.is-mobile .playbar::after { background: linear-gradient(90deg, var(--md-sys-color-primary) calc(var(--mini-progress, 0) * 100%), rgba(var(--ink-rgb), .12) 0); }
+  html.is-mobile #right-panel::before { background: rgba(var(--ink-rgb), .3); }
+  html.is-mobile #right-panel .lyric-line.active .lyric-word { color: rgba(var(--ink-rgb), .38); }
 }
 
 /* ---------- Eclipse 43 player & look on phones ----------
@@ -599,7 +622,6 @@ html.is-mobile :is(#setting-hide-titlebar-row, #setting-bar-viz-pos, #setting-ba
 html.is-mobile .tvk-row:has(#btn-tvk-viz-connected) { display: none !important; }
 html.is-mobile .tvk-liquid-layer { animation: none !important; }
 html.is-mobile .nav-home-app-icon { width: 28px; height: 28px; border-radius: 8px; }
-html.is-mobile .tvk-progress-row { width: min(86vw, 360px); }
 html.is-mobile .cc-handle { width: 24px; }
 html.is-mobile .cc-handle-left { left: -12px; }
 html.is-mobile .cc-handle-right { right: -12px; }
@@ -661,8 +683,8 @@ html.is-mobile #right-panel .lyric-line.active {
   gap: 12px;
   padding: 12px 14px;
   border-radius: 18px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(var(--ink-rgb), 0.04);
+  border: 1px solid rgba(var(--ink-rgb), 0.08);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   cursor: pointer;
@@ -673,12 +695,12 @@ html.is-mobile #right-panel .lyric-line.active {
 
 .auto-hub-card:active {
   transform: scale(0.96);
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(var(--ink-rgb), 0.08);
 }
 
 .auto-hub-card.active {
-  background: rgba(255, 255, 255, 0.09);
-  border-color: rgba(255, 255, 255, 0.22);
+  background: rgba(var(--ink-rgb), 0.09);
+  border-color: rgba(var(--ink-rgb), 0.22);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
 }
 
@@ -740,7 +762,7 @@ html.is-mobile #right-panel .lyric-line.active {
 .auto-hub-count {
   font-size: 12px;
   font-weight: 400;
-  color: rgba(255, 255, 255, 0.55);
+  color: rgba(var(--ink-rgb), 0.55);
   margin-top: 1px;
 }
 
@@ -749,8 +771,8 @@ html.is-mobile #right-panel .lyric-line.active {
   margin: 16px 14px;
   padding: 24px 20px;
   border-radius: 24px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0.02) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: linear-gradient(180deg, rgba(var(--ink-rgb), 0.06) 0%, rgba(var(--ink-rgb), 0.02) 100%);
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
   text-align: center;
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
@@ -762,7 +784,7 @@ html.is-mobile #right-panel .lyric-line.active {
   gap: 6px;
   padding: 4px 12px;
   border-radius: 20px;
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(var(--ink-rgb), 0.1);
   font-size: 12px;
   font-weight: 600;
   color: var(--md-sys-color-primary, #6bb9ff);
@@ -772,13 +794,13 @@ html.is-mobile #right-panel .lyric-line.active {
 .onboarding-title {
   font-size: 18px;
   font-weight: 700;
-  color: #fff;
+  color: var(--md-sys-color-on-surface, #fff);
   margin: 0 0 6px;
 }
 
 .onboarding-desc {
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.65);
+  color: rgba(var(--ink-rgb), 0.65);
   line-height: 1.45;
   margin: 0 0 18px;
 }
@@ -814,9 +836,9 @@ html.is-mobile #right-panel .lyric-line.active {
 }
 
 .onboarding-btn.secondary {
-  background: rgba(255, 255, 255, 0.08);
-  color: #fff;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(var(--ink-rgb), 0.08);
+  color: var(--md-sys-color-on-surface, #fff);
+  border: 1px solid rgba(var(--ink-rgb), 0.12);
 }
 
 
@@ -855,7 +877,7 @@ html.is-mobile #right-panel .lyric-line.active {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
   border: 1px solid rgba(255, 255, 255, 0.12);
   cursor: pointer;
-  transform: translateZ(0);
+  transform: translate(0);
   transition: transform 0.25s cubic-bezier(0.25, 1, 0.5, 1);
 }
 
@@ -946,9 +968,9 @@ html.is-mobile #right-panel .lyric-line.active {
   gap: 6px;
   padding: 8px 16px;
   border-radius: 20px;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  color: rgba(255, 255, 255, 0.8);
+  background: rgba(var(--ink-rgb), 0.05);
+  border: 1px solid rgba(var(--ink-rgb), 0.08);
+  color: rgba(var(--ink-rgb), 0.8);
   font-size: 13px;
   font-weight: 500;
   white-space: nowrap;
@@ -978,8 +1000,8 @@ html.is-mobile #right-panel .lyric-line.active {
 }
 
 #view-settings .settings-section {
-  background: rgba(255, 255, 255, 0.04) !important;
-  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  background: rgba(var(--ink-rgb), 0.04) !important;
+  border: 1px solid rgba(var(--ink-rgb), 0.08) !important;
   border-radius: 20px !important;
   padding: 14px 16px !important;
   margin-bottom: 14px !important;
@@ -1002,7 +1024,7 @@ html.is-mobile #right-panel .lyric-line.active {
   align-items: center !important;
   justify-content: space-between !important;
   padding: 10px 0 !important;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05) !important;
+  border-bottom: 1px solid rgba(var(--ink-rgb), 0.05) !important;
 }
 
 #view-settings .settings-row:last-child {
@@ -1011,36 +1033,35 @@ html.is-mobile #right-panel .lyric-line.active {
 
 /* LIQUID GLASS MINI PLAYER & BOTTOM BAR */
 html.is-mobile .playbar {
-  background: rgba(18, 18, 22, 0.75) !important;
+  background: rgba(var(--bar-rgb), 0.75) !important;
   backdrop-filter: blur(24px) saturate(190%) !important;
   -webkit-backdrop-filter: blur(24px) saturate(190%) !important;
-  border-top: 1px solid rgba(255, 255, 255, 0.12) !important;
+  border-top: 1px solid rgba(var(--ink-rgb), 0.12) !important;
   box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.4) !important;
 }
 
 html.is-mobile .sidebar {
-  background: rgba(14, 14, 18, 0.8) !important;
+  background: rgba(var(--bar-rgb), 0.8) !important;
   backdrop-filter: blur(24px) saturate(190%) !important;
   -webkit-backdrop-filter: blur(24px) saturate(190%) !important;
-  border-top: 1px solid rgba(255, 255, 255, 0.1) !important;
+  border-top: 1px solid rgba(var(--ink-rgb), 0.1) !important;
 }
 
 /* PURE BLACK OLED THEME */
-html.pure-black-mode,
-html.pure-black-mode body,
-html.pure-black-mode .main-content,
-html.pure-black-mode #view-settings,
-html.pure-black-mode .content-view {
+html.pure-black-mode body:not(.theme-light),
+html.pure-black-mode body:not(.theme-light) .main-content,
+html.pure-black-mode body:not(.theme-light) #view-settings,
+html.pure-black-mode body:not(.theme-light) .content-view {
   background: #000000 !important;
 }
 
-html.pure-black-mode .playbar,
-html.pure-black-mode .sidebar {
+html.pure-black-mode body:not(.theme-light) .playbar,
+html.pure-black-mode body:not(.theme-light) .sidebar {
   background: rgba(0, 0, 0, 0.92) !important;
   border-color: rgba(255, 255, 255, 0.15) !important;
 }
 
-html.pure-black-mode #view-settings .settings-section {
+html.pure-black-mode body:not(.theme-light) #view-settings .settings-section {
   background: #0a0a0a !important;
   border: 1px solid rgba(255, 255, 255, 0.1) !important;
 }
@@ -1071,9 +1092,9 @@ html.pure-black-mode #view-settings .settings-section {
   border-radius: 18px;
   font-size: 13px;
   font-weight: 600;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: #fff;
+  background: rgba(var(--ink-rgb), 0.06);
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
+  color: var(--md-sys-color-on-surface, #fff);
   cursor: pointer;
   transition: all 0.2s ease;
   user-select: none;
@@ -1081,7 +1102,7 @@ html.pure-black-mode #view-settings .settings-section {
 
 .local-action-pill:active {
   transform: scale(0.95);
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(var(--ink-rgb), 0.12);
 }
 
 .local-action-pill.primary {
@@ -1098,9 +1119,9 @@ html.pure-black-mode #view-settings .settings-section {
   border-radius: 16px;
   font-size: 12px;
   font-weight: 500;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  color: rgba(255, 255, 255, 0.75);
+  background: rgba(var(--ink-rgb), 0.05);
+  border: 1px solid rgba(var(--ink-rgb), 0.08);
+  color: rgba(var(--ink-rgb), 0.75);
   cursor: pointer;
   user-select: none;
 }
@@ -1110,3 +1131,628 @@ html.pure-black-mode #view-settings .settings-section {
   border-color: rgba(107, 185, 255, 0.4);
   color: #6bb9ff;
 }
+
+/* mini island (2.4.1) */
+html.is-mobile .titlebar {
+  position: relative;
+}
+html.is-mobile .titlebar .app-logo {
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+html.is-mobile .titlebar .app-logo.emi-logo-hidden {
+  opacity: 0;
+  transform: scale(0.9);
+  pointer-events: none;
+}
+html.is-mobile .eclipse-mini-island {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--safe-top) + 4px);
+  transform: translateX(-50%);
+  height: 36px;
+  min-width: 120px;
+  max-width: 40vw;
+  padding: 0 10px 0 5px;
+  border-radius: 999px;
+  background: var(--md-sys-color-surface-container-solid, #1E1F22);
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-on-surface, #fff) 10%, transparent);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  z-index: 3350;
+}
+html.is-mobile .eclipse-mini-island.hidden {
+  display: none;
+}
+html.is-mobile .eclipse-mini-island .emi-art {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--md-sys-color-primary, #B69DF8) 0%, #6750A4 100%);
+  background-size: cover;
+  background-position: center;
+  flex-shrink: 0;
+}
+html.is-mobile .eclipse-mini-island .emi-waves {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 16px;
+}
+html.is-mobile .eclipse-mini-island .emi-waves.hidden,
+html.is-mobile .eclipse-mini-island .emi-spinner.hidden {
+  display: none;
+}
+html.is-mobile .eclipse-mini-island .emi-waves span {
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--md-sys-color-primary, #B69DF8);
+  transform-origin: center;
+  animation: emi-wave 0.9s ease-in-out infinite alternate;
+}
+html.is-mobile .eclipse-mini-island .emi-waves span:nth-child(2) { animation-delay: 0.15s; height: 10px; }
+html.is-mobile .eclipse-mini-island .emi-waves span:nth-child(3) { animation-delay: 0.3s; height: 16px; }
+html.is-mobile .eclipse-mini-island .emi-waves span:nth-child(4) { animation-delay: 0.45s; height: 8px; }
+html.is-mobile .eclipse-mini-island .emi-waves span:nth-child(5) { animation-delay: 0.6s; height: 12px; }
+html.is-mobile .eclipse-mini-island .emi-waves.paused span {
+  animation: none;
+  height: 3px;
+  opacity: 0.55;
+}
+html.is-mobile .eclipse-mini-island .emi-spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid color-mix(in srgb, var(--md-sys-color-on-surface, #fff) 15%, transparent);
+  border-top-color: var(--md-sys-color-primary, #B69DF8);
+  border-radius: 50%;
+  animation: emi-spin 0.8s linear infinite;
+}
+@keyframes emi-wave {
+  from { transform: scaleY(0.35); }
+  to { transform: scaleY(1); }
+}
+@keyframes emi-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  html.is-mobile .eclipse-mini-island .emi-waves span,
+  html.is-mobile .eclipse-mini-island .emi-spinner,
+  html.is-mobile .titlebar .app-logo {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* mini island expanded card (2.4.2) */
+html.is-mobile .eclipse-mini-island {
+  touch-action: none;
+}
+html.is-mobile .eclipse-mini-island-card {
+  position: fixed;
+  top: calc(var(--safe-top) + 44px);
+  left: 50%;
+  transform: translateX(-50%) scale(0.96);
+  width: min(92vw, 420px);
+  max-height: 60vh;
+  padding: 14px;
+  border-radius: 24px;
+  background: var(--md-sys-color-surface-container-solid, #1E1F22);
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-on-surface, #fff) 10%, transparent);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  z-index: 3350;
+  opacity: 0;
+  touch-action: none;
+  transition: opacity 220ms ease, transform 220ms ease;
+}
+html.is-mobile .eclipse-mini-island-card.open {
+  opacity: 1;
+  transform: translateX(-50%) scale(1);
+}
+html.is-mobile .eclipse-mini-island-card.hidden {
+  display: none;
+}
+html.is-mobile .eclipse-mini-island-card .emic-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+html.is-mobile .eclipse-mini-island-card .emic-art {
+  width: 56px;
+  height: 56px;
+  border-radius: var(--md-shape-corner-s, 12px);
+  background: linear-gradient(135deg, var(--md-sys-color-primary, #B69DF8) 0%, #6750A4 100%);
+  background-size: cover;
+  background-position: center;
+  flex-shrink: 0;
+}
+html.is-mobile .eclipse-mini-island-card .emic-meta {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+}
+html.is-mobile .eclipse-mini-island-card .emic-title-wrap {
+  overflow: hidden;
+  white-space: nowrap;
+}
+html.is-mobile .eclipse-mini-island-card .emic-title {
+  display: inline-block;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--md-sys-color-on-surface, #F4F4F6);
+}
+html.is-mobile .eclipse-mini-island-card .emic-artist {
+  font-size: 12px;
+  color: var(--md-sys-color-on-surface-variant, #A6A8B1);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html.is-mobile .eclipse-mini-island-card .emic-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+}
+html.is-mobile .eclipse-mini-island-card .emic-btn {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--md-sys-color-surface-container-highest-solid, #2B2D31);
+  color: var(--md-sys-color-on-surface, #F4F4F6);
+  font-size: 15px;
+  display: grid;
+  place-items: center;
+}
+html.is-mobile .eclipse-mini-island-card .emic-btn.primary {
+  background: var(--md-sys-color-primary, #B69DF8);
+  color: var(--md-sys-color-on-primary, #21005D);
+}
+html.is-mobile .eclipse-mini-island-card .emic-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: -10px;
+  font-size: 11px;
+  color: var(--md-sys-color-on-surface-variant, #A6A8B1);
+}
+html.is-mobile .eclipse-mini-island-card .emic-bar {
+  flex: 1;
+  height: 44px;
+  padding: 20px 0;
+  margin: 0;
+  background-clip: content-box;
+  border-radius: 2px;
+  background-color: color-mix(in srgb, var(--md-sys-color-on-surface, #fff) 12%, transparent);
+  overflow: hidden;
+}
+html.is-mobile .eclipse-mini-island-card .emic-bar-fill {
+  width: 0%;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--md-sys-color-primary, #B69DF8);
+}
+@media (prefers-reduced-motion: reduce) {
+  html.is-mobile .eclipse-mini-island-card {
+    transition: none !important;
+  }
+}
+
+html.is-mobile .eclipse-mini-island-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 3300;
+  background: transparent;
+}
+html.is-mobile .eclipse-mini-island-backdrop.hidden {
+  display: none;
+  pointer-events: none;
+}
+html.is-mobile .emi-style-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+html.is-mobile .emi-style-opt {
+  flex: 1 1 auto;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--md-shape-corner-full, 999px);
+  border: 1px solid var(--md-sys-color-outline-variant, rgba(255, 255, 255, 0.2));
+  background: transparent;
+  color: var(--md-sys-color-on-surface, #F4F4F6);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+html.is-mobile .emi-style-opt.active {
+  background: var(--md-sys-color-primary, #B69DF8);
+  color: var(--md-sys-color-on-primary, #21005D);
+  border-color: var(--md-sys-color-primary, #B69DF8);
+}
+
+.lyrics-offset-group { display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; flex-shrink: 0; }
+.lyrics-offset-btn, .lyrics-offset-val { font-size: 12px; min-height: 36px; min-width: 40px; padding: 4px 8px; }
+html.is-mobile #lyrics-offset-group { display: flex; width: 100%; justify-content: center; gap: 8px; margin: 6px 0; margin-left: 0; }
+html.is-mobile #lyrics-offset-group .lyrics-offset-btn,
+html.is-mobile #lyrics-offset-group .lyrics-offset-val { width: auto; min-width: 48px; min-height: 36px; padding: 4px 10px; font-size: 12px; }
+
+/* light mode */
+body.theme-light .playbar { box-shadow: 0 6px 24px rgba(28, 27, 31, 0.16) !important; }
+body.theme-light .auto-hub-card.active, body.theme-light .mood-chip.active { box-shadow: 0 2px 10px rgba(28, 27, 31, 0.1); }
+body.theme-light .hero-slide-card { box-shadow: 0 6px 18px rgba(28, 27, 31, 0.2); }
+body.theme-light .auto-hub-icon-wrap.icon-download { color: #15803d; }
+body.theme-light .auto-hub-icon-wrap.icon-cached { color: #a16207; }
+body.theme-light .auto-hub-icon-wrap.icon-top { color: #7e3f9b; }
+body.theme-light .auto-hub-icon-wrap.icon-fav { color: #d81b4c; }
+/* the Home tab icon is a white mark on nothing: it gets its dark disc back */
+body.theme-light .nav-home-app-icon { background: #1c1b1f; }
+body.theme-light #btn-close-right-panel, body.theme-light #btn-lyrics-mode.lyrics-mode-btn { opacity: 0.8 !important; }
+/* dark text faded over a light page needs more of itself than white over a dark one */
+html.is-mobile body.theme-light #right-panel .lyric-line:not(.active) { opacity: max(.5, calc(.66 - var(--dist, 0) * .04)) !important; }
+html.is-mobile body.theme-light #right-panel .lyric-line.active .lyric-word:not(.past-word):not(.active-word) { color: rgba(var(--ink-rgb), .55); }
+body.theme-light #right-panel .lyric-line .lyric-fill { --lyric-unsung: rgba(var(--ink-rgb), .5); --lyric-unsung-fb: rgba(var(--ink-rgb), .5); }
+body.theme-light #right-panel .lyric-line:not(.active) .lyric-fill { --lyric-unsung: rgb(var(--ink-rgb)); --lyric-unsung-fb: rgb(var(--ink-rgb)); } /* the line itself is faded already */
+body.theme-light .settings-credits { opacity: 0.9; }
+
+/* Pure Black switch */
+#setting-row-amoled .slider { position: absolute; inset: 0; cursor: pointer; border-radius: 24px; background: var(--md-sys-color-surface-container-highest, #333); box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), .25); transition: background .2s ease; }
+#setting-row-amoled .slider::before { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: rgba(var(--ink-rgb), .6); transition: transform .2s ease, background .2s ease; }
+#setting-row-amoled input:checked + .slider { background: var(--md-sys-color-primary, #B69DF8); }
+#setting-row-amoled input:checked + .slider::before { transform: translateX(20px); background: var(--md-sys-color-on-primary, #21005D); }
+
+/* audio panel: five tabs with their name under the icon, all reachable with a thumb */
+html.is-mobile .audio-tabs { border-radius: 20px; overflow: visible; }
+html.is-mobile .audio-tab { position: relative; flex-direction: column; gap: 3px; min-width: 0; height: 54px; padding: 6px 2px; }
+html.is-mobile .audio-tab span { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(11px * var(--font-scale, 1)); }
+html.is-mobile .audio-tab .badge-new { position: absolute; top: 3px; right: 3px; margin: 0; padding: 1px 4px; font-size: 7px; line-height: 1.3; font-style: normal; letter-spacing: .4px; }
+html.is-mobile .audio-tab.active .badge-new { display: none; }
+html.is-mobile .audio-menu-card .audio-modal-layout { padding-top: 6px; }
+
+/* upright: Audio is a sheet from the bottom with one steady height, tabs are pills in a row that scrolls sideways */
+@media not all and (orientation: landscape) and (max-height: 600px) {
+  html.is-mobile #audio-settings-modal { align-items: flex-end; padding: calc(var(--safe-top) + 24px) 0 0 !important; }
+  html.is-mobile #audio-settings-modal .audio-menu-card {
+    max-width: 640px !important; height: min(720px, 100%) !important; max-height: 100% !important; overflow: hidden !important;
+    padding: 20px 20px calc(var(--safe-bottom) + 14px) !important; gap: 14px !important; border-radius: 28px 28px 0 0 !important;
+    transform: translateY(36px);
+  }
+  html.is-mobile #audio-settings-modal.visible .audio-menu-card { transform: none; }
+  html.is-mobile #btn-close-settings { width: 44px; height: 44px; }
+  html.is-mobile .audio-menu-card .audio-modal-layout { flex-direction: column; gap: 18px; padding-top: 0; margin: 0 -20px; }
+  html.is-mobile .audio-tabs { flex: none; flex-direction: row; width: 100%; gap: 8px; padding: 0 20px; border-radius: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+  html.is-mobile .audio-tabs::-webkit-scrollbar { display: none; }
+  html.is-mobile .audio-tab { flex: none; width: auto; flex-direction: row; gap: 8px; height: 44px; padding: 0 16px; }
+  html.is-mobile #audio-tabs .audio-tab.audio-tab.audio-tab { border-radius: 22px !important; }
+  html.is-mobile .audio-tab.active { background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); }
+  html.is-mobile .audio-tab span { max-width: none; font-size: calc(13px * var(--font-scale, 1)); }
+  html.is-mobile .audio-tab .badge-new { position: static; padding: 2px 6px; font-size: 8px; }
+  html.is-mobile .audio-menu-card .settings-body { padding: 0 20px 12px; }
+  html.is-mobile .audio-panel { padding: 0; gap: 10px; }
+  html.is-mobile .audio-panel > .setting-item.setting-item.setting-item { border-radius: 20px !important; padding: 16px; gap: 12px; }
+  html.is-mobile .audio-panel > .fx-card.fx-card { margin: 0; }
+  html.is-mobile .audio-panel > .eq-row.eq-row.eq-row { border-radius: 20px !important; padding: 16px; }
+  html.is-mobile .audio-panel .fx-presets { flex-wrap: nowrap; margin: 0 -20px; padding: 0 20px 6px; overflow-x: auto; scrollbar-width: none; }
+  html.is-mobile .audio-panel .fx-presets::-webkit-scrollbar { display: none; }
+  html.is-mobile .audio-panel .fx-preset-chip { flex: none; min-height: 44px; }
+  html.is-mobile .audio-menu-card .settings-footer { justify-content: center; padding: 0; }
+  html.is-mobile #btn-reset-audio { min-height: 44px; width: 100%; justify-content: center; text-align: center; }
+  html.is-mobile .audio-panel > .hq-enhancer-card.hq-enhancer-card.hq-enhancer-card { gap: 0; }
+}
+/* a slider is caught 44px high, though it looks 28 */
+html.is-mobile .audio-panel .sl input[type="range"] { inset: -8px 0; height: 44px; }
+html.is-mobile .audio-panel .sl input[type="range"]::-webkit-slider-runnable-track { height: 44px; }
+html.is-mobile .audio-panel .sl input[type="range"]::-webkit-slider-thumb { margin-top: 8px; }
+
+/* like / dislike counts under the artist: drawn icons in the colour of the text, not emoji */
+.np-votes { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: calc(12.5px * var(--font-scale, 1)); font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; color: var(--md-sys-color-on-surface-variant); }
+.np-votes span { display: inline-flex; align-items: center; gap: 6px; }
+.np-votes svg { width: 17px; height: 17px; flex: none; }
+.np-votes i { width: 1px; height: 12px; background: currentColor; opacity: .3; }
+html.is-mobile .daily-mix-rate-btn { width: 44px !important; height: 44px !important; min-width: 44px !important; }
+
+/* the loop pill: only in the full player (styles.css has the rest) */
+html.is-mobile body.np-open .loop-pill { display: inline-flex; }
+
+/* virtual track lists change their top padding as rows come and go: the browser must not "anchor" the scroll
+   to a row and move the page under the finger while that happens */
+html.is-mobile .tracks-list { overflow-anchor: none; }
+
+/* the desktop's "loading song" ring sits right: 300px from the edge, which on a phone lands on the Home tab in
+   the bottom-left corner; the play button already shows its own ring while a song loads */
+html.is-mobile .track-loading-overlay { display: none !important; }
+
+/* ---------- Canvas: moving video (or drifting cover) behind Now Playing and the fullscreen player
+   (features/canvas-bg.js moves the one layer to whichever is on screen) ----------
+   `#right-panel >` in every selector: the sheet's `#right-panel > :not(.np-ambient)` rule would otherwise make this
+   layer position: relative and 0 px high. */
+html.is-mobile :is(#right-panel, #tv-karaoke) > .np-canvas {
+  position: absolute !important; inset: 0 !important; z-index: 0 !important; overflow: hidden; pointer-events: none;
+  border-radius: inherit; contain: strict;
+}
+html.is-mobile :is(#right-panel, #tv-karaoke) > .np-canvas.off { display: none !important; }
+html.is-mobile :is(#right-panel, #tv-karaoke) > .np-canvas::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(180deg, rgba(0, 0, 0, .35) 0%, rgba(0, 0, 0, .55) 55%, rgba(0, 0, 0, .8) 100%);
+}
+html.is-mobile :is(#right-panel, #tv-karaoke) > .np-canvas .np-canvas-cover {
+  position: absolute; inset: -12%; background-size: cover; background-position: center;
+  filter: blur(28px) saturate(1.2); opacity: .55; transform: scale(1.05);
+}
+html.is-mobile :is(#right-panel, #tv-karaoke) > .np-canvas.moving .np-canvas-cover { animation: np-canvas-drift 24s ease-in-out infinite alternate; will-change: transform; }
+html.is-mobile :is(#right-panel, #tv-karaoke) > .np-canvas .canvas-video-bg {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .6s ease;
+}
+/* fully opaque: at .85 the cover behind it shone through as a grey haze, worst with a light cover (iPhone screenshot,
+   2026-12-23); the shade above a playing clip is light too, just enough for white text */
+html.is-mobile :is(#right-panel, #tv-karaoke) > .np-canvas.has-video .canvas-video-bg { opacity: 1; }
+html.is-mobile #right-panel > .np-canvas.has-video::after {
+  background: linear-gradient(180deg, rgba(0, 0, 0, .28) 0%, rgba(0, 0, 0, .22) 45%, rgba(0, 0, 0, .55) 100%);
+}
+html.is-mobile body.canvas-video:not(.theme-light) #right-panel .lyric-line:not(.active) { opacity: max(.26, calc(.54 - var(--dist, 0) * .08)) !important; }
+html.is-mobile body.canvas-video:not(.theme-light) #right-panel .lyric-line:not(.active) .lyric-fill { --lyric-unsung: #fff; --lyric-unsung-fb: #fff; }
+/* hidden, not only see-through: a see-through layer still holds its whole blurred picture */
+html.is-mobile :is(#right-panel, #tv-karaoke) > .np-canvas.has-video .np-canvas-cover { opacity: 0; animation: none; visibility: hidden; will-change: auto; }
+/* an upright clip on a wide screen (any phone sideways, tablets, an opened foldable): filling the width showed a quarter
+   of it, faces cut off. 112.5vh wide = half of a 9:16 clip is seen, a little above its middle, where the faces are; the edges
+   melt into the colours of the cover. The user wanted it only a little smaller: the whole clip was a narrow strip. */
+@media (min-aspect-ratio: 4/5) {
+  html.is-mobile :is(#right-panel, #tv-karaoke) > .np-canvas.tall-clip .canvas-video-bg {
+    left: 50%; right: auto; width: min(100%, 112.5vh); transform: translateX(-50%); object-position: 50% 20%;
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 16%, #000 84%, transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 16%, #000 84%, transparent);
+  }
+  html.is-mobile :is(#right-panel, #tv-karaoke) > .np-canvas.tall-clip.has-video .np-canvas-cover { opacity: .8; visibility: visible; filter: blur(90px); }
+}
+@keyframes np-canvas-drift { from { transform: translate(-4%, -3%) scale(1.08); } to { transform: translate(4%, 3%) scale(1.18); } }
+html.is-mobile body.perf :is(#right-panel, #tv-karaoke) > .np-canvas .np-canvas-cover,
+html.is-mobile.force-reduced-motion :is(#right-panel, #tv-karaoke) > .np-canvas .np-canvas-cover { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { html.is-mobile :is(#right-panel, #tv-karaoke) > .np-canvas .np-canvas-cover { animation: none !important; } }
+/* fullscreen: the bright middle of a clip stays bright, only the ends are dark for the buttons; more shade under lyrics */
+/* over the drifting colours, which come later in the page; .tv-bg (a picture of the user's own) stays on top */
+html.is-mobile #tv-karaoke > .np-canvas { border-radius: 0; z-index: 1 !important; }
+html.is-mobile #tv-karaoke > .np-canvas::after {
+  background: linear-gradient(180deg, rgba(0, 0, 0, .42) 0%, rgba(0, 0, 0, .1) 22%, rgba(0, 0, 0, .12) 50%, rgba(0, 0, 0, .78) 100%);
+}
+html.is-mobile #tv-karaoke:not(.tv-nolyrics) > .np-canvas::after { background: linear-gradient(180deg, rgba(0, 0, 0, .5), rgba(0, 0, 0, .5) 60%, rgba(0, 0, 0, .8)); }
+/* a playing clip is shown as it is, without a shade over it (user request): the words and buttons carry their own
+   shadow. drop-shadow, not text-shadow: the words are drawn with background-clip: text, which a text-shadow covers */
+html.is-mobile #tv-karaoke > .np-canvas.has-video::after { content: none; }
+html.is-mobile body.canvas-video #tv-karaoke .lyric-line { filter: drop-shadow(0 0 1px rgba(0, 0, 0, .7)) drop-shadow(0 1px 5px rgba(0, 0, 0, .8)) !important; }
+html.is-mobile body.canvas-video #tv-karaoke :is(.tv-karaoke-meta, .tvk-progress-row, .control-btn svg) { filter: drop-shadow(0 0 1px rgba(0, 0, 0, .7)) drop-shadow(0 1px 5px rgba(0, 0, 0, .75)); }
+html.is-mobile body.canvas-video #tv-karaoke :is(.tv-karaoke-artist, .time-label) { color: #fff; }
+html.is-mobile body.canvas-video #tv-karaoke .tvk-progress-row .sl-inactive { background: rgba(255, 255, 255, .5); }
+html.is-mobile body.canvas-video #tv-karaoke .btn-play-pause svg { filter: none; }
+html.is-mobile body.canvas-video #tv-karaoke :is(#btn-tvk-shuffle, #btn-tvk-repeat) { opacity: 1; }
+html.is-mobile #setting-canvas-wifi.is-disabled { opacity: .45; pointer-events: none; }
+
+/* ---------- Now Playing turned sideways: song + controls on the left, lyrics alone on the right ----------
+   The sheet is laid out for a tall screen: ~236px of controls at the bottom left a ~150px strip for the
+   header, cover, title and lyrics on a ~400px-high landscape screen, so the title was cut in half.
+   Sideways: left column = tabs, tools, title (sheet) above the controls (player bar); right column = lyrics. */
+@media (orientation: landscape) {
+  html.is-mobile #right-panel {
+    padding: calc(var(--safe-top) + 6px) 50vw calc(var(--safe-bottom) + 170px) calc(env(safe-area-inset-left, 0px) + 16px) !important;
+  }
+  html.is-mobile #right-panel::before { left: 25vw; }
+  html.is-mobile #right-panel .lyrics-container {
+    position: fixed !important;
+    top: calc(var(--safe-top) + 12px) !important; bottom: calc(var(--safe-bottom) + 12px) !important;
+    left: 50vw !important; right: calc(env(safe-area-inset-right, 0px) + 12px) !important;
+    width: auto !important; height: auto !important; max-height: none !important;
+  }
+  html.is-mobile body.np-open .playbar {
+    left: 0 !important; right: 50vw !important; top: auto !important; bottom: 0 !important;
+    gap: 4px !important;
+    padding: 4px 12px calc(var(--safe-bottom) + 8px) calc(env(safe-area-inset-left, 0px) + 16px) !important;
+    background: transparent !important;
+  }
+  html.is-mobile body.np-open .btn-play-pause { width: 52px !important; height: 52px !important; }
+  html.is-mobile #right-panel .cover-container,
+  html.is-mobile #right-panel .right-panel-cover,
+  html.is-mobile #right-panel .right-panel-cover-fallback { width: 44px !important; height: 44px !important; }
+  html.is-mobile #right-panel .right-panel-title { white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; }
+  html.is-mobile body.np-open .toast-container { bottom: calc(var(--safe-bottom) + 12px) !important; }
+  /* the queue takes the lyrics' place: under the tabs it was a strip one and a half songs high */
+  html.is-mobile #right-panel #drawer-queue {
+    position: fixed !important;
+    top: calc(var(--safe-top) + 6px); bottom: 0; left: calc(50vw + 8px); right: var(--side-right);
+    padding: 0 8px calc(var(--safe-bottom) + 12px);
+  }
+}
+
+/* ---------- the other pages turned sideways ----------
+   Top bar, search, player and tabs are four rows: 240 of the ~400px a phone has sideways. Here they are two: search between
+   the logo and the avatar, the player beside the tabs. Tablets are tall enough and keep the four rows. */
+@media (orientation: landscape) {
+  html.is-mobile {
+    --side-left: max(8px, env(safe-area-inset-left, 0px));
+    --side-right: max(8px, env(safe-area-inset-right, 0px));
+  }
+}
+@media (orientation: landscape) and (max-height: 600px) {
+  html.is-mobile { --chrome-bottom: calc(max(var(--tabbar-h), var(--mini-h)) + var(--safe-bottom) + 10px); }
+  html.is-mobile .app-layout { inset: calc(var(--safe-top) + 56px) var(--side-right) var(--chrome-bottom) var(--side-left) !important; }
+  html.is-mobile .main-content { padding: 6px 10px 16px !important; }
+
+  html.is-mobile .titlebar { min-height: calc(var(--safe-top) + 56px); padding: calc(var(--safe-top) + 6px) calc(var(--side-right) + 14px) 6px calc(var(--side-left) + 10px) !important; }
+  html.is-mobile .titlebar .app-logo { left: calc(var(--side-left) + 14px) !important; top: calc(var(--safe-top) + 28px) !important; transform: translateY(-50%); }
+  html.is-mobile .profile-switch { max-width: 150px; overflow: hidden; }
+  html.is-mobile .top-nav {
+    position: absolute !important; z-index: 1; pointer-events: none;
+    top: calc(var(--safe-top) + 7px) !important; left: calc(var(--side-left) + 48px) !important; right: calc(var(--side-right) + 172px) !important;
+    width: auto !important; margin: 0 !important; padding: 0 !important;
+  }
+  html.is-mobile .top-nav > * { pointer-events: auto; }
+  /* the small island sits in the middle of the top bar: the search box ends before it */
+  html.is-mobile.emi-style-island .top-nav { right: calc(50vw + 21vw) !important; }
+  html.is-mobile #search-suggest { inset: calc(var(--safe-top) + 56px) var(--side-right) var(--chrome-bottom) var(--side-left); }
+
+  html.is-mobile body:not(.np-open) .playbar { left: var(--side-left) !important; right: calc(50vw + 4px) !important; width: auto !important; bottom: calc(var(--safe-bottom) + 6px) !important; }
+  html.is-mobile .sidebar {
+    left: calc(50vw + 4px); right: var(--side-right); bottom: calc(var(--safe-bottom) + 6px);
+    height: 64px !important; padding: 0 4px !important; border-radius: 24px !important;
+    border: 1px solid rgba(var(--ink-rgb), .1) !important;
+  }
+  html.is-mobile.emi-style-island .sidebar { left: var(--side-left); height: var(--tabbar-h) !important; }
+  html.is-mobile .sidebar .nav-item, html.is-mobile .sidebar .rail-icon-btn { flex: 0 1 52px; min-width: 44px; width: auto !important; margin-left: 0 !important; margin-right: 0 !important; }
+
+  /* Audio: the tabs stand in a column here, icon beside the name; a 54px tab squeezed to 36 cut every name off */
+  html.is-mobile .audio-menu-card { max-height: 94vh; padding: 14px 20px !important; gap: 8px !important; }
+  html.is-mobile .audio-tabs { overflow-y: auto; scrollbar-width: none; }
+  html.is-mobile .audio-tab { flex: 0 0 44px; flex-direction: row; justify-content: flex-start; gap: 10px; padding: 0 12px; }
+  html.is-mobile .audio-tab span { display: block; font-size: calc(13px * var(--font-scale, 1)); }
+  html.is-mobile .audio-menu-card .settings-footer { padding: 0 12px; }
+}
+
+/* ---- Jump back in (top of Home) + Accounts page (modules/accounts.js) ---- */
+.eclipse-new-badge { display: inline-block; vertical-align: middle; margin-left: 6px; background: linear-gradient(135deg, #a855f7, #ec4899); color: rgb(250, 250, 252); font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 999px; text-transform: uppercase; letter-spacing: 0.8px; box-shadow: 0 0 10px rgba(168, 85, 247, 0.45); }
+#section-quick-resume[hidden] { display: none !important; }
+.quick-resume { margin: 4px 0 14px; }
+.quick-resume .qr-head { display: flex; align-items: center; padding: 0 16px; }
+.quick-resume .qr-sub { padding: 10px 16px 4px; font-size: 13px; font-weight: 600; color: rgba(var(--ink-rgb), 0.6); }
+.quick-resume .qr-row { display: flex; gap: 12px; overflow-x: auto; padding: 6px 16px 4px; scroll-snap-type: x proximity; scrollbar-width: none; }
+.quick-resume .qr-row::-webkit-scrollbar { display: none; }
+.qr-card { flex: 0 0 148px; width: 148px; min-width: 0; box-sizing: border-box; overflow: hidden; scroll-snap-align: start; background: rgba(var(--ink-rgb), 0.06); border: 1px solid rgba(var(--ink-rgb), 0.08); border-radius: 18px; padding: 8px; backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
+.qr-cover { display: block; width: 132px; height: 132px; padding: 0; border: 0; border-radius: 12px; overflow: hidden; background: rgba(var(--ink-rgb), 0.08); }
+.qr-cover img, .qr-cover > * { width: 100%; height: 100%; object-fit: cover; border-radius: 12px; }
+.qr-text { padding: 6px 2px 2px; min-width: 0; }
+.qr-text b, .qr-text span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qr-text b { font-size: 14px; }
+.qr-text span { font-size: 12px; color: rgba(var(--ink-rgb), 0.6); }
+.qr-actions { display: flex; gap: 8px; margin-top: 6px; }
+.qr-btn { flex: 1; min-height: 44px; border: 0; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; color: rgb(var(--ink-rgb)); background: rgba(var(--ink-rgb), 0.12); }
+.qr-btn.qr-play { color: var(--md-sys-color-on-primary, #1a1022); }
+.qr-btn.qr-play { background: var(--md-sys-color-primary, #a855f7); box-shadow: 0 0 12px rgba(168, 85, 247, 0.45); }
+.qr-song { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; max-width: 230px; min-height: 56px; padding: 6px 12px 6px 6px; border-radius: 14px; border: 1px solid rgba(var(--ink-rgb), 0.08); background: rgba(var(--ink-rgb), 0.06); color: inherit; text-align: left; }
+.qr-song-art { flex: 0 0 44px; width: 44px; height: 44px; border-radius: 8px; overflow: hidden; background: rgba(var(--ink-rgb), 0.08); }
+.qr-song-art img { width: 100%; height: 100%; object-fit: cover; }
+.qr-song-text { min-width: 0; }
+.qr-song-text b, .qr-song-text span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
+.qr-song-text b { font-size: 13px; }
+.qr-song-text span { font-size: 12px; color: rgba(var(--ink-rgb), 0.6); }
+
+.accounts-sheet { position: fixed; inset: 0; z-index: 9000; background: rgba(0, 0, 0, 0.7); display: flex; }
+.accounts-sheet.hidden { display: none; }
+.accounts-panel { flex: 1; display: flex; flex-direction: column; background: rgb(18, 18, 20); background: color-mix(in srgb, #121214 92%, transparent); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); padding-top: env(safe-area-inset-top, 0); color: rgb(var(--ink-rgb)); }
+body.theme-light .accounts-panel { background: rgb(246, 246, 248); background: color-mix(in srgb, #f6f6f8 96%, transparent); }
+.accounts-top { display: flex; align-items: center; gap: 6px; padding: 8px 10px; }
+.accounts-back { width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; color: inherit; display: inline-flex; align-items: center; justify-content: center; }
+.accounts-title { margin: 0; font-size: 20px; }
+.accounts-body { flex: 1; overflow-y: auto; padding: 4px 16px 20px; }
+.accounts-lead { font-size: 13px; color: rgba(var(--ink-rgb), 0.65); margin: 0 0 12px; }
+.accounts-card { border-radius: 18px; padding: 14px; margin-bottom: 12px; background: rgba(var(--ink-rgb), 0.06); border: 1px solid rgba(var(--ink-rgb), 0.1); }
+.accounts-card.is-on { border-color: color-mix(in srgb, var(--svc) 55%, transparent); box-shadow: 0 0 14px color-mix(in srgb, var(--svc) 25%, transparent); }
+.accounts-card-main { display: flex; gap: 12px; align-items: flex-start; }
+.accounts-dot { flex: 0 0 12px; width: 12px; height: 12px; margin-top: 5px; border-radius: 50%; background: var(--svc); box-shadow: 0 0 10px var(--svc); }
+.accounts-card-text b { display: block; font-size: 16px; }
+.accounts-who { display: block; font-size: 13px; margin-top: 2px; }
+.accounts-card.is-on .accounts-who { color: var(--svc); font-weight: 600; }
+.accounts-note { display: block; font-size: 12px; color: rgba(var(--ink-rgb), 0.55); margin-top: 4px; }
+.accounts-card-btns { display: flex; gap: 8px; margin-top: 12px; }
+.accounts-card-btns button { min-height: 44px; flex: 1; }
+.accounts-group { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: rgba(var(--ink-rgb), 0.55); margin: 14px 0 6px; }
+.accounts-row { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 6px 4px; border-bottom: 1px solid rgba(var(--ink-rgb), 0.06); }
+.accounts-row input { width: 22px; height: 22px; accent-color: var(--md-sys-color-primary, #a855f7); flex: 0 0 22px; }
+.accounts-row-art { flex: 0 0 48px; width: 48px; height: 48px; border-radius: 8px; overflow: hidden; background: rgba(var(--ink-rgb), 0.08); }
+.accounts-row-art img { width: 100%; height: 100%; object-fit: cover; }
+.accounts-row-text { min-width: 0; }
+.accounts-row-text b, .accounts-row-text span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.accounts-row-text span { font-size: 12px; color: rgba(var(--ink-rgb), 0.55); }
+.accounts-foot { display: flex; gap: 10px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0)); border-top: 1px solid rgba(var(--ink-rgb), 0.08); }
+.accounts-foot.hidden { display: none; }
+.accounts-foot button { min-height: 48px; }
+.accounts-selall { flex: 0 0 auto; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(var(--ink-rgb), 0.15); background: transparent; color: inherit; }
+.accounts-add { flex: 1; }
+.accounts-add:disabled { opacity: 0.5; }
+.accounts-loading, .accounts-empty { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 40px 0; color: rgba(var(--ink-rgb), 0.65); text-align: center; }
+.accounts-spin { width: 20px; height: 20px; border-radius: 50%; border: 2px solid rgba(var(--ink-rgb), 0.2); border-top-color: var(--md-sys-color-primary, #a855f7); animation: accounts-spin 0.8s linear infinite; }
+@keyframes accounts-spin { to { transform: rotate(360deg); } }
+/* where a playlist added on the Accounts page came from */
+.pl-source-badge { display: inline-block; margin: 0 6px 4px 0; padding: 2px 8px; border-radius: 999px; font-size: 10px; font-weight: 800; letter-spacing: 0.5px; text-transform: uppercase; color: rgb(250, 250, 252); vertical-align: middle; }
+.pl-source-badge.src-soundcloud { background: #ff5500; }
+.pl-source-badge.src-youtube { background: #e62117; }
+.pl-source-badge.src-spotify { background: #1db954; color: #0b1a10; }
+.home-pl-cover { position: relative; }
+.home-pl-cover .pl-source-badge { position: absolute; left: 6px; bottom: 6px; margin: 0; }
+.qr-text span.pl-source-badge { display: inline-block; width: auto; margin-bottom: 4px; font-size: 10px; color: rgb(250, 250, 252); }
+.qr-text span.pl-source-badge.src-spotify { color: #0b1a10; }
+/* the search source switch is replaced by "Connect accounts" (modules/accounts.js) */
+.platform-switch-container.replaced-by-accounts { display: none !important; }
+
+/* Spotify setup (Accounts page): Client ID steps */
+
+/* Accounts page: saved accounts of a service (tap to switch, x to remove) */
+.accounts-list { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 4px; }
+.accounts-acc { display: flex; align-items: center; gap: 6px; border-radius: 14px; background: rgba(var(--ink-rgb), 0.05); border: 1px solid rgba(var(--ink-rgb), 0.08); }
+.accounts-acc.is-active { border-color: var(--svc, rgba(var(--ink-rgb), 0.3)); background: rgba(var(--ink-rgb), 0.09); }
+.accounts-acc-main { flex: 1; min-width: 0; min-height: 48px; display: flex; align-items: center; gap: 10px; padding: 6px 10px; background: none; border: 0; color: rgb(var(--ink-rgb)); text-align: left; }
+.accounts-acc-pic { width: 32px; height: 32px; flex: none; border-radius: 50%; overflow: hidden; background: rgba(var(--ink-rgb), 0.12); }
+.accounts-acc-pic img { width: 100%; height: 100%; object-fit: cover; }
+.accounts-acc-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
+.accounts-acc-state { flex: none; font-size: 12px; color: rgba(var(--ink-rgb), 0.62); }
+.accounts-acc.is-active .accounts-acc-state { color: var(--svc, rgb(var(--ink-rgb))); font-weight: 700; }
+.accounts-acc-x { flex: none; width: 44px; height: 44px; display: grid; place-items: center; background: none; border: 0; color: rgba(var(--ink-rgb), 0.55); }
+
+/* avatar menu: Home source + saved accounts */
+.profile-avatar.has-photo { overflow: hidden; background: rgba(var(--ink-rgb), 0.12); }
+.profile-avatar.has-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+html.is-mobile .profile-menu { max-width: min(340px, calc(100vw - 16px)); }
+.acc-menu { display: flex; flex-direction: column; gap: 4px; }
+.acc-menu-chips { display: flex; gap: 6px; padding: 0 6px 6px; flex-wrap: wrap; }
+.acc-menu-chip { min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid rgba(var(--ink-rgb), 0.14); background: rgba(var(--ink-rgb), 0.05); color: rgb(var(--ink-rgb)); font-size: 13px; font-weight: 600; }
+.acc-menu-chip.on { background: var(--svc); border-color: var(--svc); color: #121214; }
+.acc-menu-svc { padding: 4px 6px 6px; border-top: 1px solid rgba(var(--ink-rgb), 0.08); }
+.acc-menu-svc-head { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: rgba(var(--ink-rgb), 0.7); padding: 4px 4px; }
+.acc-menu-svc-head .accounts-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--svc); }
+.acc-menu-acc { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 4px 8px; border-radius: 12px; background: none; border: 0; color: rgb(var(--ink-rgb)); text-align: left; }
+.acc-menu-acc.on { background: rgba(var(--ink-rgb), 0.08); }
+.acc-menu-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.acc-menu-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--svc); }
+.acc-menu-acts { display: flex; gap: 6px; padding-top: 4px; }
+.acc-menu-act { flex: 1; min-height: 36px; border-radius: 999px; border: 1px solid rgba(var(--ink-rgb), 0.14); background: none; color: rgb(var(--ink-rgb)); font-size: 12.5px; font-weight: 600; }
+.acc-menu-sync { margin: 4px 6px; min-height: 40px; border-radius: 999px; border: 0; background: rgba(var(--ink-rgb), 0.1); color: rgb(var(--ink-rgb)); font-weight: 700; }
+
+/* avatar: a dot while the profile has no account connected (accounts live in the avatar menu) */
+#profile-switch { position: relative; }
+#profile-switch.needs-accounts::after { content: ''; position: absolute; top: 5px; right: auto; left: 27px; width: 11px; height: 11px; border-radius: 50%; background: #a855f7; box-shadow: 0 0 0 2px var(--md-sys-color-surface, #121214), 0 0 10px rgba(168, 85, 247, 0.6); pointer-events: none; }
+
+/* Home from another service: the big cards before their chart cover loads */
+.src-slide-bg { position: absolute; inset: 0; background: radial-gradient(circle at 20% 20%, var(--svc, #a855f7), #121214 75%); }
+
+/* ---------- under the search box: recent searches and hot songs (modules/search-suggest.js) ---------- */
+#search-suggest {
+  position: fixed; inset: calc(var(--safe-top) + 108px) 0 var(--chrome-bottom) 0; z-index: 3000;
+  overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  padding: 4px 16px 24px; background: var(--md-sys-color-surface-solid); color: var(--md-sys-color-on-surface);
+}
+#search-suggest[hidden] { display: none; }
+.ss-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; margin-top: 8px; }
+.ss-head h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: calc(17px * var(--font-scale, 1)); font-weight: 600; }
+.ss-link { min-height: 44px; padding: 0 8px; border: 0; background: none; color: var(--md-sys-color-primary); font: inherit; font-size: calc(14px * var(--font-scale, 1)); font-weight: 600; }
+.ss-more { display: block; margin: 0 auto; padding: 0 20px; }
+.ss-row { display: flex; align-items: center; }
+.ss-pick { display: flex; align-items: center; gap: 12px; flex: 1 1 auto; min-width: 0; min-height: 60px; padding: 6px 4px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: start; }
+.ss-pick:active { background: rgba(var(--ink-rgb), 0.08); }
+.ss-art { display: flex; align-items: center; justify-content: center; flex: 0 0 46px; height: 46px; border-radius: 8px; overflow: hidden; background: rgba(var(--ink-rgb), 0.07); color: rgba(var(--ink-rgb), 0.65); }
+.ss-art img { width: 100%; height: 100%; object-fit: cover; }
+.ss-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ss-title, .ss-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss-title { font-size: calc(15px * var(--font-scale, 1)); font-weight: 500; }
+.ss-sub { font-size: calc(13px * var(--font-scale, 1)); color: rgba(var(--ink-rgb), 0.6); }
+.ss-remove { display: flex; align-items: center; justify-content: center; flex: 0 0 44px; height: 44px; border: 0; background: none; color: rgba(var(--ink-rgb), 0.55); }
+.ss-remove svg { width: 18px; height: 18px; }
+.ss-typed { font-weight: 400; color: rgba(var(--ink-rgb), 0.6); }
+.ss-note { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 20px 0; color: rgba(var(--ink-rgb), 0.6); font-size: calc(14px * var(--font-scale, 1)); text-align: center; }

@@ -3,19 +3,16 @@
 
 // Background playback: iOS suspends Web Audio when the app is backgrounded or the screen locks,
 // but keeps a plain <audio> element playing (and on the lock screen). So on iPhone the engine never
-// routes the element through an AudioContext. Speed/pitch still work (they're element properties);
-// EQ, reverb, distortion and the visualizer need the graph and are off. app.js builds the engine on
-// DOMContentLoaded, which hasn't fired yet when this script runs.
+// routes the element through an AudioContext: speed/pitch still work (they're element properties), EQ and
+// effects are off. Android keeps Web Audio running, so there they work (audio/phone-audio.js). app.js builds
+// the engine on DOMContentLoaded, which hasn't fired yet when this script runs.
 (() => {
   // desktop's default text scale (1.25x) is sized for a monitor; phones start at 1.0x unless the user picked one
   if (!localStorage.getItem('eclipse_font_scale')) localStorage.setItem('eclipse_font_scale', '80');
   const Engine = window.EclipseAudioEngine;
   if (!Engine) return;
-  Engine.prototype.init = function (audioElement) { this.__element = audioElement || this.__element; };
-  // iOS ignores element.volume (hardware buttons own it); mute still works
-  Engine.prototype._applyMasterVolume = function () {
-    if (this.__element) this.__element.muted = !!this.isMuted || this.volume === 0;
-  };
+  const platform = window.Capacitor && window.Capacitor.getPlatform && window.Capacitor.getPlatform();
+  window.EclipsePhoneAudio.patch(Engine, { graph: platform !== 'ios', normalizing: () => localStorage.getItem('eclipse_audio_normalize') === '1' });
 })();
 
 (() => {
@@ -31,6 +28,7 @@
   sync();
 
   const openSheet = () => { if (panel.classList.contains('hidden')) lyricsBtn.click(); };
+  window.EclipseMobileUI = Object.assign(window.EclipseMobileUI || {}, { openSheet });
   const closeSheet = () => { if (!panel.classList.contains('hidden')) document.getElementById('btn-close-right-panel').click(); };
 
   // tapping the mini player (but not its buttons) opens the sheet
@@ -57,15 +55,19 @@
     if (dragY > 0 && !panel.classList.contains('is-dragging')) panel.classList.add('is-dragging');
     if (!dragRaf) dragRaf = requestAnimationFrame(() => { dragRaf = 0; if (startY !== null) panel.style.transform = dragY > 0 ? `translateY(${dragY}px)` : ''; });
   }, { passive: true });
-  panel.addEventListener('touchend', (e) => {
+  const endPanelDrag = (e) => {
     if (startY === null) return;
-    const dy = e.changedTouches[0].clientY - startY;
+    // a touch the system took over (a notification, a call, a gesture) ends with touchcancel: the sheet must not
+    // stay half moved with the drag class on
+    const dy = e.type === 'touchcancel' ? 0 : e.changedTouches[0].clientY - startY;
     if (dragRaf) { cancelAnimationFrame(dragRaf); dragRaf = 0; }
     panel.classList.remove('is-dragging');
     panel.style.transform = '';
     startY = null;
     if (dy > 110) closeSheet();
-  });
+  };
+  panel.addEventListener('touchend', endPanelDrag);
+  panel.addEventListener('touchcancel', endPanelDrag);
 
   // Picked images and videos (background, banner, song covers) are saved as file URLs, and those change when
   // iOS moves the app container (every update or reinstall). Rebuild each saved one from its file name, then
@@ -281,6 +283,158 @@
   // the phone's own playback rows go to Tracks → Playback
   const playbackGroup = document.querySelector('.m3-group[data-group="playback"]');
   const addPlaybackRow = (row) => { if (playbackGroup) playbackGroup.append(row); else trRow.parentElement.insertBefore(row, trRow); };
+  if (playbackGroup || trRow) {
+    const prefOn = localStorage.getItem('eclipse_prefer_official_audio') !== '0';
+    const row = document.createElement('div');
+    row.className = 'setting-item';
+    row.innerHTML = `
+      <div class="setting-item-top" style="align-items: center;">
+        <div style="display: flex; flex-direction: column; gap: 2px;">
+          <span class="setting-name" data-i18n>Play the official audio for music videos</span>
+          <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n>Lyrics match better. Live, cover and remix videos play as they are.</span>
+        </div>
+        <button class="effect-switch-btn${prefOn ? ' active' : ''}" type="button" aria-label="Play the official audio for music videos" data-i18n-attr="aria-label"><span class="thumb"></span></button>
+      </div>`;
+    const sw = row.querySelector('button');
+    sw.addEventListener('click', () => {
+      const on = !sw.classList.contains('active');
+      sw.classList.toggle('active', on);
+      localStorage.setItem('eclipse_prefer_official_audio', on ? '1' : '0');
+    });
+    addPlaybackRow(row);
+    const sbOn = localStorage.getItem('eclipse_sponsorblock') === '1';
+    const sbRow = document.createElement('div');
+    sbRow.className = 'setting-item';
+    sbRow.dataset.setting = 'sponsorblock';
+    sbRow.innerHTML = `
+      <div class="setting-item-top" style="align-items: center;">
+        <div style="display: flex; flex-direction: column; gap: 2px;">
+          <span class="setting-name" data-no-i18n>SponsorBlock</span>
+          <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n>Automatically skip sponsor and non-music segments on YouTube tracks.</span>
+        </div>
+        <button class="effect-switch-btn${sbOn ? ' active' : ''}" type="button" aria-label="SponsorBlock" data-i18n-attr="aria-label"><span class="thumb"></span></button>
+      </div>`;
+    const sbSw = sbRow.querySelector('button');
+    sbSw.addEventListener('click', () => {
+      const on = !sbSw.classList.contains('active');
+      sbSw.classList.toggle('active', on);
+      localStorage.setItem('eclipse_sponsorblock', on ? '1' : '0');
+    });
+    addPlaybackRow(sbRow);
+
+    try { localStorage.removeItem('eclipse_replaygain'); } catch (e) {} // a switch that did nothing; Normalize volume (Audio) does the job
+    if (!window.Capacitor || window.Capacitor.getPlatform?.() !== 'ios') {
+      const slOn = localStorage.getItem('eclipse_status_lyrics') === '1';
+      const slRow = document.createElement('div');
+      slRow.className = 'setting-item';
+      slRow.dataset.setting = 'status-lyrics';
+      slRow.innerHTML = `
+        <div class="setting-item-top" style="align-items: center;">
+          <div style="display: flex; flex-direction: column; gap: 2px;">
+            <span class="setting-name" data-i18n>Status bar lyrics</span>
+            <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n>Show the current synced lyric line in the Android status bar.</span>
+          </div>
+          <button class="effect-switch-btn${slOn ? ' active' : ''}" type="button" aria-label="Status bar lyrics" data-i18n-attr="aria-label"><span class="thumb"></span></button>
+        </div>`;
+      const slSw = slRow.querySelector('button');
+      slSw.addEventListener('click', () => {
+        const on = !slSw.classList.contains('active');
+        slSw.classList.toggle('active', on);
+        localStorage.setItem('eclipse_status_lyrics', on ? '1' : '0');
+        window.dispatchEvent(new Event('eclipse:lyrics'));
+      });
+      addPlaybackRow(slRow);
+      const ovOn = localStorage.getItem('eclipse_di_overlay') === 'on';
+      const ovRow = document.createElement('div');
+      ovRow.className = 'setting-item';
+      ovRow.dataset.setting = 'di-overlay';
+      ovRow.innerHTML = `
+        <div class="setting-item-top" style="align-items: center;">
+          <div style="display: flex; flex-direction: column; gap: 2px;">
+            <span class="setting-name" data-i18n>Island over other apps</span>
+            <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n>The song around the camera while you use other apps. Works on every phone. A new song opens it, a tap shows the buttons.</span>
+            <button class="btn-pill-primary overlay-fix" type="button" style="align-self: flex-start; margin-top: 6px; min-height: 44px; display: none;" data-i18n>Allow display over other apps</button>
+          </div>
+          <button class="effect-switch-btn${ovOn ? ' active' : ''}" type="button" aria-label="Island over other apps" data-i18n-attr="aria-label"><span class="thumb"></span></button>
+        </div>`;
+      const ovSw = ovRow.querySelector('.effect-switch-btn');
+      const ovFix = ovRow.querySelector('.overlay-fix');
+      const overlay = window.EclipseIsland && window.EclipseIsland.overlay;
+      const showOverlay = () => {
+        ovSw.classList.toggle('active', overlay.enabled());
+        return overlay.allowed().then((ok) => { ovFix.style.display = overlay.enabled() && !ok ? '' : 'none'; return ok; });
+      };
+      if (overlay) {
+        ovSw.addEventListener('click', () => {
+          overlay.setEnabled(!overlay.enabled());
+          showOverlay().then((ok) => { if (overlay.enabled() && !ok) overlay.allow(); });
+        });
+        ovFix.addEventListener('click', () => overlay.allow());
+        // back from the phone's settings, or switched on from the island row
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) showOverlay(); });
+        window.addEventListener('eclipse:overlay', showOverlay);
+        showOverlay();
+      }
+      addPlaybackRow(ovRow);
+      const erRow = document.createElement('div');
+      erRow.className = 'setting-item';
+      erRow.dataset.setting = 'exit-report';
+      erRow.innerHTML = `
+        <div class="setting-item-top" style="align-items: center;">
+          <div style="display: flex; flex-direction: column; gap: 2px;">
+            <span class="setting-name" data-i18n>Crash &amp; exit report</span>
+            <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n>Copy recent abnormal app exit reasons (Android 11+).</span>
+          </div>
+          <button class="effect-switch-btn" type="button" aria-label="Copy crash report" data-i18n-attr="aria-label"><span class="thumb"></span></button>
+        </div>`;
+      erRow.querySelector('button').addEventListener('click', () => {
+        const text = (JSON.parse(localStorage.getItem('eclipse_exit_reports') || '[]')).join('\n') || 'No abnormal exits recorded.';
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(() => {});
+        if (window.EclipseCore && typeof window.EclipseCore.toast === 'function') window.EclipseCore.toast('Copied exit report');
+      });
+      addPlaybackRow(erRow);
+      const hrOn = localStorage.getItem('eclipse_high_refresh') !== '0';
+      const hrRow = document.createElement('div');
+      hrRow.className = 'setting-item';
+      hrRow.dataset.setting = 'high-refresh';
+      hrRow.innerHTML = `
+        <div class="setting-item-top" style="align-items: center;">
+          <div style="display: flex; flex-direction: column; gap: 2px;">
+            <span class="setting-name" data-i18n>High refresh rate (90/120 Hz)</span>
+            <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n>Prefer the highest display refresh rate supported by your screen.</span>
+          </div>
+          <button class="effect-switch-btn${hrOn ? ' active' : ''}" type="button" aria-label="High refresh rate" data-i18n-attr="aria-label"><span class="thumb"></span></button>
+        </div>`;
+      const hrSw = hrRow.querySelector('button');
+      hrSw.addEventListener('click', () => {
+        const on = !hrSw.classList.contains('active');
+        hrSw.classList.toggle('active', on);
+        localStorage.setItem('eclipse_high_refresh', on ? '1' : '0');
+        window.Capacitor?.Plugins?.MurielMedia?.setHighRefreshRate?.({ enabled: on }).catch(() => {});
+      });
+      addPlaybackRow(hrRow);
+    }
+    const isIos = window.Capacitor?.getPlatform?.() === 'ios';
+    const glOn = isIos ? localStorage.getItem('eclipse_gapless') === '1' : localStorage.getItem('eclipse_gapless') !== '0';
+    const glRow = document.createElement('div');
+    glRow.className = 'setting-item';
+    glRow.dataset.setting = 'gapless';
+    glRow.innerHTML = `
+      <div class="setting-item-top" style="align-items: center;">
+        <div style="display: flex; flex-direction: column; gap: 2px;">
+          <span class="setting-name" data-i18n>Gapless playback</span>
+          <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n>Preload the next track before the current one ends to minimize silence.</span>
+        </div>
+        <button class="effect-switch-btn${glOn ? ' active' : ''}" type="button" aria-label="Gapless playback" data-i18n-attr="aria-label"><span class="thumb"></span></button>
+      </div>`;
+    const glSw = glRow.querySelector('button');
+    glSw.addEventListener('click', () => {
+      const on = !glSw.classList.contains('active');
+      glSw.classList.toggle('active', on);
+      localStorage.setItem('eclipse_gapless', on ? '1' : '0');
+    });
+    addPlaybackRow(glRow);
+  }
   if (window.EclipseLiveActivity && trRow) {
     const la = window.EclipseLiveActivity;
     const row = document.createElement('div');
@@ -303,6 +457,25 @@
       if (!ok) row.querySelector('.la-hint').textContent = 'Turn on Live Activities for Eclipse in the iPhone Settings app first (needs iOS 16.2 or newer).';
     });
     addPlaybackRow(row);
+    const cmOn = localStorage.getItem('eclipse_di_compact_mode') === 'lyric';
+    const cmRow = document.createElement('div');
+    cmRow.className = 'setting-item';
+    cmRow.dataset.setting = 'di-compact-mode';
+    cmRow.innerHTML = `
+      <div class="setting-item-top" style="align-items: center;">
+        <div style="display: flex; flex-direction: column; gap: 2px;">
+          <span class="setting-name" data-i18n>Compact island: lyric line</span>
+          <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n>Show the current lyric line on the right side of the compact Dynamic Island instead of the waveform.</span>
+        </div>
+        <button class="effect-switch-btn${cmOn ? ' active' : ''}" type="button" aria-label="Compact island: lyric line" data-i18n-attr="aria-label"><span class="thumb"></span></button>
+      </div>`;
+    const cmSw = cmRow.querySelector('button');
+    cmSw.addEventListener('click', () => {
+      const on = !cmSw.classList.contains('active');
+      cmSw.classList.toggle('active', on);
+      localStorage.setItem('eclipse_di_compact_mode', on ? 'lyric' : 'wave');
+    });
+    addPlaybackRow(cmRow);
   }
 
   // Android: let Eclipse off battery optimization so the phone doesn't stop it in the background (media-controls.js)
@@ -327,6 +500,46 @@
     addPlaybackRow(row);
   }
 
+  const normalizeMiniPlayerStyle = (v) => (v === 'island' || v === 'both' ? v : 'bar');
+  const applyMiniPlayerStyle = (style) => {
+    const norm = normalizeMiniPlayerStyle(style);
+    try { localStorage.setItem('eclipse_mini_player_style', norm); } catch {}
+    document.documentElement.classList.toggle('emi-style-island', norm === 'island');
+    window.dispatchEvent(new CustomEvent('eclipse:mini-style', { detail: { style: norm } }));
+    return norm;
+  };
+  applyMiniPlayerStyle((() => { try { return localStorage.getItem('eclipse_mini_player_style'); } catch { return null; } })());
+
+  if (trRow && trRow.parentNode) {
+    const mpRow = document.createElement('div');
+    mpRow.className = 'setting-item';
+    mpRow.id = 'emi-style-setting';
+    mpRow.innerHTML =
+      '<div class="setting-item-top" style="flex-direction:column;align-items:stretch;gap:8px;">' +
+        '<span class="setting-name" data-i18n>In-app mini player</span>' +
+        '<div class="emi-style-btns">' +
+          '<button class="emi-style-opt" type="button" data-mini-style="bar" data-i18n>Bottom bar</button>' +
+          '<button class="emi-style-opt" type="button" data-mini-style="island" data-i18n>Top island</button>' +
+          '<button class="emi-style-opt" type="button" data-mini-style="both" data-i18n>Both</button>' +
+        '</div>' +
+      '</div>';
+    const syncStyleBtns = (cur) => {
+      mpRow.querySelectorAll('.emi-style-opt').forEach((b) => {
+        const on = b.getAttribute('data-mini-style') === cur;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+    };
+    mpRow.querySelectorAll('.emi-style-opt').forEach((b) => {
+      b.addEventListener('click', () => {
+        const next = applyMiniPlayerStyle(b.getAttribute('data-mini-style'));
+        syncStyleBtns(next);
+      });
+    });
+    syncStyleBtns(normalizeMiniPlayerStyle((() => { try { return localStorage.getItem('eclipse_mini_player_style'); } catch { return null; } })()));
+    addPlaybackRow(mpRow);
+  }
+
   // Android: the song in the island at the top of the screen, as an Android 16 live update (media-controls.js).
   // vivo's Origin Island and OPPO's Fluid Cloud only take music apps on their maker's list; a live update they take
   // from any app. Xiaomi's Super Island and Samsung's Now Bar show the playback notification already: no row there.
@@ -334,9 +547,9 @@
     const isl = window.EclipseIsland;
     isl.status().then((s) => {
       if (!s.vendor || s.vendor === 'xiaomi' || s.vendor === 'samsung' || (!s.supported && s.vendor !== 'vivo')) return;
-      const name = { vivo: 'Origin Island', oplus: 'Fluid Cloud' }[s.vendor] || 'Song in the status bar';
+      const name = { vivo: 'Origin Island', oplus: 'Fluid Cloud (Android 16)' }[s.vendor] || 'System Island (Android 16)';
       const about = {
-        vivo: 'The song in the Origin Island at the top of the screen. vivo’s music capsule only takes apps on vivo’s list, so Eclipse shows there as a live update.',
+        vivo: 'The song in the Origin Island at the top of the screen.',
         oplus: 'The song in Fluid Cloud at the top of the screen, as a live update.',
       }[s.vendor] || 'The song as a live update in the status bar.';
       const row = document.createElement('div');
@@ -355,19 +568,25 @@
       const sw = row.querySelector('.effect-switch-btn');
       const show = (st) => {
         if (!st.supported) {
-          // OriginOS 5 and older: no live updates yet
-          hint.textContent = 'Needs OriginOS 6 (Android 16). vivo’s own music capsule only takes apps on vivo’s list.';
+          // before OriginOS 5: no island
+          hint.textContent = 'Needs OriginOS 5 or later. On this phone, use “Island over other apps” instead.';
           sw.style.display = 'none';
           return;
         }
         const on = isl.enabled(st);
         sw.classList.toggle('active', on);
         let need = '';
+        fix.dataset.what = '';
         if (on && !st.notifications) { need = ' Allow Eclipse’s notifications for it.'; fix.textContent = 'Allow'; }
         else if (on && !st.promoted) {
           need = st.vendor === 'oplus' ? ' Turn on “Show Live Updates on Live Alerts” for Eclipse in the phone’s settings.'
             : ' Live updates are turned off for Eclipse in the phone’s settings.';
           fix.textContent = 'Settings';
+        }
+        if (on && st.refused && !isl.overlay.enabled()) {
+          need = ' This phone refused Eclipse there: it only lets in apps its maker chose. Eclipse’s own island works instead.';
+          fix.textContent = 'Use Eclipse’s island';
+          fix.dataset.what = 'overlay';
         }
         hint.textContent = about + need;
         fix.style.display = need ? '' : 'none';
@@ -379,7 +598,12 @@
         // turning it on asks for what's missing right away
         (on ? isl.allow() : isl.status()).then(show);
       });
-      fix.addEventListener('click', () => isl.allow().then(show));
+      fix.addEventListener('click', () => {
+        if (fix.dataset.what !== 'overlay') { isl.allow().then(show); return; }
+        isl.overlay.setEnabled(true);
+        window.dispatchEvent(new Event('eclipse:overlay'));
+        isl.overlay.allowed().then((ok) => { if (!ok) isl.overlay.allow(); refresh(); });
+      });
       document.addEventListener('visibilitychange', () => { if (!document.hidden) { refresh(); isl.refresh(); } });
       show(s);
       addPlaybackRow(row);
@@ -402,236 +626,6 @@
     window.EclipseCore.toast((window.EclipseI18n || { T: (x) => x, Tm: (x) => x }).Tm('Could not save to storage. Is your phone full?'), 'error');
   });
 })();
-
-
-  /* -----------------------------------------------------------
-     AUTO-PLAYLISTS & LIBRARY ONBOARDING HUB
-     ----------------------------------------------------------- */
-  let currentAutoType = 'favorites';
-
-  function updateAutoPlaylistCounts() {
-    try {
-      // 1. Liked count
-      const favList = window.favorites || [];
-      const favEl = document.getElementById('auto-count-liked');
-      if (favEl) favEl.textContent = favList.length + ' tracks';
-
-      // 2. Downloaded count
-      let downCount = 0;
-      if (window.downloadedTracks && Array.isArray(window.downloadedTracks)) {
-        downCount = window.downloadedTracks.length;
-      } else if (window.downloadsMap && typeof window.downloadsMap === 'object') {
-        downCount = Object.keys(window.downloadsMap).length;
-      }
-      const downEl = document.getElementById('auto-count-downloaded');
-      if (downEl) downEl.textContent = downCount + ' tracks';
-
-      // 3. Cached count
-      const cachedList = getCachedTracksList();
-      const cachedEl = document.getElementById('auto-count-cached');
-      if (cachedEl) cachedEl.textContent = cachedList.length + ' tracks';
-
-      // 4. Top 50 count
-      const topList = getTop50TracksList();
-      const topEl = document.getElementById('auto-count-top');
-      if (topEl) topEl.textContent = topList.length + ' tracks';
-
-      // Update empty state onboarding
-      updateLibraryEmptyState();
-    } catch (e) {
-      console.warn('[AutoHub] Update counts error:', e);
-    }
-  }
-
-  function getCachedTracksList() {
-    try {
-      const raw = localStorage.getItem('eclipse_cached_tracks');
-      if (!raw) return [];
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
-  }
-
-  function recordCachedTrack(track) {
-    if (!track || !track.id) return;
-    try {
-      let list = getCachedTracksList();
-      list = list.filter(t => t.id !== track.id);
-      list.unshift({
-        id: track.id,
-        title: track.title || 'Unknown Title',
-        artist: track.artist || 'Unknown Artist',
-        cover: track.cover || '',
-        duration: track.duration || 0,
-        cachedAt: Date.now()
-      });
-      if (list.length > 100) list = list.slice(0, 100);
-      localStorage.setItem('eclipse_cached_tracks', JSON.stringify(list));
-      updateAutoPlaylistCounts();
-    } catch (e) {
-      console.warn('[AutoHub] Record cached error:', e);
-    }
-  }
-
-  function getTop50TracksList() {
-    try {
-      const history = window.playHistory || [];
-      const countMap = {};
-      const trackMap = {};
-      for (const item of history) {
-        const id = item.id || (item.track && item.track.id);
-        if (!id) continue;
-        countMap[id] = (countMap[id] || 0) + 1;
-        if (!trackMap[id]) trackMap[id] = item.track || item;
-      }
-      return Object.keys(countMap)
-        .map(id => ({ track: trackMap[id], count: countMap[id] }))
-        .sort((a, b) => b.count - a.count)
-        .slice(0, 50)
-        .map(item => item.track);
-    } catch {
-      return [];
-    }
-  }
-
-  function switchAutoPlaylistView(type) {
-    currentAutoType = type;
-    document.querySelectorAll('.auto-hub-card').forEach(card => {
-      card.classList.toggle('active', card.dataset.autoType === type);
-    });
-
-    const titleEl = document.querySelector('#view-favorites .view-header h2');
-    const listContainer = document.getElementById('favorites-tracks-list');
-    if (!listContainer) return;
-
-    if (type === 'favorites') {
-      if (titleEl) titleEl.textContent = 'Liked Songs';
-      if (typeof window.renderFavoritesView === 'function') {
-        window.renderFavoritesView();
-      }
-    } else if (type === 'downloaded') {
-      if (titleEl) titleEl.textContent = 'Downloaded';
-      renderCustomTrackCollection(window.downloadedTracks || [], 'No downloaded tracks yet.');
-    } else if (type === 'cached') {
-      if (titleEl) titleEl.textContent = 'Cached Music';
-      renderCustomTrackCollection(getCachedTracksList(), 'No cached music yet. Songs you stream will be cached here.');
-    } else if (type === 'top') {
-      if (titleEl) titleEl.textContent = 'Top 50 Most Played';
-      renderCustomTrackCollection(getTop50TracksList(), 'Play more tracks to see your top listened songs here.');
-    }
-  }
-
-  function renderCustomTrackCollection(tracks, emptyMsg) {
-    const container = document.getElementById('favorites-tracks-list');
-    if (!container) return;
-    if (!tracks || tracks.length === 0) {
-      container.innerHTML = '<div class="empty-hint">' + emptyMsg + '</div>';
-      return;
-    }
-    if (typeof window.renderTrackListHtml === 'function') {
-      container.innerHTML = window.renderTrackListHtml(tracks);
-    } else {
-      container.innerHTML = '<div class="empty-hint">' + tracks.length + ' tracks available.</div>';
-    }
-  }
-
-  function updateLibraryEmptyState() {
-    const favList = window.favorites || [];
-    const downCount = (window.downloadedTracks || []).length;
-    const cachedCount = getCachedTracksList().length;
-    const isTotallyEmpty = (favList.length === 0 && downCount === 0 && cachedCount === 0);
-
-    let onboardingEl = document.getElementById('library-onboarding-hub');
-    const container = document.getElementById('view-favorites');
-    if (!container) return;
-
-    if (isTotallyEmpty) {
-      if (!onboardingEl) {
-        onboardingEl = document.createElement('div');
-        onboardingEl.id = 'library-onboarding-hub';
-        onboardingEl.className = 'library-onboarding-card';
-        onboardingEl.innerHTML = `
-          <div class="onboarding-badge">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
-            </svg>
-            <span>Welcome to Eclipse</span>
-          </div>
-          <h3 class="onboarding-title">Your library is waiting</h3>
-          <p class="onboarding-desc">Discover hot trending songs, import your existing playlists, or listen to songs on your device.</p>
-          <div class="onboarding-actions">
-            <button class="onboarding-btn primary" id="btn-onboarding-explore">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="10"></circle>
-                <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" fill="currentColor"></polygon>
-              </svg>
-              <span>Explore Trending Songs</span>
-            </button>
-            <button class="onboarding-btn secondary" id="btn-onboarding-local">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
-              </svg>
-              <span>Scan Local Files</span>
-            </button>
-          </div>
-        `;
-        const tracksList = document.getElementById('favorites-tracks-list');
-        if (tracksList) {
-          container.insertBefore(onboardingEl, tracksList);
-        } else {
-          container.appendChild(onboardingEl);
-        }
-
-        document.getElementById('btn-onboarding-explore')?.addEventListener('click', () => {
-          if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Haptics) {
-            window.Capacitor.Plugins.Haptics.impact({ style: 'light' }).catch(() => {});
-          }
-          const navDiscover = document.getElementById('nav-discover');
-          if (navDiscover) navDiscover.click();
-        });
-
-        document.getElementById('btn-onboarding-local')?.addEventListener('click', () => {
-          if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Haptics) {
-            window.Capacitor.Plugins.Haptics.impact({ style: 'light' }).catch(() => {});
-          }
-          const navLocal = document.getElementById('nav-local');
-          if (navLocal) navLocal.click();
-        });
-      }
-    } else {
-      if (onboardingEl) onboardingEl.remove();
-    }
-  }
-
-  function initAutoPlaylists() {
-    const hub = document.getElementById('library-auto-hub');
-    if (!hub) return;
-    hub.addEventListener('click', (e) => {
-      const card = e.target.closest('.auto-hub-card');
-      if (!card) return;
-      const type = card.dataset.autoType;
-      if (type) {
-        if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Haptics) {
-          window.Capacitor.Plugins.Haptics.impact({ style: 'light' }).catch(() => {});
-        }
-        switchAutoPlaylistView(type);
-      }
-    });
-
-    updateAutoPlaylistCounts();
-  }
-
-  window.initAutoPlaylists = initAutoPlaylists;
-  window.updateAutoPlaylistCounts = updateAutoPlaylistCounts;
-  window.recordCachedTrack = recordCachedTrack;
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', initAutoPlaylists);
-  } else {
-    setTimeout(initAutoPlaylists, 200);
-  }
 
 
   /* -----------------------------------------------------------
@@ -659,27 +653,27 @@
 
       <!-- Hero Carousel -->
       <div class="home-hero-carousel" id="home-hero-carousel">
-        <div class="hero-slide-card" data-action="explore-trending">
+        <div class="hero-slide-card" data-list="trending">
           <img class="hero-slide-bg" src="https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=800&auto=format&fit=crop&q=80" alt="Trending">
           <div class="hero-slide-scrim"></div>
           <div class="hero-slide-content">
             <span class="hero-tag">Trending Now</span>
             <h3 class="hero-title">Global Hot 50</h3>
-            <span class="hero-subtitle">The most played tracks worldwide today</span>
+            <span class="hero-subtitle">The 50 most played songs worldwide</span>
           </div>
         </div>
 
-        <div class="hero-slide-card" data-action="explore-new">
-          <img class="hero-slide-bg" src="https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=800&auto=format&fit=crop&q=80" alt="New Releases">
+        <div class="hero-slide-card" data-list="hits">
+          <img class="hero-slide-bg" src="https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=800&auto=format&fit=crop&q=80" alt="Today's Hits">
           <div class="hero-slide-scrim"></div>
           <div class="hero-slide-content">
             <span class="hero-tag">Fresh Picks</span>
-            <h3 class="hero-title">New Releases</h3>
-            <span class="hero-subtitle">Latest singles, EPs & albums from top artists</span>
+            <h3 class="hero-title">Today's Hits</h3>
+            <span class="hero-subtitle">The new pop songs everyone is playing</span>
           </div>
         </div>
 
-        <div class="hero-slide-card" data-action="explore-chill">
+        <div class="hero-slide-card" data-list="lofi">
           <img class="hero-slide-bg" src="https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=800&auto=format&fit=crop&q=80" alt="Chill & Lo-Fi">
           <div class="hero-slide-scrim"></div>
           <div class="hero-slide-content">
@@ -705,14 +699,10 @@
         if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Haptics) {
           window.Capacitor.Plugins.Haptics.impact({ style: 'light' }).catch(() => {});
         }
-        chips.forEach(c => c.classList.remove('active'));
-        chip.classList.add('active');
+        // a mood opens its own page of songs, so "All" (this page) stays the marked one
         const mood = chip.dataset.mood;
-        const searchInput = document.getElementById('search-input');
-        if (searchInput && mood !== 'all') {
-          searchInput.value = mood + ' music';
-          searchInput.dispatchEvent(new Event('input', { bubbles: true }));
-        }
+        if (mood === 'all') chip.scrollIntoView({ block: 'nearest', inline: 'start', behavior: 'smooth' });
+        else window.openHomeList(mood, chip.textContent.trim());
       });
     });
 
@@ -723,14 +713,7 @@
         if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Haptics) {
           window.Capacitor.Plugins.Haptics.impact({ style: 'medium' }).catch(() => {});
         }
-        const action = slide.dataset.action;
-        const searchInput = document.getElementById('search-input');
-        if (searchInput) {
-          if (action === 'explore-trending') searchInput.value = 'trending';
-          else if (action === 'explore-new') searchInput.value = 'new releases';
-          else if (action === 'explore-chill') searchInput.value = 'lofi chill';
-          searchInput.dispatchEvent(new Event('input', { bubbles: true }));
-        }
+        window.openHomeList(slide.dataset.list, slide.querySelector('.hero-title').textContent.trim());
       });
     });
   }
@@ -757,12 +740,12 @@
     row.className = 'settings-row';
     row.innerHTML = `
       <div>
-        <div style="font-weight:600; font-size:14px; color:#fff;">Pure Black (AMOLED)</div>
-        <div style="font-size:12px; color:rgba(255,255,255,0.55); margin-top:2px;">Turn off background blur and use true #000000 black to save battery.</div>
+        <div style="font-weight:600; font-size:14px; color:var(--md-sys-color-on-surface, #fff);">Pure Black (AMOLED)</div>
+        <div style="font-size:12px; color:var(--md-sys-color-on-surface-variant, #aaa); margin-top:2px;">Turn off background blur and use true #000000 black to save battery.</div>
       </div>
-      <label class="switch" style="position:relative; display:inline-block; width:44px; height:24px;">
+      <label class="switch" style="position:relative; display:inline-block; flex-shrink:0; margin-left:12px; width:44px; height:24px;">
         <input type="checkbox" id="toggle-pure-black" style="opacity:0; width:0; height:0;">
-        <span class="slider round" style="position:absolute; cursor:pointer; inset:0; background:#333; border-radius:24px; transition:.3s;"></span>
+        <span class="slider round"></span>
       </label>
     `;
 
@@ -791,34 +774,6 @@
     document.addEventListener('DOMContentLoaded', injectPureBlackSetting);
   } else {
     setTimeout(injectPureBlackSetting, 400);
-  }
-
-
-  // Auto-record streamed track to Cached Auto-Playlist via MediaSession
-  try {
-    if (typeof MediaSession !== 'undefined' && MediaSession.prototype) {
-      const origMetadataDesc = Object.getOwnPropertyDescriptor(MediaSession.prototype, 'metadata');
-      if (origMetadataDesc && origMetadataDesc.set) {
-        const origSet = origMetadataDesc.set;
-        Object.defineProperty(MediaSession.prototype, 'metadata', {
-          set: function(val) {
-            if (val && val.title && typeof window.recordCachedTrack === 'function') {
-              window.recordCachedTrack({
-                id: (val.title + '-' + (val.artist || '')).toLowerCase().replace(/[^a-z0-9]/g, '-'),
-                title: val.title,
-                artist: val.artist || 'Unknown Artist',
-                cover: (val.artwork && val.artwork.length) ? val.artwork[0].src : ''
-              });
-            }
-            return origSet.call(this, val);
-          },
-          configurable: true,
-          enumerable: true
-        });
-      }
-    }
-  } catch (err) {
-    console.warn('[AutoCache] MediaSession hook error:', err);
   }
 
 

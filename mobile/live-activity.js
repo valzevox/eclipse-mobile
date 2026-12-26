@@ -37,7 +37,8 @@ module.exports = function liveActivity() {
     lastSync = Date.now();
     const t = core().state.currentTrack;
     const duration = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : Number(t && t.duration) || 0;
-    send('setPlayback', { playing: !a.paused && !a.ended, position: a.currentTime || 0, rate: a.playbackRate || 1, duration, shuffle: !!core().state.isShuffle });
+    const compactMode = localStorage.getItem('eclipse_di_compact_mode') === 'lyric' ? 'lyric' : 'wave';
+    send('setPlayback', { id: keyOf(t), playing: !a.paused && !a.ended, position: a.currentTime || 0, rate: a.playbackRate || 1, duration, shuffle: !!core().state.isShuffle, compactMode });
   }
 
   function hook() {
@@ -55,6 +56,11 @@ module.exports = function liveActivity() {
       else if (action === 'next') c.next();
       else if (action === 'prev') c.prev();
       else if (action === 'shuffle') c.toggleShuffle();
+      else if (action === 'seekBack10' && c.audio) c.audio.currentTime = Math.max(0, (c.audio.currentTime || 0) - 10);
+      else if (action === 'seekFwd10' && c.audio) {
+        const dur = Number.isFinite(c.audio.duration) && c.audio.duration > 0 ? c.audio.duration : Infinity;
+        c.audio.currentTime = Math.min(dur, (c.audio.currentTime || 0) + 10);
+      }
     });
     // the native clock drifts a little from the audio over a long song; line it up now and then
     a.addEventListener('timeupdate', () => { if (!a.paused && Date.now() - lastSync > 15000) sendPlayback(); });

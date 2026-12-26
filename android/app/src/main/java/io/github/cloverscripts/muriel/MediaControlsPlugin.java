@@ -85,10 +85,17 @@ public class MediaControlsPlugin extends Plugin {
     // do take from any app is an Android 16 "Live Update" (a promoted ongoing notification, which can't be a media
     // one), so while a song plays one is posted beside the playback notification. Elsewhere it is a chip in the
     // status bar. Xiaomi's Super Island and Samsung's Now Bar show the playback notification by themselves.
+    // vivo and iQOO read their own fields first (VivoIsland); a Live Update is only the next try there.
     static final String ISLAND_CHANNEL = "island";
     static final int ISLAND_ID = 7042;
     // several updates come together on a song change, and Android drops an app's posts beyond a few a second
     static final long ISLAND_DELAY_MS = 500;
+    // vivo's island: another channel, because an existing one can't be made more important
+    static final String VIVO_CHANNEL = "island_vivo";
+    // when vivo's answer to a notification is there to read
+    static final long VIVO_ANSWER_MS = 1500;
+    // OriginOS 5 (Android 15) brought the island
+    static final int VIVO_MIN_SDK = 35;
     // the phone's maker: "vivo" (iQOO too), "oplus" (OPPO, OnePlus, realme), "xiaomi" (Redmi, POCO), "samsung",
     // "honor" or "other"
     static final String VENDOR = vendor();
@@ -119,12 +126,18 @@ public class MediaControlsPlugin extends Plugin {
     static final String CUSTOM_REPEAT = "io.github.cloverscripts.muriel.REPEAT";
     private boolean shuffle;
     private String repeat = "off"; // "off", "all" (the playlist) or "one" (the song)
+    private String ticker = "";
+    private String lastTickerPosted = "";
+
+    static boolean tickerIsNew(String ticker, String lastPosted) {
+        return ticker != null && !ticker.isEmpty() && !ticker.equals(lastPosted);
+    }
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable releaseLater = this::releaseLocks;
     // the page's play state at the last update: the Live Update's clock runs from it
-    private boolean nowPlaying;
+    boolean nowPlaying;
     private long positionMs;
     private long positionAt;
     private float rate = 1f;
@@ -136,12 +149,26 @@ public class MediaControlsPlugin extends Plugin {
     private volatile Island islandWanted;
     private Island islandShown;
     private boolean islandChannel;
+    // vivo: the way being tried, first to last; each refusal goes one on (until the app starts again)
+    private static final int VIVO_BUTTONS = 0, VIVO_PLAIN = 1, VIVO_LIVE = 2;
+    private volatile int vivoWay = Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA ? VIVO_BUTTONS : VIVO_PLAIN;
+    // it took one: a later refusal is about too many at once, not about Eclipse
+    private volatile boolean vivoAccepted;
+    private int vivoOrder;
+    private final Runnable vivoAnswer = this::readVivoAnswer;
     private final Runnable islandPost = this::postIsland;
 
     @Override
     public void load() {
         instance = this;
         Context ctx = getContext();
+        // A Google session left in the WebView cookie jar by an earlier sign-in (before it was cleared after login)
+        // would ride along on every anonymous YouTube request the in-app server makes: see clearLoginCookieJar.
+        clearLoginCookieJar();
+        // Keep Capacitor's default cookie handler (CapacitorCookies installs the WebView CookieManager for every native
+        // request). Turning it off (a null default cookie handler) made YouTube refuse the official-audio stream on
+        // phones even signed out: the music video with its intro played and the lyrics ran ahead. Only the sign-in
+        // session must stay out of the jar, which clearLoginCookieJar() takes care of.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(CHANNEL, "Playback", NotificationManager.IMPORTANCE_LOW);
             channel.setDescription("The song that's playing, with play, pause and skip");
@@ -149,7 +176,7 @@ public class MediaControlsPlugin extends Plugin {
             ctx.getSystemService(NotificationManager.class).createNotificationChannel(channel);
         }
         // one left by an app that was stopped without cleaning up
-        try { ctx.getSystemService(NotificationManager.class).cancel(ISLAND_ID); } catch (Exception ignored) {}
+        try { cancelIsland(ctx.getSystemService(NotificationManager.class)); } catch (Exception ignored) {}
         session = new MediaSessionCompat(ctx, "Eclipse");
         session.setCallback(new MediaSessionCompat.Callback() {
             @Override public void onPlay() { start("play"); }
@@ -207,6 +234,7 @@ public class MediaControlsPlugin extends Plugin {
         rate = call.getFloat("rate", 1f);
         shuffle = Boolean.TRUE.equals(call.getBoolean("shuffle", false));
         repeat = call.getString("repeat", "off");
+        ticker = call.getString("ticker", "");
         if (!"all".equals(repeat) && !"one".equals(repeat)) repeat = "off";
         islandMode = call.getString("island", "auto");
         if (!"on".equals(islandMode) && !"off".equals(islandMode)) islandMode = "auto";
@@ -215,6 +243,7 @@ public class MediaControlsPlugin extends Plugin {
         if (!art.equals(artworkUrl)) {
             artworkUrl = art;
             artwork = null;
+            handler.post(() -> IslandOverlay.setArt(artwork));
             loadArtwork(art);
         }
         playing = nowPlaying || loading;
@@ -243,6 +272,21 @@ public class MediaControlsPlugin extends Plugin {
         call.resolve();
     }
 
+    // A music video is on screen: leaving the app keeps it in a small window (MainActivity)
+    @PluginMethod
+    public void videoPip(PluginCall call) {
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
+        if (getActivity() instanceof MainActivity) getActivity().runOnUiThread(() -> ((MainActivity) getActivity()).setVideoPip(on));
+        call.resolve();
+    }
+
+    // the page asks for it when nobody needs the caches (mobile/free-memory.js); the WebView listens for this call
+    @PluginMethod
+    public void trimMemory(PluginCall call) {
+        if (getActivity() != null) getActivity().runOnUiThread(() -> getActivity().getApplication().onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL));
+        call.resolve();
+    }
+
     @PluginMethod
     public void stop(PluginCall call) {
         shutdown();
@@ -260,9 +304,8 @@ public class MediaControlsPlugin extends Plugin {
     // islandState; with settings: false it only asks, and never opens Settings.
     @PluginMethod
     public void allowIsland(PluginCall call) {
-        // iQOO and vivo on Android 15 and older do not support Android 16 Live Updates.
-        // Do not request unnecessary notification permission for this feature.
-        if ("vivo".equals(VENDOR) && Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) {
+        // vivo and iQOO before OriginOS 5 have no island: no need to ask for notifications for it
+        if ("vivo".equals(VENDOR) && !islandSupported()) {
             call.resolve(islandState());
             return;
         }
@@ -306,7 +349,7 @@ public class MediaControlsPlugin extends Plugin {
     }
 
     private JSObject islandState() {
-        boolean supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA;
+        boolean supported = islandSupported();
         JSObject r = new JSObject();
         r.put("supported", supported);
         r.put("vendor", VENDOR);
@@ -316,7 +359,9 @@ public class MediaControlsPlugin extends Plugin {
         Context ctx = getContext();
         String pkgName = ctx != null ? ctx.getPackageName() : "";
         r.put("packageName", pkgName);
-        String flavor = (pkgName.contains("spotify") || pkgName.contains("vivo")) ? "vivo" : "standard";
+        String flavor = "com.valzevox.eclipsemobile".equals(pkgName)
+            ? "universal"
+            : ("com.spotify.music".equals(pkgName) ? "legacy-vivo" : "unknown");
         r.put("flavor", flavor);
         try {
             if (ctx != null) {
@@ -328,7 +373,10 @@ public class MediaControlsPlugin extends Plugin {
         } catch (Exception ignored) {}
         r.put("defaultOn", supported && "vivo".equals(VENDOR));
         r.put("notifications", notificationsOn());
-        r.put("promoted", supported && promotedOn());
+        // vivo's own fields don't need the switch for Live Updates
+        r.put("promoted", supported && (("vivo".equals(VENDOR) && vivoWay < VIVO_LIVE) || promotedOn()));
+        // vivo refused Eclipse's notification: only Eclipse's own island is left
+        r.put("refused", "vivo".equals(VENDOR) && vivoWay >= VIVO_LIVE);
         return r;
     }
 
@@ -447,181 +495,64 @@ public class MediaControlsPlugin extends Plugin {
     }
 
     private void verifyApkSecurity(Context context, java.io.File apkFile) throws Exception {
-        PackageManager pm = context.getPackageManager();
-        PackageInfo archiveInfo = pm.getPackageArchiveInfo(
-            apkFile.getAbsolutePath(),
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES
-        );
-        if (archiveInfo == null) {
-            throw new Exception("corrupt APK: getPackageArchiveInfo returned null");
-        }
+        AppUpdater.verifyApk(context, apkFile);
+    }
 
-        // 1. Package name must strictly match running application ID
-        String currentPackage = context.getPackageName();
-        if (!currentPackage.equals(archiveInfo.packageName)) {
-            throw new SecurityException("packageName mismatch: expected " + currentPackage + " but got " + archiveInfo.packageName);
-        }
+    // ---- App update (AppUpdater does the work; see the note there on background installer launches) ----
 
-        // 2. Strict versionCode upgrade: archiveInfo.versionCode > currentVersionCode
-        long currentVersionCode;
-        PackageInfo currentInfo = pm.getPackageInfo(
-            currentPackage,
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES
-        );
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            currentVersionCode = currentInfo.getLongVersionCode();
-            long newVersionCode = archiveInfo.getLongVersionCode();
-            if (newVersionCode <= currentVersionCode) {
-                throw new IllegalStateException("versionCode must be greater: target=" + newVersionCode + ", current=" + currentVersionCode);
-            }
-        } else {
-            currentVersionCode = currentInfo.versionCode;
-            int newVersionCode = archiveInfo.versionCode;
-            if (newVersionCode <= currentVersionCode) {
-                throw new IllegalStateException("versionCode must be greater: target=" + newVersionCode + ", current=" + currentVersionCode);
-            }
-        }
-
-        // 3. Signature verification: verify certificate identity against current app
-        boolean certMatched = false;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            SigningInfo currentSigning = currentInfo.signingInfo;
-            SigningInfo newSigning = archiveInfo.signingInfo;
-            if (currentSigning != null && newSigning != null) {
-                Signature[] currentSigs = currentSigning.hasMultipleSigners()
-                    ? currentSigning.getApkContentsSigners()
-                    : currentSigning.getSigningCertificateHistory();
-                Signature[] newSigs = newSigning.hasMultipleSigners()
-                    ? newSigning.getApkContentsSigners()
-                    : newSigning.getSigningCertificateHistory();
-                if (currentSigs != null && newSigs != null && currentSigs.length > 0 && newSigs.length > 0) {
-                    for (Signature cur : currentSigs) {
-                        for (Signature nw : newSigs) {
-                            if (cur.equals(nw)) {
-                                certMatched = true;
-                                break;
-                            }
-                        }
-                        if (certMatched) break;
-                    }
-                }
-            }
-        } else {
-            Signature[] currentSigs = currentInfo.signatures;
-            Signature[] newSigs = archiveInfo.signatures;
-            if (currentSigs != null && newSigs != null && currentSigs.length > 0 && newSigs.length > 0) {
-                for (Signature cur : currentSigs) {
-                    for (Signature nw : newSigs) {
-                        if (cur.equals(nw)) {
-                            certMatched = true;
-                            break;
-                        }
-                    }
-                    if (certMatched) break;
-                }
-            }
-        }
-        if (!certMatched) {
-            throw new SecurityException("signature mismatch: APK signing certificate does not match installed app");
-        }
+    private void bindUpdater() {
+        AppUpdater.setListener(state -> {
+            try { notifyListeners("updateState", JSObject.fromJSONObject(state)); } catch (Exception ignored) {}
+        });
     }
 
     @PluginMethod
-    public void downloadAndInstall(PluginCall call) {
-        String urlString = call.getString("url", "");
-        if (urlString == null || urlString.isEmpty()) {
-            call.reject("no url");
+    public void updateStatus(PluginCall call) {
+        bindUpdater();
+        try { call.resolve(JSObject.fromJSONObject(AppUpdater.status(getContext()))); }
+        catch (Exception e) { call.reject(String.valueOf(e.getMessage())); }
+    }
+
+    @PluginMethod
+    public void openInstallPermission(PluginCall call) {
+        try {
+            AppUpdater.openInstallPermissionSettings(getContext());
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("failed to open settings: " + e.getMessage());
+        }
+    }
+
+    // Legacy downloadAndInstall is intentionally removed so updates cannot bypass AppUpdater SHA-512 verification.
+
+    @PluginMethod
+    public void startUpdate(PluginCall call) {
+        String url = call.getString("url", "");
+        if (url == null || !url.startsWith("https://")) { call.reject("invalid url: https required"); return; }
+        String sha512 = call.getString("sha512", "");
+        if (sha512 == null || sha512.trim().isEmpty() || !AppUpdater.isValidSha512Base64(sha512)) {
+            call.reject("missing or invalid sha512");
             return;
         }
-
-        Context context = getContext();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            if (!context.getPackageManager().canRequestPackageInstalls()) {
-                Intent permIntent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.getPackageName()));
-                permIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                context.startActivity(permIntent);
-                call.reject("PERMISSION_NEEDED");
-                return;
-            }
+        Double size = call.getDouble("size", 0d);
+        if (size == null || size.isNaN() || size.isInfinite() || size.longValue() <= 0) {
+            call.reject("invalid size");
+            return;
         }
-        new Thread(() -> {
-            java.net.HttpURLConnection conn = null;
-            java.io.InputStream in = null;
-            java.io.FileOutputStream out = null;
-            java.io.File apkFile = null;
-            try {
-                java.net.URL url = new java.net.URL(urlString);
-                conn = (java.net.HttpURLConnection) url.openConnection();
-                conn.setConnectTimeout(15000);
-                conn.setReadTimeout(30000);
-                conn.setInstanceFollowRedirects(true);
-                conn.setRequestProperty("User-Agent", "Mozilla/5.0 Eclipse");
-                int code = conn.getResponseCode();
-                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
-                    String redirectUrl = conn.getHeaderField("Location");
-                    if (redirectUrl != null && !redirectUrl.isEmpty()) {
-                        conn.disconnect();
-                        url = new java.net.URL(redirectUrl);
-                        conn = (java.net.HttpURLConnection) url.openConnection();
-                        conn.setConnectTimeout(15000);
-                        conn.setReadTimeout(30000);
-                        conn.setRequestProperty("User-Agent", "Mozilla/5.0 Eclipse");
-                    }
-                }
-                in = conn.getInputStream();
-                long totalLength = conn.getContentLength();
-                java.io.File cacheDir = context.getCacheDir();
-                apkFile = new java.io.File(cacheDir, "update.apk");
-                if (apkFile.exists()) apkFile.delete();
-                out = new java.io.FileOutputStream(apkFile);
-                byte[] buf = new byte[8192];
-                int read;
-                long downloaded = 0;
-                long lastNotify = 0;
-                while ((read = in.read(buf)) != -1) {
-                    out.write(buf, 0, read);
-                    downloaded += read;
-                    long now = System.currentTimeMillis();
-                    if (now - lastNotify > 300) {
-                        lastNotify = now;
-                        JSObject progress = new JSObject();
-                        progress.put("downloaded", downloaded);
-                        progress.put("total", totalLength);
-                        progress.put("percent", totalLength > 0 ? (int)((downloaded * 100) / totalLength) : 0);
-                        notifyListeners("downloadProgress", progress);
-                    }
-                }
-                out.flush();
-                out.close();
-                out = null;
+        bindUpdater();
+        AppUpdater.start(getContext(), url, sha512.trim(), call.getString("version", "0"), size.longValue());
+        try { call.resolve(JSObject.fromJSONObject(AppUpdater.status(getContext()))); } catch (Exception e) { call.resolve(); }
+    }
 
-                // Enterprise verification gate before launching installer
-                verifyApkSecurity(context, apkFile);
-
-                JSObject finish = new JSObject();
-                finish.put("downloaded", downloaded);
-                finish.put("total", totalLength);
-                finish.put("percent", 100);
-                notifyListeners("downloadProgress", finish);
-
-                Uri apkUri = FileProvider.getUriForFile(context, context.getPackageName() + ".fileprovider", apkFile);
-                Intent intent = new Intent(Intent.ACTION_VIEW);
-                intent.setDataAndType(apkUri, "application/vnd.android.package-archive");
-                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                context.startActivity(intent);
-                call.resolve();
-            } catch (Exception e) {
-                if (apkFile != null && apkFile.exists()) {
-                    apkFile.delete();
-                }
-                call.reject("download failed: " + e.getMessage());
-            } finally {
-                try { if (in != null) in.close(); } catch (Exception ignored) {}
-                try { if (out != null) out.close(); } catch (Exception ignored) {}
-                if (conn != null) conn.disconnect();
-            }
-        }).start();
+    @PluginMethod
+    public void installUpdate(PluginCall call) {
+        try {
+            Context ctx = getActivity() != null ? getActivity() : getContext();
+            AppUpdater.install(ctx);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject(String.valueOf(e.getMessage()));
+        }
     }
 
     @PluginMethod
@@ -629,6 +560,11 @@ public class MediaControlsPlugin extends Plugin {
         String filePath = call.getString("filePath", "");
         if (filePath == null || filePath.isEmpty()) {
             call.reject("no filePath");
+            return;
+        }
+        String sha512 = call.getString("sha512", "");
+        if (sha512 == null || sha512.trim().isEmpty() || !AppUpdater.isValidSha512Base64(sha512)) {
+            call.reject("INTEGRITY_REQUIRED: use startUpdate with sha512");
             return;
         }
 
@@ -648,7 +584,12 @@ public class MediaControlsPlugin extends Plugin {
                 return;
             }
 
-            // Enterprise verification gate before launching installer
+            if (!sha512.trim().equals(AppUpdater.sha512Base64(file))) {
+                call.reject("sha512 mismatch");
+                return;
+            }
+
+            // Fail-closed APK metadata and signer verification gate before launching installer
             verifyApkSecurity(context, file);
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -673,7 +614,122 @@ public class MediaControlsPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void fetchWithCookie(PluginCall call) {
+        String urlStr = call.getString("url");
+        String method = call.getString("method", "POST");
+        String bodyStr = call.getString("body", "{}");
+        JSObject headersObj = call.getObject("headers", new JSObject());
+        // route: through RouteProxy (SoundCloud where its nearest servers are blocked); the body comes back as base64
+        final boolean route = Boolean.TRUE.equals(call.getBoolean("route", false));
+        if (urlStr == null || urlStr.isEmpty()) {
+            call.reject("Missing url");
+            return;
+        }
+        new Thread(() -> {
+            try {
+                okhttp3.OkHttpClient client = route ? routedClient() : new okhttp3.OkHttpClient.Builder()
+                        .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+                        .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+                        .build();
+                okhttp3.Request.Builder reqBuilder = new okhttp3.Request.Builder().url(urlStr);
+                if ("GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method)) {
+                    if ("HEAD".equalsIgnoreCase(method)) reqBuilder.head(); else reqBuilder.get();
+                } else {
+                    // OkHttp sends the body's own type, whatever the header says: a form must not go out as JSON
+                    String type = "application/json; charset=utf-8";
+                    java.util.Iterator<String> names = headersObj.keys();
+                    while (names.hasNext()) {
+                        String name = names.next();
+                        if ("content-type".equalsIgnoreCase(name)) type = headersObj.getString(name, type);
+                    }
+                    reqBuilder.post(okhttp3.RequestBody.create(bodyStr.getBytes(java.nio.charset.StandardCharsets.UTF_8), okhttp3.MediaType.parse(type)));
+                }
+                java.util.Iterator<String> keys = headersObj.keys();
+                while (keys.hasNext()) {
+                    String k = keys.next();
+                    String v = headersObj.getString(k);
+                    if (v != null) reqBuilder.header(k, v);
+                }
+                try (okhttp3.Response response = client.newCall(reqBuilder.build()).execute()) {
+                    int status = response.code();
+                    JSObject ret = new JSObject();
+                    ret.put("status", status);
+                    if (route) ret.put("bodyBase64", response.body() != null ? android.util.Base64.encodeToString(response.body().bytes(), android.util.Base64.NO_WRAP) : "");
+                    else ret.put("body", response.body() != null ? response.body().string() : "");
+                    ret.put("url", response.request().url().toString());
+                    JSObject respHeaders = new JSObject();
+                    for (String name : response.headers().names()) {
+                        if (!"set-cookie".equalsIgnoreCase(name)) respHeaders.put(name, response.header(name));
+                    }
+                    ret.put("headers", respHeaders);
+                    // Google rotates session cookies (__Secure-1PSIDTS…) on responses; ytm-auth stores them back
+                    com.getcapacitor.JSArray setCookies = new com.getcapacitor.JSArray();
+                    for (String sc : response.headers("Set-Cookie")) setCookies.put(sc);
+                    ret.put("setCookies", setCookies);
+                    call.resolve(ret);
+                }
+            } catch (Exception e) {
+                call.reject(e.getMessage(), e);
+            }
+        }).start();
+    }
+
+    private static okhttp3.OkHttpClient routedHttp;
+    private static int routedPort = 0;
+
+    // one client, so its connections are used again (a new one for every piece of a song took over a second each,
+    // and a client with another ProxySelector does not share them); redirects out of SoundCloud's own names do not go through the proxy
+    private static synchronized okhttp3.OkHttpClient routedClient() throws java.io.IOException {
+        final int port = RouteProxy.start();
+        if (routedHttp != null && routedPort == port) return routedHttp;
+        routedPort = port;
+        routedHttp = new okhttp3.OkHttpClient.Builder()
+                .connectTimeout(25, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(25, java.util.concurrent.TimeUnit.SECONDS)
+                .proxySelector(new java.net.ProxySelector() {
+            @Override
+            public java.util.List<java.net.Proxy> select(java.net.URI uri) {
+                boolean ours = "https".equals(uri.getScheme()) && RouteProxy.handles(uri.getHost());
+                return java.util.Collections.singletonList(ours
+                        ? new java.net.Proxy(java.net.Proxy.Type.HTTP, new java.net.InetSocketAddress("127.0.0.1", port))
+                        : java.net.Proxy.NO_PROXY);
+            }
+
+            @Override
+            public void connectFailed(java.net.URI uri, java.net.SocketAddress address, java.io.IOException e) {}
+        }).build();
+        return routedHttp;
+    }
+
+    // The sign-in page through RouteProxy: only SoundCloud's own names, only while the window is open.
+    private static void routeWebView(Runnable then) {
+        try {
+            if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.PROXY_OVERRIDE)
+                    && androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.PROXY_OVERRIDE_REVERSE_BYPASS)) {
+                androidx.webkit.ProxyConfig.Builder rules = new androidx.webkit.ProxyConfig.Builder()
+                        .addProxyRule("127.0.0.1:" + RouteProxy.start())
+                        .setReverseBypassEnabled(true); // the names below use the proxy, everything else does not
+                for (String d : RouteProxy.DOMAINS) rules.addBypassRule(d).addBypassRule("*." + d);
+                androidx.webkit.ProxyController.getInstance().setProxyOverride(rules.build(), Runnable::run, then);
+                return;
+            }
+        } catch (Exception ignored) {
+            // the ordinary way, with LoginNotice when it fails
+        }
+        then.run();
+    }
+
+    private static void unrouteWebView() {
+        try {
+            if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.PROXY_OVERRIDE)) {
+                androidx.webkit.ProxyController.getInstance().clearProxyOverride(Runnable::run, () -> {});
+            }
+        } catch (Exception ignored) {}
+    }
+
+    @PluginMethod
     public void openGoogleLogin(PluginCall call) {
+        final boolean freshSession = Boolean.TRUE.equals(call.getBoolean("freshSession", false));
         Activity activity = getActivity();
         if (activity == null || activity.isFinishing()) {
             call.reject("Activity is not available");
@@ -714,35 +770,44 @@ public class MediaControlsPlugin extends Plugin {
                 final boolean[] resolved = {false};
 
                 webView.setWebViewClient(new WebViewClient() {
+                    // Resolve only once Google has handed the session back to YouTube itself (not on
+                    // accounts.google.com / accounts.youtube.com, where the .youtube.com cookies are not
+                    // all set yet), and read the cookie jar for www.youtube.com so every auth cookie is there.
                     private void checkCookies(String url) {
-                        if (resolved[0]) return;
-                        String cookies = cookieManager.getCookie(url);
-                        if (cookies != null && (cookies.contains("SAPISID=") || cookies.contains("SID="))) {
-                            if (url.contains("music.youtube.com") || url.contains("youtube.com")) {
-                                resolved[0] = true;
-                                JSObject ret = new JSObject();
-                                ret.put("success", true);
-                                ret.put("cookie", cookies);
-
-                                String sapisid = "";
-                                String sid = "";
-                                String ssid = "";
-                                for (String part : cookies.split(";")) {
-                                    String trimmed = part.trim();
-                                    if (trimmed.startsWith("SAPISID=")) sapisid = trimmed.substring(8);
-                                    else if (trimmed.startsWith("SID=")) sid = trimmed.substring(4);
-                                    else if (trimmed.startsWith("SSID=")) ssid = trimmed.substring(5);
-                                }
-                                ret.put("sapisid", sapisid);
-                                ret.put("sid", sid);
-                                ret.put("ssid", ssid);
-
-                                if (loginDialog.isShowing()) {
-                                    loginDialog.dismiss();
-                                }
-                                call.resolve(ret);
-                            }
+                        if (resolved[0] || url == null) return;
+                        String host = "";
+                        try { host = Uri.parse(url).getHost(); } catch (Exception ignored) {}
+                        if (host == null) return;
+                        if (!(host.equals("music.youtube.com") || host.equals("www.youtube.com") || host.equals("m.youtube.com"))) return;
+                        String cookies = cookieManager.getCookie("https://www.youtube.com");
+                        String musicCookies = cookieManager.getCookie("https://music.youtube.com");
+                        if ((cookies == null || cookies.isEmpty()) && musicCookies != null) cookies = musicCookies;
+                        if (cookies == null) return;
+                        String sapisid = "";
+                        String sid = "";
+                        String ssid = "";
+                        for (String part : cookies.split(";")) {
+                            String trimmed = part.trim();
+                            if (trimmed.startsWith("SAPISID=")) sapisid = trimmed.substring(8);
+                            else if (trimmed.startsWith("SID=")) sid = trimmed.substring(4);
+                            else if (trimmed.startsWith("SSID=")) ssid = trimmed.substring(5);
                         }
+                        if (sapisid.isEmpty() || (sid.isEmpty() && !cookies.contains("__Secure-3PSID="))) return;
+                        resolved[0] = true;
+                        cookieManager.flush();
+                        JSObject ret = new JSObject();
+                        ret.put("success", true);
+                        ret.put("cookie", cookies);
+                        ret.put("sapisid", sapisid);
+                        ret.put("sid", sid);
+                        ret.put("ssid", ssid);
+                        if (loginDialog.isShowing()) {
+                            loginDialog.dismiss();
+                        }
+                        // the cookie is handed to the server, which keeps its own copy per account and signs its
+                        // requests itself; the jar must not keep it (see clearLoginCookieJar)
+                        clearLoginCookieJar();
+                        call.resolve(ret);
                     }
 
                     @Override
@@ -750,19 +815,12 @@ public class MediaControlsPlugin extends Plugin {
                         super.onPageFinished(view, url);
                         checkCookies(url);
                     }
-
-                    @Override
-                    public void onLoadResource(WebView view, String url) {
-                        super.onLoadResource(view, url);
-                        if (url != null && (url.contains("youtube.com") || url.contains("music.youtube.com"))) {
-                            checkCookies(url);
-                        }
-                    }
                 });
 
                 loginDialog.setOnCancelListener(dialog -> {
                     if (!resolved[0]) {
                         resolved[0] = true;
+                        clearLoginCookieJar();
                         JSObject ret = new JSObject();
                         ret.put("success", false);
                         ret.put("cancelled", true);
@@ -775,11 +833,348 @@ public class MediaControlsPlugin extends Plugin {
                 loginDialog.show();
 
                 String loginUrl = "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F";
-                webView.loadUrl(loginUrl);
+                if (freshSession) {
+                    // Signing in with another account: without this the WebView still held the previous
+                    // Google session, so YouTube came back as the old account (or a mixed cookie jar).
+                    // Each saved Eclipse account keeps its own copy of its cookie, so nothing is lost.
+                    cookieManager.removeAllCookies(done -> {
+                        cookieManager.flush();
+                        webView.loadUrl(loginUrl);
+                    });
+                } else {
+                    webView.loadUrl(loginUrl);
+                }
             } catch (Exception ex) {
                 call.reject("Failed to open login dialog: " + ex.getMessage());
             }
         });
+    }
+
+    // SoundCloud sign-in (Accounts page): soundcloud.com's own login page in a WebView; once it leaves the
+    // oauth_token cookie, that token goes back to the page (which hands it to the in-app server) and the
+    // jar is emptied again, like the Google login (see clearLoginCookieJar). That token lives one hour; the
+    // oauth_refresh_token cookie next to it is what the in-app server gets new ones with (sc-account.js).
+    @PluginMethod
+    public void openSoundcloudLogin(PluginCall call) {
+        Activity activity = getActivity();
+        if (activity == null || activity.isFinishing()) {
+            call.reject("Activity is not available");
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            try {
+                Dialog loginDialog = new Dialog(activity, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen);
+                FrameLayout layout = new FrameLayout(activity);
+                WebView webView = new WebView(activity);
+                webView.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                WebSettings ws = webView.getSettings();
+                ws.setJavaScriptEnabled(true);
+                ws.setDomStorageEnabled(true);
+                ws.setDatabaseEnabled(true);
+                // "Continue with Google / Facebook / Apple" opens a popup: without its own window it stayed white
+                ws.setSupportMultipleWindows(true);
+                ws.setJavaScriptCanOpenWindowsAutomatically(true);
+                // same clean Chrome agent as the Google login: "Continue with Google" refuses embedded WebViews
+                ws.setUserAgentString(ws.getUserAgentString().replace("; wv", "").replaceAll("Version\\/[0-9.]+\\s", ""));
+                CookieManager cm = CookieManager.getInstance();
+                cm.setAcceptCookie(true);
+                cm.setAcceptThirdPartyCookies(webView, true);
+                final boolean[] resolved = {false};
+                final Handler poll = new Handler(Looper.getMainLooper());
+
+                // a spinner while the page loads, and a reason with "Try again" when the network blocks SoundCloud
+                final LoginNotice notice = new LoginNotice(activity, webView,
+                        call.getString("blocked", "SoundCloud can't be reached on this network. Some internet providers block it. Switch to another network or turn on a VPN, then try again."),
+                        call.getString("retry", "Try again"),
+                        call.getString("close", "Close"),
+                        () -> webView.loadUrl("https://soundcloud.com/signin"),
+                        loginDialog::cancel);
+
+                final int[] refreshWaits = {0};
+                final Runnable[] check = new Runnable[1];
+                check[0] = () -> {
+                    if (resolved[0]) return;
+                    // the phone site (m.soundcloud.com) may keep its own copy of the cookie
+                    String cookies = cm.getCookie("https://soundcloud.com");
+                    String mobileCookies = cm.getCookie("https://m.soundcloud.com");
+                    if (mobileCookies != null) cookies = (cookies == null ? "" : cookies + "; ") + mobileCookies;
+                    String token = "";
+                    String refresh = "";
+                    if (cookies != null) {
+                        for (String part : cookies.split(";")) {
+                            String t = part.trim();
+                            if (t.startsWith("oauth_token=")) token = t.substring(12);
+                            if (t.startsWith("oauth_refresh_token=")) refresh = t.substring(20);
+                        }
+                    }
+                    // the two cookies may not be set in the same moment; without the second one after 5 s go on
+                    if (token.isEmpty() || (refresh.isEmpty() && refreshWaits[0]++ < 5)) {
+                        poll.postDelayed(check[0], 1000);
+                        return;
+                    }
+                    resolved[0] = true;
+                    JSObject ret = new JSObject();
+                    ret.put("success", true);
+                    ret.put("token", token);
+                    ret.put("refresh", refresh);
+                    if (loginDialog.isShowing()) loginDialog.dismiss();
+                    clearLoginCookieJar();
+                    call.resolve(ret);
+                };
+
+                webView.setWebViewClient(new WebViewClient() {
+                    @Override
+                    public void onPageFinished(WebView view, String url) {
+                        super.onPageFinished(view, url);
+                        notice.pageFinished();
+                        poll.removeCallbacks(check[0]);
+                        check[0].run();
+                    }
+
+                    @Override
+                    public void onPageCommitVisible(WebView view, String url) {
+                        super.onPageCommitVisible(view, url);
+                        notice.pageVisible();
+                    }
+
+                    @Override
+                    public void onReceivedError(WebView view, WebResourceRequest request, android.webkit.WebResourceError error) {
+                        super.onReceivedError(view, request, error);
+                        if (request.isForMainFrame()) notice.unreachable();
+                    }
+                });
+                loginDialog.setOnCancelListener(dialog -> {
+                    poll.removeCallbacks(check[0]);
+                    if (!resolved[0]) {
+                        resolved[0] = true;
+                        clearLoginCookieJar();
+                        JSObject ret = new JSObject();
+                        ret.put("success", false);
+                        ret.put("cancelled", true);
+                        ret.put("unreachable", notice.isFailed());
+                        call.resolve(ret);
+                    }
+                });
+                loginDialog.setOnDismissListener(dialog -> {
+                    poll.removeCallbacks(check[0]);
+                    notice.close();
+                    unrouteWebView();
+                    try { webView.destroy(); } catch (Exception ignored) {}
+                });
+                final String popupUa = ws.getUserAgentString();
+                webView.setWebChromeClient(new android.webkit.WebChromeClient() {
+                    @Override
+                    public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, android.os.Message resultMsg) {
+                        WebView popup = new WebView(activity);
+                        popup.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                        WebSettings ps = popup.getSettings();
+                        ps.setJavaScriptEnabled(true);
+                        ps.setDomStorageEnabled(true);
+                        ps.setSupportMultipleWindows(true);
+                        ps.setJavaScriptCanOpenWindowsAutomatically(true);
+                        ps.setUserAgentString(popupUa);
+                        cm.setAcceptThirdPartyCookies(popup, true);
+                        popup.setWebViewClient(new WebViewClient() {
+                            @Override
+                            public void onPageFinished(WebView v, String url) {
+                                super.onPageFinished(v, url);
+                                poll.removeCallbacks(check[0]);
+                                check[0].run();
+                            }
+                        });
+                        popup.setWebChromeClient(new android.webkit.WebChromeClient() {
+                            @Override
+                            public void onCloseWindow(WebView window) {
+                                layout.removeView(window);
+                                window.destroy();
+                            }
+                        });
+                        layout.addView(popup);
+                        WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;
+                        transport.setWebView(popup);
+                        resultMsg.sendToTarget();
+                        return true;
+                    }
+                });
+                // Back closes an open popup first, then the login
+                loginDialog.setOnKeyListener((dlg, keyCode, event) -> {
+                    if (keyCode == android.view.KeyEvent.KEYCODE_BACK && event.getAction() == android.view.KeyEvent.ACTION_UP && layout.getChildCount() > 1) {
+                        android.view.View top = layout.getChildAt(layout.getChildCount() - 1);
+                        layout.removeView(top);
+                        if (top instanceof WebView) ((WebView) top).destroy();
+                        return true;
+                    }
+                    return false;
+                });
+                layout.addView(webView);
+                // above the page and its popups, and not one of layout's children: Back counts those as popups
+                FrameLayout root = new FrameLayout(activity);
+                root.addView(layout);
+                root.addView(notice.view());
+                loginDialog.setContentView(root);
+                loginDialog.show();
+                // a Google session left from another sign-in must not decide which account this is
+                cm.removeAllCookies(done -> {
+                    cm.flush();
+                    routeWebView(() -> { if (loginDialog.isShowing()) notice.open(); });
+                });
+            } catch (Exception ex) {
+                call.reject("Failed to open login dialog: " + ex.getMessage());
+            }
+        });
+    }
+
+    // Spotify sign-in (Accounts page), the official way: the user's own Client ID, PKCE. Opens the authorize page
+    // in the app; when Spotify sends the browser to the redirect address (http://127.0.0.1:<port>/..., nothing
+    // listens there), that address is caught before it loads and handed back with its ?code=. The in-app server
+    // swaps the code for tokens. The cookie jar is emptied afterwards.
+    @PluginMethod
+    public void openSpotifyLogin(PluginCall call) {
+        // no authUrl = web session: sign in on accounts.spotify.com, then hand back the sp_dc cookie of open.spotify.com
+        final boolean webMode = call.getString("authUrl", "").isEmpty();
+        final String authUrl = webMode ? "https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2F" : call.getString("authUrl", "");
+        final String redirect = webMode ? "http://127.0.0.1:0/none" : call.getString("redirect", "");
+        if (!authUrl.startsWith("https://accounts.spotify.com/") || !redirect.startsWith("http://127.0.0.1:")) {
+            call.reject("Bad Spotify sign-in address");
+            return;
+        }
+        Activity activity = getActivity();
+        if (activity == null || activity.isFinishing()) {
+            call.reject("Activity is not available");
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            try {
+                Dialog loginDialog = new Dialog(activity, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen);
+                FrameLayout layout = new FrameLayout(activity);
+                WebView webView = new WebView(activity);
+                webView.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                WebSettings ws = webView.getSettings();
+                ws.setJavaScriptEnabled(true);
+                ws.setDomStorageEnabled(true);
+                ws.setSupportMultipleWindows(true);
+                ws.setJavaScriptCanOpenWindowsAutomatically(true);
+                ws.setUserAgentString(ws.getUserAgentString().replace("; wv", "").replaceAll("Version\\/[0-9.]+\\s", ""));
+                CookieManager cm = CookieManager.getInstance();
+                cm.setAcceptCookie(true);
+                cm.setAcceptThirdPartyCookies(webView, true);
+                final boolean[] resolved = {false};
+
+                final java.util.function.Function<String, Boolean> catchRedirect = (url) -> {
+                    if (url == null || !url.startsWith(redirect)) return false;
+                    if (!resolved[0]) {
+                        resolved[0] = true;
+                        JSObject ret = new JSObject();
+                        ret.put("success", true);
+                        ret.put("url", url);
+                        if (loginDialog.isShowing()) loginDialog.dismiss();
+                        clearLoginCookieJar();
+                        call.resolve(ret);
+                    }
+                    return true;
+                };
+                WebViewClient client = new WebViewClient() {
+                    @Override
+                    public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest request) {
+                        return catchRedirect.apply(request.getUrl().toString());
+                    }
+                    @Override
+                    public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                        if (catchRedirect.apply(url)) { view.stopLoading(); return; }
+                        super.onPageStarted(view, url, favicon);
+                    }
+                    @Override
+                    public void onPageFinished(WebView view, String url) {
+                        super.onPageFinished(view, url);
+                        if (!webMode || resolved[0] || url == null || !url.startsWith("https://open.spotify.com")) return;
+                        String sp = null;
+                        String all = cm.getCookie("https://open.spotify.com");
+                        if (all != null) for (String part : all.split(";")) {
+                            String kv = part.trim();
+                            if (kv.startsWith("sp_dc=")) sp = kv.substring(6);
+                        }
+                        if (sp == null || sp.length() < 20) return;
+                        resolved[0] = true;
+                        JSObject ret = new JSObject();
+                        ret.put("success", true);
+                        ret.put("cookie", sp);
+                        if (loginDialog.isShowing()) loginDialog.dismiss();
+                        clearLoginCookieJar();
+                        call.resolve(ret);
+                    }
+                };
+                webView.setWebViewClient(client);
+                webView.setWebChromeClient(new android.webkit.WebChromeClient() {
+                    @Override
+                    public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, android.os.Message resultMsg) {
+                        WebView popup = new WebView(activity);
+                        popup.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                        WebSettings ps = popup.getSettings();
+                        ps.setJavaScriptEnabled(true);
+                        ps.setDomStorageEnabled(true);
+                        ps.setSupportMultipleWindows(true);
+                        ps.setJavaScriptCanOpenWindowsAutomatically(true);
+                        ps.setUserAgentString(ws.getUserAgentString());
+                        cm.setAcceptThirdPartyCookies(popup, true);
+                        popup.setWebViewClient(client);
+                        popup.setWebChromeClient(new android.webkit.WebChromeClient() {
+                            @Override
+                            public void onCloseWindow(WebView window) {
+                                layout.removeView(window);
+                                window.destroy();
+                            }
+                        });
+                        layout.addView(popup);
+                        WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;
+                        transport.setWebView(popup);
+                        resultMsg.sendToTarget();
+                        return true;
+                    }
+                });
+                loginDialog.setOnKeyListener((dlg, keyCode, event) -> {
+                    if (keyCode == android.view.KeyEvent.KEYCODE_BACK && event.getAction() == android.view.KeyEvent.ACTION_UP && layout.getChildCount() > 1) {
+                        android.view.View top = layout.getChildAt(layout.getChildCount() - 1);
+                        layout.removeView(top);
+                        if (top instanceof WebView) ((WebView) top).destroy();
+                        return true;
+                    }
+                    return false;
+                });
+                loginDialog.setOnCancelListener(dialog -> {
+                    if (!resolved[0]) {
+                        resolved[0] = true;
+                        clearLoginCookieJar();
+                        JSObject ret = new JSObject();
+                        ret.put("success", false);
+                        ret.put("cancelled", true);
+                        call.resolve(ret);
+                    }
+                });
+                loginDialog.setOnDismissListener(dialog -> { try { webView.destroy(); } catch (Exception ignored) {} });
+                layout.addView(webView);
+                loginDialog.setContentView(layout);
+                loginDialog.show();
+                cm.removeAllCookies(done -> {
+                    cm.flush();
+                    webView.loadUrl(authUrl);
+                });
+            } catch (Exception ex) {
+                call.reject("Failed to open login dialog: " + ex.getMessage());
+            }
+        });
+    }
+
+    // Capacitor's CapacitorCookies plugin installs the WebView CookieManager as the default java.net cookie handler,
+    // so every native request (CapacitorHttp, which the in-app server's https shim uses) carries the WebView's cookies.
+    // A Google sign-in left in the jar made all of the server's anonymous YouTube / YouTube Music calls half signed in
+    // (cookies without the SAPISIDHASH header): the official-audio lookup failed, the music video with its intro
+    // played and the lyrics ran ahead, and other fixed bugs came back only after signing in. Signed-in calls send
+    // the saved account cookie themselves (ytm-auth.js), so the jar is never needed after the login dialog.
+    private static void clearLoginCookieJar() {
+        try {
+            CookieManager cm = CookieManager.getInstance();
+            cm.removeAllCookies(done -> cm.flush());
+        } catch (Exception ignored) {}
     }
 
     private boolean unrestricted() {
@@ -839,6 +1234,8 @@ public class MediaControlsPlugin extends Plugin {
             try { ctx.getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, notification); } catch (Exception ignored) {}
         }
         scheduleIsland();
+        requestTileUpdate(getContext());
+        EclipseWidgetProvider.updateAll(getContext(), title, artist, nowPlaying, artwork);
     }
 
     // tapping a notification opens the app
@@ -848,6 +1245,8 @@ public class MediaControlsPlugin extends Plugin {
     }
 
     private Notification buildNotification(Context ctx) {
+        boolean fresh = tickerIsNew(ticker, lastTickerPosted);
+        lastTickerPosted = ticker == null ? "" : ticker;
         NotificationCompat.Builder b = new NotificationCompat.Builder(ctx, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat_eclipse)
                 .setContentTitle(title)
@@ -856,21 +1255,21 @@ public class MediaControlsPlugin extends Plugin {
                 .setContentIntent(openApp(ctx))
                 .setDeleteIntent(PlaybackService.intent(ctx, PlaybackService.ACTION_DISMISS, 4))
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .setOnlyAlertOnce(true)
+                .setOnlyAlertOnce(!fresh)
                 .setShowWhen(false)
                 .setSilent(true)
                 .setOngoing(playing)
+                .setTicker(ticker.isEmpty() ? null : ticker)
                 // Android 12 and older draw these buttons themselves; newer versions use the session's
-                .addAction(shuffle ? R.drawable.ic_shuffle_on : R.drawable.ic_shuffle_off, shuffle ? "Shuffle on" : "Shuffle off",
-                        PlaybackService.intent(ctx, PlaybackService.ACTION_SHUFFLE, 5))
                 .addAction(android.R.drawable.ic_media_previous, "Previous", PlaybackService.intent(ctx, PlaybackService.ACTION_PREV, 1))
+                .addAction(android.R.drawable.ic_media_rew, "-10s", PlaybackService.intent(ctx, PlaybackService.ACTION_SEEK_BACK_10, 5))
                 .addAction(playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play, playing ? "Pause" : "Play",
                         PlaybackService.intent(ctx, PlaybackService.ACTION_TOGGLE, 2))
+                .addAction(android.R.drawable.ic_media_ff, "+10s", PlaybackService.intent(ctx, PlaybackService.ACTION_SEEK_FWD_10, 6))
                 .addAction(android.R.drawable.ic_media_next, "Next", PlaybackService.intent(ctx, PlaybackService.ACTION_NEXT, 3))
-                .addAction(repeatIcon(), repeatLabel(), PlaybackService.intent(ctx, PlaybackService.ACTION_REPEAT, 6))
                 .setStyle(new androidx.media.app.NotificationCompat.MediaStyle()
                         .setMediaSession(session.getSessionToken())
-                        .setShowActionsInCompactView(1, 2, 3));
+                        .setShowActionsInCompactView(0, 2, 4));
         return b.build();
     }
 
@@ -885,40 +1284,49 @@ public class MediaControlsPlugin extends Plugin {
         final long clockBase;
         // then it removes itself, in case the app is gone without taking it away
         final long expires;
+        final boolean isPlaying;
 
-        Island(String title, String artist, Bitmap art, String shortText, long clockBase, long expires) {
+        Island(String title, String artist, Bitmap art, String shortText, long clockBase, long expires, boolean isPlaying) {
             this.title = title;
             this.artist = artist;
             this.art = art;
             this.shortText = shortText;
             this.clockBase = clockBase;
             this.expires = expires;
+            this.isPlaying = isPlaying;
         }
 
         boolean looksLike(Island o) {
             return o != null && title.equals(o.title) && artist.equals(o.artist) && art == o.art
                     && Objects.equals(shortText, o.shortText) && (clockBase == 0) == (o.clockBase == 0)
-                    && Math.abs(clockBase - o.clockBase) < 1500;
+                    && Math.abs(clockBase - o.clockBase) < 1500 && isPlaying == o.isPlaying;
         }
     }
 
+    private static boolean islandSupported() {
+        return Build.VERSION.SDK_INT >= ("vivo".equals(VENDOR) ? VIVO_MIN_SDK : Build.VERSION_CODES.BAKLAVA);
+    }
+
     private boolean islandOn() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) return false;
+        if (!islandSupported()) return false;
         return "on".equals(islandMode) || ("auto".equals(islandMode) && "vivo".equals(VENDOR));
     }
 
-    // while a song plays or the next one loads, with the setting on; null otherwise
+    // while a song is loaded (playing, loading, or paused), with the setting on; null otherwise
     private Island islandNow() {
-        // the music stopped: one that was swiped away may come back with the next
-        if (!playing) islandDismissed = false;
-        if (!playing || islandDismissed || !islandOn() || title.isEmpty()) return null;
+        // the song cleared or setting turned off: one that was swiped away may come back with the next
+        if (!islandOn() || title.isEmpty()) {
+            islandDismissed = false;
+            return null;
+        }
+        if (islandDismissed) return null;
         long now = System.currentTimeMillis();
         float speed = rate > 0.05f ? rate : 1f;
         long position = positionMs + (nowPlaying ? (long) ((now - positionAt) * speed) : 0);
         // at another speed than 1x the clock would run wrong
         long clockBase = nowPlaying && !ISLAND_SHOWS_TEXT && Math.abs(speed - 1f) < 0.01f ? positionAt - positionMs : 0;
         long left = nowPlaying && durationMs > 0 ? (long) (Math.max(0, durationMs - position) / speed) + 2 * 60_000 : 30 * 60_000;
-        return new Island(title, artist, artwork, ISLAND_SHOWS_TEXT ? title : null, clockBase, now + left);
+        return new Island(title, artist, artwork, ISLAND_SHOWS_TEXT ? title : null, clockBase, now + left, nowPlaying);
     }
 
     private synchronized void scheduleIsland() {
@@ -936,19 +1344,87 @@ public class MediaControlsPlugin extends Plugin {
         try {
             Island want = islandWanted;
             NotificationManager nm = getContext().getSystemService(NotificationManager.class);
-            if (want != null && !(notificationsOn() && promotedOn())) want = null;
+            boolean vivo = "vivo".equals(VENDOR) && vivoWay < VIVO_LIVE;
+            if (want != null && !(notificationsOn() && (vivo || promotedOn()))) want = null;
             if (want == null) {
-                if (islandShown != null) nm.cancel(ISLAND_ID);
+                if (islandShown != null) cancelIsland(nm);
                 islandShown = null;
                 return;
             }
             if (want.looksLike(islandShown) && want.expires <= islandShown.expires + 5000) return;
+            if (vivo) {
+                postVivo(nm, want);
+                return;
+            }
             ensureIslandChannel(nm);
             nm.notify(ISLAND_ID, buildIsland(getContext(), want));
             islandShown = want;
         } catch (Throwable ignored) {
             // a phone that is missing some of this: no island, everything else goes on
         }
+    }
+
+    private void cancelIsland(NotificationManager nm) {
+        handler.removeCallbacks(vivoAnswer);
+        nm.cancel(ISLAND_ID);
+        if ("vivo".equals(VENDOR)) nm.cancel(VivoIsland.TAG, ISLAND_ID);
+    }
+
+    private void postVivo(NotificationManager nm, Island s) {
+        Context ctx = getContext();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel channel = new NotificationChannel(VIVO_CHANNEL, "Now playing in the island", NotificationManager.IMPORTANCE_HIGH);
+            channel.setSound(null, null);
+            channel.enableVibration(false);
+            channel.enableLights(false);
+            channel.setShowBadge(false);
+            channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+            nm.createNotificationChannel(channel);
+        }
+        PendingIntent open = openApp(ctx);
+        // an empty text keeps it out of the island
+        String who = s.artist == null || s.artist.trim().isEmpty() ? "Eclipse" : s.artist;
+        Notification n = new NotificationCompat.Builder(ctx, VIVO_CHANNEL)
+                .setSmallIcon(R.drawable.ic_stat_eclipse)
+                .setContentTitle(s.title)
+                .setContentText(who)
+                .setContentIntent(open)
+                .setDeleteIntent(PlaybackService.intent(ctx, PlaybackService.ACTION_ISLAND_DISMISSED, 7))
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setShowWhen(false)
+                .setLocalOnly(true)
+                .setTimeoutAfter(Math.max(60_000, s.expires - System.currentTimeMillis()))
+                .addExtras(VivoIsland.extras(vivoWay == VIVO_BUTTONS ? VivoIsland.CARD_BUTTONS : VivoIsland.CARD_BASE,
+                        s.title, who, s.art, android.graphics.drawable.Icon.createWithResource(ctx, R.drawable.ic_stat_eclipse),
+                        s.isPlaying, ++vivoOrder, open,
+                        PlaybackService.intent(ctx, PlaybackService.ACTION_PREV, 1),
+                        PlaybackService.intent(ctx, PlaybackService.ACTION_TOGGLE, 2),
+                        PlaybackService.intent(ctx, PlaybackService.ACTION_NEXT, 3)))
+                .build();
+        nm.notify(VivoIsland.TAG, ISLAND_ID, n);
+        islandShown = s;
+        handler.removeCallbacks(vivoAnswer);
+        handler.postDelayed(vivoAnswer, VIVO_ANSWER_MS);
+    }
+
+    // On the main thread: did vivo take it? If not, what is left in the shade goes and the next way is tried.
+    private void readVivoAnswer() {
+        try {
+            if (islandShown == null || vivoWay >= VIVO_LIVE) return;
+            NotificationManager nm = getContext().getSystemService(NotificationManager.class);
+            if (!VivoIsland.refused(nm.getActiveNotifications(), ISLAND_ID)) {
+                vivoAccepted = true;
+                return;
+            }
+            cancelIsland(nm);
+            if (vivoAccepted) return;
+            islandShown = null;
+            vivoWay++;
+            if (vivoWay >= VIVO_LIVE) notifyListeners("islandRefused", new JSObject());
+            postIsland();
+        } catch (Throwable ignored) {}
     }
 
     private void ensureIslandChannel(NotificationManager nm) {
@@ -981,8 +1457,9 @@ public class MediaControlsPlugin extends Plugin {
                 .setLocalOnly(true)
                 .setRequestPromotedOngoing(true)
                 .setTimeoutAfter(Math.max(60_000, s.expires - System.currentTimeMillis()))
-                // only shown while playing, so the middle button is always "pause"
-                .addAction(android.R.drawable.ic_media_pause, "Pause", PlaybackService.intent(ctx, PlaybackService.ACTION_TOGGLE, 2))
+                .addAction(android.R.drawable.ic_media_previous, "Previous", PlaybackService.intent(ctx, PlaybackService.ACTION_PREV, 1))
+                .addAction(nowPlaying ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play, nowPlaying ? "Pause" : "Play",
+                        PlaybackService.intent(ctx, PlaybackService.ACTION_TOGGLE, 2))
                 .addAction(android.R.drawable.ic_media_next, "Next", PlaybackService.intent(ctx, PlaybackService.ACTION_NEXT, 3));
         if (s.shortText != null) b.setShortCriticalText(s.shortText);
         // the chip runs the clock itself; nothing is posted for it each second
@@ -998,6 +1475,8 @@ public class MediaControlsPlugin extends Plugin {
         if (shown != null && System.currentTimeMillis() >= shown.expires - 10_000) {
             // ran out while the music plays on (a song longer than it said): a new one
             scheduleIsland();
+        requestTileUpdate(getContext());
+        EclipseWidgetProvider.updateAll(getContext(), title, artist, nowPlaying, artwork);
             return;
         }
         // swiped away: Android asks apps not to post it again, so it stays away until the music stops
@@ -1021,6 +1500,7 @@ public class MediaControlsPlugin extends Plugin {
             Bitmap bitmap = download(url);
             if (bitmap == null || !url.equals(artworkUrl)) return;
             artwork = bitmap;
+            handler.post(() -> IslandOverlay.setArt(artwork));
             session.setMetadata(metadata());
             refreshNotification();
         });
@@ -1079,7 +1559,60 @@ public class MediaControlsPlugin extends Plugin {
         islandWanted = null;
         handler.removeCallbacks(islandPost);
         handler.post(islandPost);
-        try { ctx.getSystemService(NotificationManager.class).cancel(ISLAND_ID); } catch (Exception ignored) {}
+        try { cancelIsland(ctx.getSystemService(NotificationManager.class)); } catch (Exception ignored) {}
+        IslandOverlay.hide(ctx);
+    }
+
+    static void requestTileUpdate(Context ctx) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && ctx != null) {
+            try {
+                android.service.quicksettings.TileService.requestListeningState(
+                        ctx, new android.content.ComponentName(ctx, EclipseQuickTileService.class));
+            } catch (Exception ignored) {}
+        }
+    }
+
+    @PluginMethod
+    public void getOverlayInfo(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("sdk", Build.VERSION.SDK_INT);
+        ret.put("vendor", VENDOR);
+        ret.put("hasPermission", IslandOverlay.hasPermission(getContext()));
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void requestOverlayPermission(PluginCall call) {
+        IslandOverlay.requestPermission(getContext());
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void setHighRefreshRate(PluginCall call) {
+        boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", true));
+        Context ctx = getContext();
+        if (ctx != null) {
+            ctx.getSharedPreferences("eclipse_display", Context.MODE_PRIVATE)
+                    .edit().putBoolean("high_refresh", enabled).apply();
+        }
+        handler.post(() -> MainActivity.applyHighRefreshRate(getActivity()));
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void setOverlay(PluginCall call) {
+        boolean show = Boolean.TRUE.equals(call.getBoolean("show", false));
+        String t = call.getString("title", "");
+        String a = call.getString("artist", "");
+        boolean p = Boolean.TRUE.equals(call.getBoolean("playing", false));
+        handler.post(() -> {
+            if (show) {
+                IslandOverlay.show(getContext(), t, a, p);
+            } else {
+                IslandOverlay.hide(getContext());
+            }
+        });
+        call.resolve();
     }
 
     @Override
