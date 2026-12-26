@@ -1,0 +1,229 @@
+// test/dev-build-workflow.test.js
+// Regression tests for the dedicated .github/workflows/dev-build.yml workflow.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+
+const root = path.join(__dirname, '..');
+const wfPath = path.join(root, '.github', 'workflows', 'dev-build.yml');
+const wf = fs.readFileSync(wfPath, 'utf8').replace(/\r\n/g, '\n');
+
+function sliceJobs(text) {
+  const jobsStart = text.indexOf('\njobs:\n');
+  assert.ok(jobsStart >= 0, 'workflow must define jobs:');
+  const body = text.slice(jobsStart + '\njobs:\n'.length);
+  const lines = body.split('\n');
+  const jobs = {};
+  let current = null;
+  for (const line of lines) {
+    const m = line.match(/^  ([A-Za-z0-9_-]+):\s*$/);
+    if (m) {
+      current = m[1];
+      jobs[current] = [];
+      continue;
+    }
+    if (current) jobs[current].push(line);
+  }
+  return Object.fromEntries(Object.entries(jobs).map(([k, v]) => [k, v.join('\n')]));
+}
+
+function extractRunBlocks(text) {
+  const lines = text.split('\n');
+  const blocks = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(/^(\s*)run:\s*(.*)$/);
+    if (!m) continue;
+    const indent = m[1].length;
+    const rest = m[2].trim();
+    if (/^[|>][+-]?$/.test(rest)) {
+      const body = [];
+      let j = i + 1;
+      for (; j < lines.length; j++) {
+        const l = lines[j];
+        if (l.trim() === '') {
+          body.push('');
+          continue;
+        }
+        const lead = l.match(/^\s*/)[0].length;
+        if (lead <= indent) break;
+        body.push(l);
+      }
+      blocks.push(body.join('\n'));
+      i = j - 1;
+    } else {
+      blocks.push(rest);
+    }
+  }
+  return blocks;
+}
+
+test('dev-build.yml trigger is workflow_dispatch only, zero inputs, least-privilege permissions', () => {
+  assert.match(wf, /^on:\n  workflow_dispatch:\s*$/m);
+  assert.doesNotMatch(wf, /^\s+inputs:\s*$/m);
+  assert.doesNotMatch(wf, /^\s+push:\s*$/m);
+  assert.doesNotMatch(wf, /^\s+pull_request:\s*$/m);
+  assert.doesNotMatch(wf, /^\s+schedule:\s*$/m);
+  assert.doesNotMatch(wf, /^\s+workflow_call:\s*$/m);
+  assert.match(wf, /^permissions:\n  contents: read$/m);
+});
+
+test('dev-build.yml restricts all 4 jobs to refs/heads/dev and scopes mobile-signing strictly to build-apk', () => {
+  const jobs = sliceJobs(wf);
+  assert.deepEqual(Object.keys(jobs), ['preflight', 'build-apk', 'build-ipa', 'publish-dev-release']);
+
+  for (const [name, body] of Object.entries(jobs)) {
+    assert.match(
+      body,
+      /if:\s*github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/dev'/,
+      `job ${name} must require workflow_dispatch on refs/heads/dev`
+    );
+  }
+
+  assert.match(jobs['build-apk'], /needs:\s*\[preflight\]/);
+  assert.match(jobs['build-apk'], /environment:\s*mobile-signing/);
+  assert.match(jobs['build-apk'], /contents:\s*read/);
+  assert.doesNotMatch(jobs['build-apk'], /contents:\s*write/);
+
+  for (const name of ['preflight', 'build-ipa', 'publish-dev-release']) {
+    assert.doesNotMatch(jobs[name], /environment:/, `job ${name} must not attach any environment`);
+    assert.doesNotMatch(jobs[name], /secrets\./, `job ${name} must not reference any secrets`);
+  }
+
+  assert.match(jobs['build-ipa'], /needs:\s*\[preflight\]/);
+  assert.match(jobs['build-ipa'], /runs-on:\s*macos-15-intel/);
+  assert.match(jobs['publish-dev-release'], /needs:\s*\[preflight, build-apk, build-ipa\]/);
+  assert.match(jobs['publish-dev-release'], /contents:\s*write/);
+});
+
+test('dev-build.yml has zero ${{ }} interpolation inside run blocks and pins exact production certificate', () => {
+  for (const block of extractRunBlocks(wf)) {
+    assert.ok(!block.includes('${{'), `Unexpected direct expression inside run block:\n${block.slice(0, 200)}`);
+  }
+  const jobs = sliceJobs(wf);
+  assert.match(jobs['build-apk'], /EXPECTED_CERT_SHA256:\s*'37ea7fbe348fc87a44c3e00b604cbd5927457880abe28b76a6a3ccb91d076358'/);
+  assert.match(jobs['build-apk'], /COMPROMISED_CERT_SHA256:\s*'52780b5b45e7d663a74ca1ee31e4cffa1e2444fe6fd9448818a49a88f9c6f2a8'/);
+  assert.match(jobs['build-apk'], /CN=Android Debug/);
+  assert.match(jobs['build-apk'], /if:\s*always\(\)\n\s+run:\s*rm -f android\/eclipse-release\.jks/);
+  assert.match(jobs['build-apk'], /"\$\{APKSIGNER_TOOL\}" verify --verbose --print-certs/);
+});
+
+test('dev-build.yml validates unsigned IPA and never publishes stable tags or overwrites latest.json', () => {
+  const jobs = sliceJobs(wf);
+  const ipa = jobs['build-ipa'];
+  for (const required of [
+    'CODE_SIGNING_ALLOWED=NO',
+    'CODE_SIGNING_REQUIRED=NO',
+    'CODE_SIGN_IDENTITY=""',
+    'command -v codesign',
+    'codesign --verify --strict',
+    '_CodeSignature',
+    'embedded.mobileprovision',
+    'unzip -t',
+    'zipinfo -1',
+    'CFBundleIdentifier',
+    'CFBundleShortVersionString',
+    'CFBundleVersion',
+    'MinimumOSVersion',
+  ]) {
+    assert.ok(ipa.includes(required), `build-ipa missing ${required}`);
+  }
+
+  const pub = jobs['publish-dev-release'];
+  assert.match(pub, /tag_name:\s*dev-build/);
+  assert.match(pub, /name:\s*dev-build/);
+  assert.match(pub, /prerelease:\s*true/);
+  assert.match(pub, /make_latest:\s*'false'/);
+  assert.match(pub, /DEV_TAG:\s*'dev-build'/);
+  assert.match(pub, /\^v\[0-9\]\+\\\.\[0-9\]\+\\\.\[0-9\]\+\$/);
+  assert.match(pub, /dev-latest\.json/);
+  assert.match(pub, /dev-sidestore\.json/);
+  assert.match(pub, /\^latest\\\.json\$\|\^sidestore\\\.json\$/);
+  assert.match(pub, /git merge-base --is-ancestor "\$\{COMMIT_SHA\}" origin\/dev/);
+});
+
+test('dev-build.yml embedded manifest generator rejects forbidden files and emits separate dev manifests', () => {
+  const jobs = sliceJobs(wf);
+  const pub = jobs['publish-dev-release'];
+  const m = pub.match(/node - <<'EOF'\n([\s\S]*?)\n[ ]*EOF/);
+  assert.ok(m, 'publish-dev-release must contain Node manifest generator heredoc');
+  const script = m[1].replace(/^          /gm, '');
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'eclipse-dev-wf-'));
+  try {
+    const dir = path.join(tmp, 'dev-release-assets');
+    fs.mkdirSync(dir, { recursive: true });
+    // Symlink repo .github so require('./.github/sidestore-source.js') resolves when cwd is tmp
+    const ghLink = path.join(tmp, '.github');
+    fs.cpSync(path.join(root, '.github'), ghLink, { recursive: true });
+    const fakeApk = Buffer.from('FAKE-UNIVERSAL-APK-BYTES');
+    const fakeIpa = Buffer.from('FAKE-UNSIGNED-IPA-BYTES');
+    fs.writeFileSync(path.join(dir, 'Eclipse-dev-build.apk'), fakeApk);
+    fs.writeFileSync(path.join(dir, 'Eclipse.apk'), fakeApk);
+    fs.writeFileSync(path.join(dir, 'Eclipse-dev-build.ipa'), fakeIpa);
+    fs.writeFileSync(path.join(dir, 'Eclipse.ipa'), fakeIpa);
+
+    const outFile = path.join(tmp, 'gh_output');
+    fs.writeFileSync(outFile, '', 'utf8');
+    const run = spawnSync(process.execPath, ['-'], {
+      cwd: tmp,
+      input: script,
+      env: {
+        ...process.env,
+        REPO: 'valzevox/eclipse-mobile',
+        COMMIT_SHA: '18db2b4f1b575a165e4e1ffdee106995df9f07ac',
+        DEV_VERSION: '1.3.0',
+        DEV_CODE: '10300',
+        EXPECTED_MIN_OS: '16.2',
+        PINNED_CERT_SHA256: '37ea7fbe348fc87a44c3e00b604cbd5927457880abe28b76a6a3ccb91d076358',
+        GITHUB_OUTPUT: outFile,
+      },
+      encoding: 'utf8',
+    });
+    assert.equal(run.status, 0, `manifest script failed: ${run.stderr}`);
+    assert.ok(fs.existsSync(path.join(dir, 'dev-latest.json')));
+    assert.ok(fs.existsSync(path.join(dir, 'dev-sidestore.json')));
+    assert.ok(!fs.existsSync(path.join(dir, 'latest.json')));
+    assert.ok(!fs.existsSync(path.join(dir, 'sidestore.json')));
+
+    const devLatest = JSON.parse(fs.readFileSync(path.join(dir, 'dev-latest.json'), 'utf8'));
+    assert.equal(devLatest.channel, 'dev-build');
+    assert.equal(devLatest.prerelease, true);
+    assert.equal(devLatest.signerSha256, '37ea7fbe348fc87a44c3e00b604cbd5927457880abe28b76a6a3ccb91d076358');
+    assert.equal(devLatest.packages.universal.packageName, 'com.valzevox.eclipsemobile');
+    assert.equal(devLatest.packages.universal.size, fakeApk.length);
+    assert.ok(!('vivo' in devLatest.packages));
+
+    const devSide = JSON.parse(fs.readFileSync(path.join(dir, 'dev-sidestore.json'), 'utf8'));
+    assert.equal(devSide.apps[0].versions[0].buildVersion, '10300');
+    assert.equal(devSide.apps[0].versions[0].minOSVersion, '16.2');
+    assert.equal(devSide.apps[0].versions[0].size, fakeIpa.length);
+    assert.match(devSide.apps[0].downloadURL, /\/releases\/download\/dev-build\/Eclipse-dev-build\.ipa$/);
+
+    // Adding a forbidden legacy vivo APK must fail closed
+    fs.unlinkSync(path.join(dir, 'dev-latest.json'));
+    fs.unlinkSync(path.join(dir, 'dev-sidestore.json'));
+    fs.writeFileSync(path.join(dir, 'Eclipse-vivo.apk'), fakeApk);
+    const badRun = spawnSync(process.execPath, ['-'], {
+      cwd: tmp,
+      input: script,
+      env: {
+        ...process.env,
+        REPO: 'valzevox/eclipse-mobile',
+        COMMIT_SHA: '18db2b4f1b575a165e4e1ffdee106995df9f07ac',
+        DEV_VERSION: '1.3.0',
+        DEV_CODE: '10300',
+        EXPECTED_MIN_OS: '16.2',
+        PINNED_CERT_SHA256: '37ea7fbe348fc87a44c3e00b604cbd5927457880abe28b76a6a3ccb91d076358',
+        GITHUB_OUTPUT: outFile,
+      },
+      encoding: 'utf8',
+    });
+    assert.notEqual(badRun.status, 0);
+    assert.match(badRun.stderr, /Forbidden asset/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

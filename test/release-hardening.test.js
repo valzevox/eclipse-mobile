@@ -326,7 +326,7 @@ test('P0-A: .github/validate-release-tag.js accepts valid tags and rejects malic
   assert.notEqual(badCli.status, 0);
 });
 
-test('P0-B: release.yml is strictly tag-push-only (v*), draft-only, with preflight before production-signing', () => {
+test('P0-B: release.yml is strictly tag-push-only (v*), draft-only, with preflight before mobile-signing', () => {
   const releaseYml = read('.github/workflows/release.yml');
   const onSection = sliceTopSection(releaseYml, 'on');
   assert.match(onSection, /^\s{2}push:\s*\n\s{4}tags:\s*\n\s{6}-\s*'v\*'\s*$/m, 'release.yml must trigger only on v* tag pushes');
@@ -346,18 +346,18 @@ test('P0-B: release.yml is strictly tag-push-only (v*), draft-only, with preflig
       `job ${name} must only run on push of refs/tags/*`
     );
     if (name === 'build-apk') {
-      assert.match(header, /^\s{4}needs:\s*\[preflight\]\s*$/m, 'build-apk must wait for preflight before accessing production-signing');
-      assert.match(header, /^\s{4}environment:\s*production-signing\s*$/m, 'build-apk must use environment: production-signing');
+      assert.match(header, /^\s{4}needs:\s*\[preflight\]\s*$/m, 'build-apk must wait for preflight before accessing mobile-signing');
+      assert.match(header, /^\s{4}environment:\s*mobile-signing\s*$/m, 'build-apk must use environment: mobile-signing');
     } else if (name === 'build-ipa') {
       assert.match(header, /^\s{4}needs:\s*\[preflight\]\s*$/m, 'build-ipa must wait for preflight');
-      assert.doesNotMatch(header, /^\s{4}environment:/m, 'build-ipa must not access production-signing environment');
+      assert.doesNotMatch(header, /^\s{4}environment:/m, 'build-ipa must not access mobile-signing environment');
       assert.doesNotMatch(body, /secrets\./, 'build-ipa must not reference any secrets');
     } else if (name === 'preflight') {
-      assert.doesNotMatch(header, /^\s{4}environment:/m, 'preflight must not access production-signing environment');
+      assert.doesNotMatch(header, /^\s{4}environment:/m, 'preflight must not access mobile-signing environment');
       assert.doesNotMatch(body, /secrets\./, 'preflight must not reference any secrets');
     } else if (name === 'publish-release') {
       assert.match(header, /^\s{4}needs:\s*\[preflight,\s*build-apk,\s*build-ipa\]\s*$/m);
-      assert.doesNotMatch(header, /^\s{4}environment:/m, 'publish-release must not access production-signing environment');
+      assert.doesNotMatch(header, /^\s{4}environment:/m, 'publish-release must not access mobile-signing environment');
       assert.doesNotMatch(body, /secrets\./, 'publish-release must not reference any secrets');
     }
   }
