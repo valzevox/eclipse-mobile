@@ -352,7 +352,7 @@ function wireHomeIconPicker() {
       else btnCustom.addEventListener('click', async () => {
         const url = await window.electronAPI.pickMedia();
         if (!url) return;
-        if (/\.(mp4|webm)($|\?)/i.test(url)) { eclipseShowToast('Pick an image for the icon', 'info'); return; }
+        if (/\.(mp4|webm)($|\?)/i.test(url)) { eclipseShowToast(Tm('Pick an image for the icon'), 'info'); return; }
         setHomeAppIcon(url);
       });
     }

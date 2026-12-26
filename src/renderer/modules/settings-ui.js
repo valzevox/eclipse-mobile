@@ -23,7 +23,7 @@ function syncVisualSettingsUI() {
     const isEnabled = v[item.key];
 
     if (card) card.classList.toggle('enabled', !!isEnabled);
-    if (badge) badge.textContent = T(isEnabled ? 'on' : 'off');
+    if (badge) I18N.text(badge, isEnabled ? 'on' : 'off');
     if (btn) {
       btn.classList.toggle('active', !!isEnabled);
       
@@ -50,7 +50,7 @@ function syncSettingsSlidersToState() {
   if (el.valSpeedPitch) el.valSpeedPitch.textContent = `${s.speedPitch.toFixed(2)}x`;
 
   if (el.sliderPitch) el.sliderPitch.value = s.pitch;
-  if (el.valPitch) el.valPitch.textContent = `${s.pitch > 0 ? '+' : ''}${s.pitch} st`;
+  if (el.valPitch) I18N.text(el.valPitch, s.pitch > 0 ? Tm('+{0} st', s.pitch) : Tm('{0} st', s.pitch));
 
   if (el.sliderReverb) el.sliderReverb.value = s.reverb;
   if (el.valReverb) el.valReverb.textContent = `${s.reverb}%`;
@@ -131,7 +131,7 @@ function renderBlockedSettings() {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'blocked-item-pill';
-    b.title = T('Unblock');
+    I18N.attr(b, 'title', 'Unblock');
     const name = document.createElement('span');
     name.className = 'blocked-item-name';
     name.textContent = label;
@@ -164,6 +164,7 @@ function setupSortDropdown(kind, selectEl) {
   const menu = document.getElementById(`${kind}-sort-menu`);
   if (!dropdown || !trigger || !menu || !selectEl) return;
   sortDropdowns[kind] = { dropdown, menu, select: selectEl, label: document.getElementById(`${kind}-sort-label`) };
+  if (sortDropdowns[kind].label) sortDropdowns[kind].label.setAttribute('data-i18n', '');
   menu.innerHTML = '';
   [...selectEl.options].forEach((o) => {
     const opt = document.createElement('button');
@@ -171,6 +172,7 @@ function setupSortDropdown(kind, selectEl) {
     opt.className = 'm3-dropdown-option';
     opt.setAttribute('role', 'option');
     opt.dataset.value = o.value;
+    opt.setAttribute('data-i18n', '');
     opt.textContent = o.textContent;
     opt.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -551,12 +553,12 @@ async function updateOfflineStorageUI() {
     const res = await fetch(`http://127.0.0.1:${state.serverPort}/api/offline-library`);
     const data = await res.json();
     if (data && data.success) {
-      elSize.textContent = `${data.count} track${data.count === 1 ? '' : 's'} (${formatBytes(data.totalBytes)})`;
+      I18N.text(elSize, data.count === 1 ? Tm('{0} track ({1})', data.count, formatBytes(data.totalBytes)) : Tm('{0} tracks ({1})', data.count, formatBytes(data.totalBytes)));
     } else {
-      elSize.textContent = '0 tracks (0 B)';
+      I18N.text(elSize, '0 tracks (0 B)');
     }
   } catch (e) {
-    elSize.textContent = 'Unavailable';
+    I18N.text(elSize, 'Unavailable');
   }
 }
 
@@ -567,14 +569,14 @@ async function updateMusicFolderUI() {
     if (window.electronAPI && window.electronAPI.getDataDir) {
       const info = await window.electronAPI.getDataDir();
       if (info && info.dir) {
-        elPath.textContent = info.isCustom ? info.dir : `${info.dir} (default)`;
+        I18N.text(elPath, info.isCustom ? Tm('{0}', info.dir) : Tm('{0} (default)', info.dir));
         return;
       }
     }
   } catch (e) {
     console.warn('getDataDir failed', e);
   }
-  elPath.textContent = T('Unavailable');
+  I18N.text(elPath, 'Unavailable');
 }
 
 async function updateDownloadFolderUI() {
@@ -585,7 +587,7 @@ async function updateDownloadFolderUI() {
       if (window.electronAPI && window.electronAPI.getDownloadDir) {
         const info = await window.electronAPI.getDownloadDir();
         if (info && info.dir) {
-          elPath.textContent = info.isCustom ? info.dir : `${info.dir} (default)`;
+          I18N.text(elPath, info.isCustom ? Tm('{0}', info.dir) : Tm('{0} (default)', info.dir));
           if (btnReset) btnReset.classList.toggle('hidden', !info.isCustom);
           return;
         }
@@ -593,7 +595,7 @@ async function updateDownloadFolderUI() {
     } catch (e) {
       console.warn('getDownloadDir failed', e);
     }
-    elPath.textContent = T('Unavailable');
+    I18N.text(elPath, 'Unavailable');
   }
   if (btnReset) btnReset.classList.add('hidden');
 }
@@ -653,10 +655,10 @@ function updateToolsUI(data) {
   const pctYt = document.getElementById('tools-pct-ytdlp');
   const pctFf = document.getElementById('tools-pct-ffmpeg');
   if (pctYt) {
-    pctYt.textContent = ytdlpStatus === 'downloading' ? `${activePercent}%` : (ytdlpStatus === 'done' ? 'Ready' : (ytdlpStatus === 'error' ? 'Failed' : ''));
+    I18N.text(pctYt, ytdlpStatus === 'downloading' ? Tm('{0}%', activePercent) : ytdlpStatus === 'done' ? Tm('Ready') : ytdlpStatus === 'error' ? Tm('Failed') : Tm(''));
   }
   if (pctFf) {
-    pctFf.textContent = ffmpegStatus === 'downloading' ? `${activePercent}%` : (ffmpegStatus === 'done' ? 'Ready' : (ffmpegStatus === 'error' ? 'Failed' : ''));
+    I18N.text(pctFf, ffmpegStatus === 'downloading' ? Tm('{0}%', activePercent) : ffmpegStatus === 'done' ? Tm('Ready') : ffmpegStatus === 'error' ? Tm('Failed') : Tm(''));
   }
 
   const wrapYt = document.getElementById('tools-wavy-ytdlp');
@@ -699,38 +701,38 @@ function updateToolsUI(data) {
   if (status === 'error') {
     if (btnRetry) btnRetry.style.display = 'inline-flex';
     if (btnDownload) btnDownload.style.display = 'none';
-    if (btnDismiss) btnDismiss.textContent = 'Close';
+    if (btnDismiss) I18N.text(btnDismiss, 'Close');
   } else if (status === 'downloading') {
     if (btnRetry) btnRetry.style.display = 'none';
     if (btnDownload) {
       btnDownload.style.display = 'inline-flex';
       btnDownload.disabled = true;
-      btnDownload.textContent = 'Downloading...';
+      I18N.text(btnDownload, 'Downloading...');
     }
-    if (btnDismiss) btnDismiss.textContent = 'Not now';
+    if (btnDismiss) I18N.text(btnDismiss, 'Not now');
   } else if (status === 'done' || (data.ytDlp && data.ffmpeg)) {
     if (btnRetry) btnRetry.style.display = 'none';
     if (btnDownload) btnDownload.style.display = 'none';
-    if (btnDismiss) btnDismiss.textContent = 'Close';
+    if (btnDismiss) I18N.text(btnDismiss, 'Close');
   } else {
     if (btnRetry) btnRetry.style.display = 'none';
     if (btnDownload) {
       btnDownload.style.display = 'inline-flex';
       btnDownload.disabled = false;
-      btnDownload.textContent = 'Download';
+      I18N.text(btnDownload, 'Download');
     }
-    if (btnDismiss) btnDismiss.textContent = 'Not now';
+    if (btnDismiss) I18N.text(btnDismiss, 'Not now');
   }
 
   if (statusText) {
     if (status === 'downloading') {
-      statusText.textContent = `Downloading ${tool || 'tools'} ${pct}%`;
+      I18N.text(statusText, 'Downloading {0} {1}%', tool || 'tools', pct);
       if (btnInstall) {
         btnInstall.classList.remove('hidden');
         btnInstall.disabled = true;
       }
     } else if (data.ytDlp && data.ffmpeg) {
-      statusText.textContent = 'Installed';
+      I18N.text(statusText, 'Installed');
       if (btnInstall) {
         btnInstall.classList.add('hidden');
         btnInstall.disabled = false;
@@ -739,7 +741,7 @@ function updateToolsUI(data) {
       const missing = [];
       if (!data.ytDlp) missing.push('yt-dlp');
       if (!data.ffmpeg) missing.push('ffmpeg');
-      statusText.textContent = `Missing: ${missing.join(', ')}`;
+      I18N.text(statusText, 'Missing: {0}', missing.join(', '));
       if (btnInstall) {
         btnInstall.classList.remove('hidden');
         btnInstall.disabled = false;
@@ -782,7 +784,7 @@ function startToolsInstall() {
   if (btnDownload) {
     btnDownload.style.display = 'inline-flex';
     btnDownload.disabled = true;
-    btnDownload.textContent = 'Downloading...';
+    I18N.text(btnDownload, 'Downloading...');
   }
 
   fetch(`http://127.0.0.1:${state.serverPort}/api/tools-install`, { method: 'POST' }).catch(() => {});

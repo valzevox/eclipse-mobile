@@ -199,7 +199,7 @@
       const open = p.id === me.id;
       const actions = [
         open ? '' : `<button class="btn-pill-primary" type="button" data-act="switch" data-id="${esc(p.id)}" data-i18n>Switch</button>`,
-        open && p.ytAccountId ? `<button class="btn-outline-pill" type="button" data-act="ytsync" data-id="${esc(p.id)}">Đồng bộ YouTube</button>` : '',
+        open && p.ytAccountId ? `<button class="btn-outline-pill" type="button" data-act="ytsync" data-id="${esc(p.id)}" data-i18n>Sync YouTube</button>` : '',
         `<button class="btn-icon-pill" type="button" data-act="edit" data-id="${esc(p.id)}" title="${I18n.Th('Rename')}" aria-label="${esc(I18n.Tf('Rename {0}', p.name))}">${PEN}</button>`,
         open ? '' : `<button class="btn-icon-pill profile-delete" type="button" data-act="delete" data-id="${esc(p.id)}" title="${I18n.Th('Delete')}" aria-label="${esc(I18n.Tf('Delete {0}', p.name))}">${TRASH}</button>`,
       ].join('');
@@ -226,7 +226,7 @@
     const act = b.dataset.act;
     const id = b.dataset.id;
     const p = id ? P.list().find((q) => q.id === id) : null;
-    if (act === 'ytsync') { b.disabled = true; Promise.resolve(window.eclipseSyncYoutubePlaylists ? window.eclipseSyncYoutubePlaylists() : Promise.reject(new Error('YouTube chưa sẵn sàng'))).catch((err) => toast(err.message, 'error')).finally(() => { b.disabled = false; render(); }); return; }
+    if (act === 'ytsync') { b.disabled = true; Promise.resolve(window.eclipseSyncYoutubePlaylists ? window.eclipseSyncYoutubePlaylists() : Promise.reject(new Error(I18n.T('YouTube is not ready yet')))).catch((err) => toast(err.message, 'error')).finally(() => { b.disabled = false; render(); }); return; }
     if (act === 'switch' && p) switchTo(p.id);
     else if (act === 'add') { if (ytProfiles()) ytProfiles().addAccountProfile(); else { adding = true; editing = null; draft = null; render(); focusName(); } }
     else if (act === 'edit' && p) { editing = p.id; adding = false; draft = null; render(); focusName(); }

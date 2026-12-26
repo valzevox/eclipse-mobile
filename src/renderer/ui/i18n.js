@@ -23,7 +23,7 @@
   'use strict';
 
   // ---------- pure part ----------
-  const KEY = 'eclipse_ui_lang'; const LEGACY_KEY = 'eclipse_ui_lang'; // per profile, like every other setting
+  const KEY = 'eclipse_ui_lang'; const LEGACY_KEY = KEY; // per profile, like every other setting
   const SNAP = 'eclipse_i18n_snap'; // device-wide (profiles-core DEVICE): the open language's words, for a quick start
   const LANG_RE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/;
   const RTL = new Set(['ar', 'he', 'iw', 'fa', 'ur', 'ps', 'sd', 'ug', 'yi', 'dv', 'ckb']);
@@ -61,6 +61,126 @@
       'Use Eclipse’s island': 'Dùng đảo của Eclipse',
       "Song": 'Bài hát', "Music videos": 'Video âm nhạc (MV)', "A Song | MV switch in Now Playing: the video runs behind the song, the sound stays the same": 'Nút Bài hát | MV ở trang đang phát: hình chạy theo nhạc, tiếng vẫn giữ nguyên', "Videos on Wi-Fi only": 'Chỉ xem video bằng Wi-Fi', "On mobile data Eclipse asks before a video plays": 'Khi dùng mạng di động, Eclipse hỏi trước khi phát video', "Video quality": 'Chất lượng video', "Auto: 480p on Wi-Fi, 360p on mobile data. 1080p uses about 35 MB a minute": 'Tự động: 480p khi có Wi-Fi, 360p khi dùng mạng di động. 1080p tốn khoảng 35 MB mỗi phút', "Videos use a lot of mobile data. Play them without Wi-Fi this time?": 'Video tốn nhiều dữ liệu di động. Lần này vẫn phát khi không có Wi-Fi?', "No video for this song": 'Bài này chưa có video', "Could not look for a video. Check the connection and try again": 'Chưa tìm được video. Hãy kiểm tra mạng rồi thử lại', "No music video for this song. Here are its other recordings": 'Bài này chưa có MV. Đây là các bản khác', "The video could not be played. The song goes on": 'Không phát được video. Nhạc vẫn chạy tiếp', "Music video": 'MV', "Visualizer": 'Visualizer', "Lyric video": 'Video lời', "Other upload": 'Bản đăng khác', "Live": 'Live', "Dance": 'Vũ đạo', "Cover": 'Cover', "This recording": 'Bản đang phát', "Lyrics over the video": 'Lời trên video', "Play the video's own sound": 'Dùng tiếng của video', "Versions": 'Các bản khác', "Wrong video? Choose another one. Live versions and covers play with their own sound.": 'Sai video? Chọn bản khác. Bản live và cover phát bằng tiếng của chính nó.', "Looking for videos…": 'Đang tìm video…', "Up next": 'Tiếp theo', "Back to Now Playing": 'Về trang đang phát', "Small window": 'Cửa sổ nhỏ', "Keep the video when leaving Eclipse": 'Giữ video khi rời Eclipse', "The video goes on in a small window over other apps": 'Video chạy tiếp trong cửa sổ nhỏ trên các app khác',
       'Recent searches': 'Tìm kiếm gần đây', 'Hot right now': 'Đang hot', 'Suggestions': 'Gợi ý', 'Songs': 'Bài hát', 'Put in the search box': 'Đưa vào ô tìm kiếm', 'Clear all': 'Xóa tất cả', 'Show all': 'Hiện tất cả', 'Search for "{0}"': 'Tìm "{0}"',
+      'Thank you! Eclipse will remind you in a week.': 'Cảm ơn bạn! Eclipse sẽ nhắc lại sau 1 tuần.',
+      'Thank you so much! Eclipse will not ask again.': 'Cảm ơn bạn rất nhiều! Eclipse sẽ không nhắc lại nữa.',
+      'Copied the MBBank account number: {0}': 'Đã copy số tài khoản MBBank: {0}',
+      'QR code saved': 'Đã lưu mã QR về máy',
+      'Saving the QR code…': 'Đang tải ảnh mã QR về máy…',
+      'Touch and hold the picture to save it': 'Vui lòng chạm giữ vào ảnh để lưu về máy',
+      'Copied the BNB Smart Chain (BEP20) wallet address': 'Đã copy địa chỉ ví BNB Smart Chain (BEP20)',
+      'Copied the Tron (TRC20) wallet address': 'Đã copy địa chỉ ví Tron (TRC20)',
+      'Eclipse Mobile was just updated! Buy the developer a coffee if you find the app useful ☕': 'Eclipse Mobile vừa cập nhật bản mới! Mời dev một ly cà phê nếu bạn thấy app hữu ích nhé ☕',
+      'You are listening with Eclipse Mobile! Buy the developer a coffee ☕': 'Bạn đang nghe nhạc cùng Eclipse Mobile! Hãy mời dev một ly cà phê nhé ☕',
+      'Buy the developer a coffee with VietQR, PayPal or crypto': 'Mời dev một ly cà phê qua VietQR, PayPal hoặc Crypto',
+      'Donate now': 'Ủng hộ ngay',
+      'Notifications': 'Thông báo',
+      'Shows the music controls and the progress of app updates.': 'Hiện nút điều khiển nhạc và tiến độ tải bản cập nhật.',
+      'Install unknown apps': 'Cài ứng dụng không rõ nguồn',
+      'Lets Eclipse install its own updates.': 'Để Eclipse tự cài bản cập nhật mới trong app.',
+      'Play in the background': 'Phát nhạc nền',
+      'Keeps the music on when the screen is off or another app is open.': 'Để máy không tắt nhạc khi bạn tắt màn hình hoặc mở app khác.',
+      'Display over other apps': 'Hiển thị trên ứng dụng khác',
+      'Shows the song in an island at the top of the screen while you use other apps.': 'Hiện bài đang phát trên đảo ở đầu màn hình khi bạn dùng ứng dụng khác.',
+      'Allowed': 'Đã cho phép',
+      'Allow': 'Cho phép',
+      'Skip': 'Bỏ qua',
+      'Allow a few things': 'Cho phép vài quyền',
+      'So Eclipse works at its best. You can change this in Settings at any time.': 'Để Eclipse chạy tốt nhất. Bạn có thể đổi lại trong Cài đặt bất cứ lúc nào.',
+      'Done': 'Xong',
+      'Sync YouTube': 'Đồng bộ YouTube',
+      "Couldn't read the YouTube library": 'Không lấy được thư viện YouTube',
+      'No lyrics to romanize yet': 'Chưa có lời bài hát để phiên âm',
+      'This song has no Chinese, Japanese or Korean words to romanize': 'Bài hát không có chữ Hán/Nhật/Hàn để phiên âm',
+      'Lyrics source for this song: {0}': 'Nguồn lời cho bài này: {0}',
+      'No lyrics found from {0}': 'Không tìm thấy lời từ {0}',
+      'this phone': 'bộ nhớ máy',
+      'Lyrics found from {0} (really from {1})': 'Đã tìm thấy lời từ {0} (thực ra từ {1})',
+      'Lyrics found from {0}': 'Đã tìm thấy lời từ {0}',
+      'Syncing playlists from YouTube…': 'Đang đồng bộ playlist từ YouTube…',
+      "Couldn't get playlists from YouTube": 'Không thể lấy playlist từ YouTube',
+      'YouTube has no playlists for this account. Details are in the error log (Settings).': 'YouTube không trả về playlist nào cho tài khoản này. Chi tiết đã ghi trong log lỗi (Cài đặt).',
+      "Synced {0} playlists; couldn't get the songs of: {1}": 'Đã đồng bộ {0} playlist; không lấy được bài của: {1}',
+      'Synced {0} playlists ({1} new songs)': 'Đã đồng bộ {0} playlist ({1} bài mới)',
+      'Signed in to YouTube (no playlists yet)': 'Đã đăng nhập YouTube (chưa có playlist)',
+      'Synced': 'Đồng bộ thành công',
+      'Sync failed': 'Đồng bộ thất bại',
+      "Couldn't start the YouTube sync. Close Eclipse and open it again": 'Không bắt đầu đồng bộ YouTube được. Hãy đóng rồi mở lại Eclipse',
+      'The YouTube account of the profile "{0}" is signed out. Sign in again': 'Tài khoản YouTube của hồ sơ "{0}" không còn đăng nhập. Hãy đăng nhập lại',
+      "Couldn't switch to this profile's YouTube account": 'Không đổi được sang tài khoản YouTube của hồ sơ này',
+      'This release was withdrawn': 'Bản phát hành đã bị thu hồi',
+      'Your version (v{0}) was withdrawn': 'Phiên bản hiện tại (v{0}) đã bị thu hồi',
+      'Move to the Universal version': 'Cần chuyển sang bản Universal',
+      'The old build ({0}) cannot update itself': 'Gói cũ ({0}) không thể tự cập nhật',
+      "Can't update by itself": 'Không thể tự động cập nhật',
+      'This build is not the Universal version': 'Gói ứng dụng này không phải bản Universal',
+      'Your version has a serious problem': 'Phiên bản đang dùng bị lỗi',
+      'Version {0} was withdrawn because of a serious error.': 'Bản v{0} đã bị thu hồi do lỗi nghiêm trọng.',
+      'Install the fix now': 'Cập nhật bản vá ngay',
+      'Update required': 'Bắt buộc cập nhật',
+      'Your version is no longer supported.': 'Phiên bản hiện tại không còn được hỗ trợ.',
+      'Update now': 'Cập nhật ngay',
+      'The download failed': 'Tải không thành công',
+      'Allow “Install unknown apps”, then press Try again.': 'Vui lòng cho phép “Cài ứng dụng không rõ nguồn”, rồi bấm Thử lại.',
+      'Pause the music before installing.': 'Vui lòng tạm dừng phát nhạc trước khi cài đặt.',
+      'Update failed: {0}': 'Cập nhật thất bại: {0}',
+      'Hide': 'Ẩn',
+      'Eclipse v{0} is ready to install': 'Eclipse v{0} sẵn sàng để cài',
+      'The old vivo build has to be moved to the Universal version by hand': 'Bản Vivo cũ cần chuyển đổi thủ công sang bản Universal',
+      'The old build ({0}) cannot be updated with the Universal APK ({1}).': 'Gói cũ ({0}) không thể cập nhật trực tiếp bằng APK Universal ({1}).',
+      'Step 1: back up your data in the app': 'Bước 1: Sao lưu dữ liệu trong ứng dụng',
+      'Step 2: uninstall the old build': 'Bước 2: Gỡ cài đặt bản cũ',
+      'Step 3: install the Universal version': 'Bước 3: Cài đặt bản Universal mới',
+      'Step 4: restore the backup': 'Bước 4: Khôi phục dữ liệu từ bản sao lưu',
+      'The whole guide:': 'Hướng dẫn chi tiết:',
+      "Couldn't find an update that fits this build": 'Không tìm thấy gói cập nhật tương thích',
+      'Update blocked': 'Cập nhật bị chặn',
+      'There is no Universal APK for {0}. Get the official release here:': 'Không có gói APK Universal cho {0}. Vui lòng tải bản phát hành chính thức tại:',
+      'A fix is on its way': 'Bản vá đang được chuẩn bị',
+      'Your version has a serious error. A fix is on its way, please check again later.': 'Phiên bản hiện tại gặp lỗi nghiêm trọng. Bản vá đang được chuẩn bị, vui lòng quay lại sau.',
+      'Your version has a serious error. Please install the fix now.': 'Phiên bản hiện tại gặp lỗi nghiêm trọng. Vui lòng cập nhật bản vá ngay.',
+      'Version {0} is no longer supported': 'Bản v{0} hết hạn hỗ trợ',
+      'Your version is no longer supported. Please update to the newest one.': 'Phiên bản hiện tại đã ngừng hỗ trợ. Vui lòng nâng cấp lên phiên bản mới nhất.',
+      'Updated to v{0}': 'Cập nhật thành công v{0}',
+      'Welcome to the newest version of Eclipse!': 'Chào mừng bạn đến với phiên bản mới nhất của Eclipse!',
+      'In the background': 'Tải ngầm',
+      'Downloading the update… You can close this box, the music plays on.': 'Đang tải bản cập nhật… Bạn có thể đóng hộp này, nhạc vẫn phát.',
+      'Checking…': 'Đang kiểm tra…',
+      'Checking the file…': 'Đang kiểm tra tệp cài đặt…',
+      'Downloaded. Let Eclipse “Install unknown apps”, then come back to install it.': 'Đã tải xong. Hãy cho phép Eclipse “Cài ứng dụng không rõ nguồn”, rồi quay lại để cài.',
+      'Install now': 'Cài đặt ngay',
+      'Downloaded and checked. Press Install now to update.': 'Đã tải và kiểm tra xong. Bấm Cài đặt ngay để cập nhật.',
+      'Android needs you to let Eclipse “Install unknown apps”. Turn it on and come back: the download starts by itself.': 'Android cần bạn cho phép Eclipse “Cài ứng dụng không rõ nguồn”. Bật quyền rồi quay lại, việc tải sẽ tự bắt đầu.',
+      'The download failed ({0}). Press Try again.': 'Tải không thành công ({0}). Bấm Thử lại.',
+      'The download failed. Press Try again.': 'Tải không thành công. Bấm Thử lại.',
+      'Update': 'Cập nhật',
+      'Automatic': 'Tự động',
+      'Language set to match your region. Change it in Settings > Interface': 'Đã chọn ngôn ngữ theo khu vực của bạn. Đổi lại trong Cài đặt > Giao diện',
+      'See the song at the top of the screen': 'Xem bài đang phát ở đầu màn hình',
+      'Turn on': 'Bật',
+      'Not now': 'Để sau',
+      'Later': 'Để sau',
+      'Your {0} phone keeps its own island for apps its maker chose. Eclipse has one that works here: allow “display over other apps” on the next screen, then come back.': 'Đảo có sẵn trên máy {0} chỉ dành cho ứng dụng do hãng chọn. Eclipse có đảo riêng chạy được trên máy này: hãy cho phép “hiển thị trên ứng dụng khác” ở màn hình tiếp theo, rồi quay lại.',
+      'Open the phone’s autostart list': 'Mở danh sách tự khởi chạy của máy',
+      'Previous': 'Bài trước',
+      'Next': 'Bài sau',
+      'Play': 'Phát',
+      'Pause': 'Tạm dừng',
+      'Play or pause': 'Phát hoặc tạm dừng',
+      'Playback': 'Phát nhạc',
+      "The song that's playing, with play, pause and skip": 'Bài đang phát, có nút phát, tạm dừng và chuyển bài',
+      'Now playing in the island': 'Bài đang phát trên đảo',
+      'App updates': 'Cập nhật ứng dụng',
+      'Download progress and install of new Eclipse versions': 'Tiến độ tải và cài bản Eclipse mới',
+      'Downloading Eclipse v{0}': 'Đang tải Eclipse v{0}',
+      'Eclipse v{0} is ready': 'Eclipse v{0} đã sẵn sàng',
+      'Tap to install the update': 'Chạm để cài bản cập nhật',
+      'Eclipse update failed': 'Cập nhật Eclipse thất bại',
+      'Open Eclipse to try again': 'Mở Eclipse để thử lại',
+      'Update Available': 'Có bản cập nhật',
+      'Download & Install': 'Tải và cài đặt',
+      'Got it': 'Đã hiểu',
+      "What's New in Eclipse": 'Có gì mới trong Eclipse',
+      'Just Updated': 'Vừa cập nhật',
     },
   };
   const fixedFor = (code, key) => { const t = FIXED[String(code || '').split('-')[0]]; return t && Object.prototype.hasOwnProperty.call(t, key) ? t[key] : undefined; };
@@ -123,6 +243,7 @@
   let lang = normLang(read(KEY) || read(LEGACY_KEY) || 'en');
   let dict = new Map(); // English (normalised) -> translation, for `lang`
   let back = new Map(); // translation -> English: text code put in already translated
+  let prevLang = 'en';
   let prevBack = new Map(); // the same for the language before a switch: its words on the page go back to English
   const asked = new Set(); // asked for this language and session; a failure takes them out again
   const queue = new Set();
@@ -135,6 +256,8 @@
   const nodeRec = new WeakMap(); // Text inside [data-i18n] -> { src, cur }
   const attrRec = new WeakMap(); // [data-i18n-attr] element -> { [attr]: { src, cur } }
   const liveRec = new WeakMap(); // element -> { ref, template, args, cur }: EclipseI18n.text / toasts
+  const liveAttrs = new WeakMap();
+  const liveAttrRefs = new Set();
   const liveRefs = new Set(); // WeakRef(element) of those, to go through on a switch
   const known = new Set(); // words code shows often that the page doesn't have (menus, messages): asked for up front
   const ATTRS = ['title', 'placeholder', 'aria-label'];
@@ -222,11 +345,21 @@
   function mark(el) { if (el && isRtl(lang) && !el.hasAttribute('data-i18n-bidi')) el.setAttribute('data-i18n-bidi', ''); }
 
   // text that is English, or a translation code put in itself (T()), or ours from before
+  // words written by hand (FIXED), the other way round: they never came from the server, so back does not have them
+  const fixedBacks = {};
+  function fixedBack(code, key) {
+    const c = String(code || '').split('-')[0];
+    if (!FIXED[c]) return undefined;
+    if (!fixedBacks[c]) { fixedBacks[c] = new Map(); for (const [en, tr] of Object.entries(FIXED[c])) if (!fixedBacks[c].has(tr)) fixedBacks[c].set(tr, en); }
+    return fixedBacks[c].get(key);
+  }
   function sourceOf(text, rec) {
     if (rec && text === rec.cur) return rec.src;
     const key = norm(text);
     if (dict.has(key)) return text;
     if (back.has(key)) return keepSpace(text, back.get(key));
+    const byHand = fixedBack(lang, key) || fixedBack(prevLang, key);
+    if (byHand !== undefined) return keepSpace(text, byHand);
     if (prevBack.has(key) && !dict.has(prevBack.get(key))) return keepSpace(text, prevBack.get(key));
     const n = numbered(key);
     if (n && back.has(n.template) && !dict.has(n.template)) return keepSpace(text, fill(back.get(n.template), n.args));
@@ -272,7 +405,31 @@
     Object.assign(rec, { template: String(template), args, cur: v });
     liveRefs.add(rec.ref);
   }
+  // the same for an attribute (title, placeholder, aria-label)
+  function attr(el, name, template, ...args) {
+    if (!el) return;
+    const v = Tf(String(template), ...args);
+    el.setAttribute(name, v);
+    if (typeof WeakRef !== 'function') return;
+    let rec = liveAttrs.get(el);
+    if (!rec) liveAttrs.set(el, (rec = { ref: new WeakRef(el), of: {} }));
+    rec.of[name] = { template: String(template), args, cur: v };
+    liveAttrRefs.add(rec.ref);
+  }
+  function applyLiveAttrs() {
+    for (const ref of liveAttrRefs) {
+      const el = ref.deref();
+      const rec = el && liveAttrs.get(el);
+      if (!rec || !el.isConnected) { liveAttrRefs.delete(ref); continue; }
+      for (const [name, r] of Object.entries(rec.of)) {
+        if (el.getAttribute(name) !== r.cur) { delete rec.of[name]; continue; }
+        const v = Tf(r.template, ...r.args);
+        if (v !== r.cur) { el.setAttribute(name, v); r.cur = v; }
+      }
+    }
+  }
   function applyLive() {
+    applyLiveAttrs();
     for (const ref of liveRefs) {
       const el = ref.deref();
       const rec = el && liveRec.get(el);
@@ -407,6 +564,7 @@
     code = normLang(code);
     try { localStorage.setItem(KEY, code); localStorage.setItem(LEGACY_KEY, code); } catch (e) {}
     if (code === lang && (code === 'en' || dict.size)) return true;
+    prevLang = lang;
     lang = code;
     prevBack = back;
     dict = new Map(); back = new Map(); asked.clear(); queue.clear(); failUntil = 0;
@@ -466,7 +624,7 @@
   // the getter is defined, not copied: Object.assign would read it once and freeze the language at startup, so
   // the language picker thought English was still on and ignored picking it again (#20)
   root.EclipseI18n = Object.defineProperty(Object.assign({}, core, {
-    T, Tf, Tm, Th, text, setLang, connect, ready,
+    T, Tf, Tm, Th, text, attr, setLang, connect, ready,
     known: (list) => { for (const k of list || []) if (typeof k === 'string') known.add(k); },
     refresh: () => refresh(false),
     // the page's own words as index.html has them (what a switch asks for), for checking what is sent

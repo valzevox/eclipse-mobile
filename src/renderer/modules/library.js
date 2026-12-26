@@ -210,7 +210,7 @@ function updateAlbumsCount() {
   const badge = document.getElementById('albums-count');
   if (badge) badge.textContent = n;
   const sub = document.getElementById('albums-subtitle');
-  if (sub) sub.textContent = `${n} album${n === 1 ? '' : 's'} saved`;
+  if (sub) I18N.text(sub, n === 1 ? Tm('{0} album saved', n) : Tm('{0} albums saved', n));
 }
 
 function renderSavedAlbums() {
@@ -219,7 +219,7 @@ function renderSavedAlbums() {
   updateAlbumsCount();
   const albums = sortedLibrary('albums', getSavedAlbums());
   if (!albums.length) {
-    grid.innerHTML = '<div class="empty-hint">No saved albums yet. Open an album and tap the heart to save it.</div>';
+    grid.innerHTML = '<div class="empty-hint" data-i18n>No saved albums yet. Open an album and tap the heart to save it.</div>';
     return;
   }
   renderAlbumCards(grid, albums, (a) => [a.type && a.type !== 'Album' ? a.type : '', a.artist, a.year].filter(Boolean).join(' · '));
@@ -241,7 +241,8 @@ function updateSaveAlbumButton() {
   const saved = Lib.isAlbumSaved(getSavedAlbums(), albumOnPage);
   btn.classList.toggle('active', saved);
   btn.setAttribute('aria-pressed', saved ? 'true' : 'false');
-  btn.title = saved ? 'Remove from your albums' : 'Save album';
+  btn.setAttribute('data-i18n-attr', 'title aria-label');
+  I18N.attr(btn, 'title', saved ? 'Remove from your albums' : 'Save album');
   btn.setAttribute('aria-label', btn.title);
   const svg = btn.querySelector('svg');
   if (svg) svg.setAttribute('fill', saved ? 'currentColor' : 'none');
@@ -336,7 +337,7 @@ async function openAlbum(album) {
   drawCover();
 
   const titleEl = document.getElementById('album-detail-title');
-  if (titleEl) titleEl.textContent = album.title || 'Untitled album';
+  if (titleEl) { if (album.title) titleEl.textContent = album.title; else I18N.text(titleEl, 'Untitled album'); }
 
   const artistBtn = document.getElementById('album-detail-artist');
   const setAlbumArtist = (name) => {
@@ -352,9 +353,9 @@ async function openAlbum(album) {
   setAlbumArtist(album.artist || '');
 
   const countEl = document.getElementById('album-detail-count');
-  const baseCount = album.trackCount ? `${album.trackCount} track${album.trackCount === 1 ? '' : 's'}` : '';
-  const initialMeta = [kind, album.year, baseCount].filter(Boolean).join(' · ');
-  if (countEl) countEl.textContent = initialMeta || kind;
+  const baseCount = album.trackCount ? (album.trackCount === 1 ? Tm('1 track') : Tm('{0} tracks', album.trackCount)) : '';
+  const initialMeta = [kind && Tm(kind), album.year, baseCount].filter(Boolean);
+  if (countEl) I18N.text(countEl, initialMeta.map((_, i) => `{${i}}`).join(' · '), ...initialMeta);
 
   const albumView = document.getElementById('view-album');
   const albumHeroFx = document.getElementById('album-hero-fx');
@@ -432,8 +433,8 @@ async function openAlbum(album) {
     if (albumArtist && !isMix) setAlbumArtist(albumArtist);
 
     if (countEl) {
-      const cnt = tracks.length === 1 ? T('1 track') : Tf('{0} tracks', tracks.length);
-      countEl.textContent = [T(kind), albumYear, cnt].filter(Boolean).join(' · ');
+      const parts = [kind && Tm(kind), albumYear, tracks.length === 1 ? Tm('1 track') : Tm('{0} tracks', tracks.length)].filter(Boolean);
+      I18N.text(countEl, parts.map((_, i) => `{${i}}`).join(' · '), ...parts);
     }
 
     album._tracks = tracks;
@@ -604,7 +605,7 @@ function updateMultiSelectBar() {
   if (!bar) return;
   bar.classList.toggle('hidden', !multiSel.active);
   const count = document.getElementById('multi-select-count');
-  if (count) count.textContent = `${multiSel.tracks.size} selected`;
+  if (count) I18N.text(count, '{0} selected', multiSel.tracks.size);
   const hasSel = multiSel.tracks.size > 0;
   ['multi-select-fav', 'multi-select-add', 'multi-select-radio', 'multi-select-download', 'multi-select-remove'].forEach(id => {
     const b = document.getElementById(id);
@@ -689,7 +690,7 @@ function createTrackRow(track, idx, currentCanonicalId, context, tracks, contain
     const trackArtist = (track.artist || '').trim().toLowerCase();
     const showArtist = isAlbum ? (Boolean(trackArtist) && Boolean(albumArtist) && trackArtist !== albumArtist) : true;
     // [E] before the artist (Settings > Tracks > Show explicit tag hides it)
-    const explicitTag = window.EclipseLibrary && window.EclipseLibrary.isTrackExplicit(track) ? '<span class="explicit-badge" title="Explicit">E</span>' : '';
+    const explicitTag = window.EclipseLibrary && window.EclipseLibrary.isTrackExplicit(track) ? '<span data-i18n-attr="title" class="explicit-badge" title="Explicit">E</span>' : '';
     const artistSpan = showArtist ? `<span class="track-row-artist" title="view artist profile" data-i18n-attr="title">${escapeHtml(track.artist || 'unknown artist')}</span>` : '';
 
     // a search over every source says where each song comes from
@@ -859,9 +860,7 @@ function createTrackRow(track, idx, currentCanonicalId, context, tracks, contain
                 renderLocalView();
               } else if (el.localSubtitle) {
                 const query = el.localSearchInput ? el.localSearchInput.value.trim().toLowerCase() : '';
-                el.localSubtitle.textContent = query
-                  ? `${tracks.length} of ${state.localTracks.length} tracks`
-                  : `${state.localTracks.length} tracks in library`;
+                I18N.text(el.localSubtitle, query ? Tm('{0} of {1} tracks', tracks.length, state.localTracks.length) : Tm('{0} tracks in library', state.localTracks.length));
               }
             }
             eclipseShowToast(Tm('Removed from library'));
@@ -970,7 +969,7 @@ function openTrackContextMenu(x, y, track, context, row) {
     b.type = 'button';
     b.className = 'track-context-item' + (item.danger ? ' danger' : '');
     b.setAttribute('role', 'menuitem');
-    b.textContent = T(item.label);
+    I18N.text(b, item.label);
     b.dataset.i18n = '';
     b.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1097,7 +1096,7 @@ function eclipseRenderFavoritesView() {
   }
   filtered = sortTracksFor('favorites', filtered);
   if (el.favoritesSort) { el.favoritesSort.value = getTrackSortMode('favorites'); syncSortDropdown('favorites'); }
-  if (el.favoritesSubtitle) el.favoritesSubtitle.textContent = query ? `${filtered.length} of ${state.favorites.length} tracks` : `${state.favorites.length} tracks saved`;
+  if (el.favoritesSubtitle) I18N.text(el.favoritesSubtitle, query ? Tm('{0} of {1} tracks', filtered.length, state.favorites.length) : Tm('{0} tracks saved', state.favorites.length));
   if (el.favoritesTracksList) renderTracks(el.favoritesTracksList, filtered, 'favorites');
 }
 
@@ -1157,9 +1156,7 @@ async function renderLocalView(forceFetch = true) {
     filtered = filtered.filter(t => matchesTrackQuery(t, query));
   }
   if (el.localSubtitle) {
-    el.localSubtitle.textContent = query
-      ? `${filtered.length} of ${state.localTracks.length} tracks`
-      : `${state.localTracks.length} tracks in library`;
+    I18N.text(el.localSubtitle, query ? Tm('{0} of {1} tracks', filtered.length, state.localTracks.length) : Tm('{0} tracks in library', state.localTracks.length));
   }
   if (el.localTracksList) {
     if (!state.localTracks || state.localTracks.length === 0) {
@@ -1442,7 +1439,7 @@ function renderPlaylistsList() {
     const emptyMsg = document.createElement('div');
     emptyMsg.className = 'playlists-empty-note';
     emptyMsg.style.cssText = 'padding: 24px 12px; text-align: center; color: var(--md-sys-color-on-surface-variant); font-size: calc(13px * var(--font-scale, 1));';
-    emptyMsg.textContent = 'No playlists yet';
+    I18N.text(emptyMsg, 'No playlists yet');
     emptyMsg.dataset.i18n = '';
     el.playlistsList.appendChild(emptyMsg);
     return;
@@ -1470,7 +1467,7 @@ function renderPlaylistsList() {
     const delBtn = document.createElement('button');
     delBtn.type = 'button';
     delBtn.className = 'btn-icon-pill playlist-item-del';
-    delBtn.setAttribute('aria-label', 'Delete playlist');
+    I18N.attr(delBtn, 'aria-label', 'Delete playlist');
     delBtn.setAttribute('data-i18n-attr', 'aria-label');
     delBtn.style.cssText = 'margin-left:auto;flex-shrink:0;opacity:0.75;';
     delBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path></svg>';
@@ -1795,7 +1792,11 @@ function openPlaylistDetail(playlistId) {
   renderPlaylistDuplicateButton(pl);
   const totalSec = (pl.tracks || []).reduce((acc, t) => acc + (t.duration || 0), 0);
   const durStr = totalSec > 0 ? ` • ${formatDuration(totalSec)}` : '';
-  if (el.playlistDetailCount) el.playlistDetailCount.textContent = (query ? `${filtered.length} of ${pl.tracks.length} tracks` : `${pl.tracks.length} tracks`) + durStr;
+  if (el.playlistDetailCount) {
+    const count = document.createElement('span');
+    I18N.text(count, '{0}{1}', query ? Tm('{0} of {1} tracks', filtered.length, pl.tracks.length) : pl.tracks.length === 1 ? Tm('1 track') : Tm('{0} tracks', pl.tracks.length), durStr);
+    el.playlistDetailCount.replaceChildren(count);
+  }
   if (el.playlistDetailCount && typeof sourceBadgeHtml === 'function') el.playlistDetailCount.insertAdjacentHTML('afterbegin', sourceBadgeHtml(pl));
   const detailCover = document.getElementById('playlist-detail-cover');
   if (detailCover) renderPlaylistCover(detailCover, pl, 160);
@@ -1949,7 +1950,7 @@ function openAddToPlaylistModal(track, many = null) {
 
       const previewTitle = document.createElement('span');
       previewTitle.className = 'add-playlist-track-preview-title';
-      previewTitle.textContent = track.title || 'untitled';
+      if (track.title) previewTitle.textContent = track.title; else I18N.text(previewTitle, 'untitled');
 
       const previewArtist = document.createElement('span');
       previewArtist.className = 'add-playlist-track-preview-artist';
@@ -1999,11 +2000,11 @@ function openAddToPlaylistModal(track, many = null) {
 
       const nameEl = document.createElement('span');
       nameEl.className = 'playlist-pick-name';
-      nameEl.textContent = pl.name || 'untitled';
+      if (pl.name) nameEl.textContent = pl.name; else I18N.text(nameEl, 'untitled');
 
       const countEl = document.createElement('span');
       countEl.className = 'playlist-pick-count';
-      countEl.textContent = `${trackCount} track${trackCount === 1 ? '' : 's'}`;
+      I18N.text(countEl, trackCount === 1 ? Tm('{0} track', trackCount) : Tm('{0} tracks', trackCount));
       countEl.dataset.i18n = '';
 
       infoEl.appendChild(nameEl);
@@ -2080,11 +2081,11 @@ function syncYoutubePlaylists({ silent = false } = {}) {
   _ytSyncBusy = (async () => {
     const api = googleApi();
     if (!api) throw new Error('YouTube is not available');
-    if (!silent && typeof eclipseShowToast === 'function') eclipseShowToast('Đang đồng bộ playlist từ YouTube...');
+    if (!silent && typeof eclipseShowToast === 'function') eclipseShowToast(Tm('Syncing playlists from YouTube…'));
     const res = await api.googleImportLibrary({ profile: googleProfile(), platform: 'youtube', doLikes: false, doPlaylists: true });
     if (!res || !res.success) {
-      if (!silent) showYoutubeSyncReport(0, [], [`Lỗi: ${res?.error || 'không rõ'}`, ...((res && res.debug) || [])]);
-      throw new Error(res?.error || 'Không thể lấy playlist từ YouTube');
+      if (!silent) showYoutubeSyncReport(0, [], [`Error: ${res?.error || 'unknown'}`, ...((res && res.debug) || [])]);
+      throw new Error(res?.error || T("Couldn't get playlists from YouTube"));
     }
     let map = {};
     try { map = JSON.parse(localStorage.getItem(YT_MAP_KEY) || '{}') || {}; } catch (_) { map = {}; }
@@ -2124,11 +2125,11 @@ function syncYoutubePlaylists({ silent = false } = {}) {
     if (synced === 0 || emptyLists.length) console.warn(`YouTube sync: ${found} playlists found, empty: ${emptyLists.join(', ') || '-'} | ${(res.debug || []).join(' | ')}`);
     if (!silent && (found === 0 || emptyLists.length)) showYoutubeSyncReport(found, emptyLists, res.debug || []);
     if (!silent && typeof eclipseShowToast === 'function' && found === 0) {
-      eclipseShowToast('YouTube không trả về playlist nào cho tài khoản này. Chi tiết đã ghi trong log lỗi (Settings).', 'error');
+      eclipseShowToast(Tm('YouTube has no playlists for this account. Details are in the error log (Settings).'), 'error');
     } else if (!silent && typeof eclipseShowToast === 'function' && emptyLists.length) {
-      eclipseShowToast(`Đã đồng bộ ${synced} playlist; không lấy được bài của: ${emptyLists.slice(0, 3).join(', ')}`);
+      eclipseShowToast(Tm("Synced {0} playlists; couldn't get the songs of: {1}", synced, emptyLists.slice(0, 3).join(', ')));
     } else if (!silent && typeof eclipseShowToast === 'function') {
-      eclipseShowToast(synced > 0 ? `Đã đồng bộ ${synced} playlist (${added} bài mới)` : 'Đã đăng nhập YouTube (chưa có playlist)');
+      eclipseShowToast(synced > 0 ? Tm('Synced {0} playlists ({1} new songs)', synced, added) : Tm('Signed in to YouTube (no playlists yet)'));
     }
     return { playlists: synced, added };
   })().finally(() => { _ytSyncBusy = null; });
@@ -2139,9 +2140,9 @@ function updateDownloadBtnLabel() {
   if (!el.downloadBtnText) return;
   if (downloadBatch) {
     const count = downloadBatch.tracks.length;
-    el.downloadBtnText.textContent = downloadBatch.retry ? Tf('Retry failed ({0})', count) : `Download ${count} track${count === 1 ? '' : 's'}`;
+    I18N.text(el.downloadBtnText, downloadBatch.retry ? Tm('Retry failed ({0})', count) : count === 1 ? Tm('Download {0} track', count) : Tm('Download {0} tracks', count));
   } else {
-    el.downloadBtnText.textContent = `Download ${selectedFormat.toUpperCase()}`;
+    I18N.text(el.downloadBtnText, 'Download {0}', selectedFormat.toUpperCase());
   }
 }
 
@@ -2159,7 +2160,7 @@ async function updateDownloadCaptionPath() {
   } catch (e) {
     console.warn('getDownloadDir failed', e);
   }
-  elPath.textContent = '~/Downloads';
+  I18N.text(elPath, '~/Downloads');
 }
 
 function openTrimModalForTrack(track) {
@@ -2172,8 +2173,8 @@ function openDownloadModal(track, initialTab = 'download') {
   downloadBatch = null;
   el.downloadModal.classList.remove('batch-mode');
   const modalTitle = document.getElementById('download-modal-title');
-  if (modalTitle) modalTitle.textContent = 'Download track';
-  if (el.downloadPreviewTitle) el.downloadPreviewTitle.textContent = track.title || 'untitled';
+  if (modalTitle) I18N.text(modalTitle, 'Download track');
+  if (el.downloadPreviewTitle) { if (track.title) el.downloadPreviewTitle.textContent = track.title; else I18N.text(el.downloadPreviewTitle, 'untitled'); }
   if (el.downloadPreviewArtist) el.downloadPreviewArtist.textContent = track.artist || 'unknown artist';
 
   const trimStartEl = document.getElementById('trim-start');
@@ -2234,8 +2235,8 @@ function openDownloadAllModal(playlist, title = 'Download playlist') {
   el.downloadModal.classList.add('batch-mode');
   showDownloadPane('download');
   const modalTitle = document.getElementById('download-modal-title');
-  if (modalTitle) modalTitle.textContent = title;
-  if (el.downloadPreviewTitle) el.downloadPreviewTitle.textContent = playlist.name || 'Playlist';
+  if (modalTitle) I18N.text(modalTitle, title);
+  if (el.downloadPreviewTitle) { if (playlist.name) el.downloadPreviewTitle.textContent = playlist.name; else I18N.text(el.downloadPreviewTitle, 'Playlist'); }
   if (el.downloadPreviewArtist) I18N.text(el.downloadPreviewArtist, tracks.length === 1 ? '1 track' : '{0} tracks', tracks.length);
   if (el.downloadPreviewThumb) el.downloadPreviewThumb.style.display = 'none';
   if (el.downloadPreviewFallback) el.downloadPreviewFallback.style.display = 'none';
@@ -2444,7 +2445,7 @@ function renderTrackArtModal() {
     if (coverImg) coverImg.style.display = 'none';
     if (coverPh) coverPh.style.display = 'block';
   }
-  if (coverStatus) coverStatus.textContent = art.cover ? 'Custom cover' : 'Default art';
+  if (coverStatus) I18N.text(coverStatus, art.cover ? Tm('Custom cover') : Tm('Default art'));
 
   const bannerImg = document.getElementById('track-art-banner-img');
   const bannerVid = document.getElementById('track-art-banner-vid');
@@ -2473,7 +2474,7 @@ function renderTrackArtModal() {
     if (bannerVid) bannerVid.style.display = 'none';
     if (bannerPh) bannerPh.style.display = 'block';
   }
-  if (bannerStatus) bannerStatus.textContent = art.banner ? 'Custom banner' : (localStorage.getItem('eclipse_banner_media') ? 'Global banner' : 'Default art');
+  if (bannerStatus) I18N.text(bannerStatus, art.banner ? Tm('Custom banner') : localStorage.getItem('eclipse_banner_media') ? Tm('Global banner') : Tm('Default art'));
   renderTrackBannerFxControls(t, art);
 }
 
@@ -2520,7 +2521,7 @@ function renderPlaylistDuplicateButton(pl) {
   const duplicates = pl.tracks.length - dedupeTracks(pl.tracks, isSameTrack, getTrackCanonicalId).length;
   el.btnDedupePlaylist.classList.toggle('hidden', duplicates === 0);
   if (el.btnDedupePlaylistLabel) {
-    el.btnDedupePlaylistLabel.textContent = duplicates === 1 ? 'Remove 1 duplicate' : `Remove ${duplicates} duplicates`;
+    I18N.text(el.btnDedupePlaylistLabel, duplicates === 1 ? Tm('Remove 1 duplicate') : Tm('Remove {0} duplicates', duplicates));
   }
 }
 

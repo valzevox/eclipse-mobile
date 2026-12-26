@@ -6,29 +6,29 @@
     const s = st || {};
     const pct = Math.max(0, Math.min(100, Number(s.percent) || 0));
     if (s.state === 'downloading') {
-      return { step: 'downloading', button: 'Tải ngầm', busy: true, percent: pct,
-        text: 'Đang tải bản cập nhật… Bạn có thể đóng hộp này, nhạc vẫn phát.' };
+      return { step: 'downloading', button: 'In the background', busy: true, percent: pct,
+        text: 'Downloading the update… You can close this box, the music plays on.' };
     }
     if (s.state === 'verifying') {
-      return { step: 'verifying', button: 'Đang kiểm tra…', busy: true, percent: 100, text: 'Đang kiểm tra tệp cài đặt…' };
+      return { step: 'verifying', button: 'Checking…', busy: true, percent: 100, text: 'Checking the file…' };
     }
     if (s.state === 'ready') {
       if (!s.canInstall) {
-        return { step: 'permission', button: 'Cấp quyền', busy: false, percent: 100,
-          text: 'Đã tải xong. Hãy cho phép Eclipse "Cài ứng dụng không rõ nguồn", rồi quay lại để cài.' };
+        return { step: 'permission', button: 'Allow', busy: false, percent: 100,
+          text: 'Downloaded. Let Eclipse “Install unknown apps”, then come back to install it.' };
       }
-      return { step: 'install', button: 'Cài đặt ngay', busy: false, percent: 100,
-        text: 'Đã tải và kiểm tra xong. Bấm Cài đặt ngay để cập nhật.' };
+      return { step: 'install', button: 'Install now', busy: false, percent: 100,
+        text: 'Downloaded and checked. Press Install now to update.' };
     }
     if (!s.canInstall) {
-      return { step: 'permission', button: 'Cấp quyền', busy: false, percent: 0,
-        text: 'Android cần bạn cho phép Eclipse "Cài ứng dụng không rõ nguồn" để cài bản mới. Bật quyền rồi quay lại, việc tải sẽ tự bắt đầu.' };
+      return { step: 'permission', button: 'Allow', busy: false, percent: 0,
+        text: 'Android needs you to let Eclipse “Install unknown apps”. Turn it on and come back: the download starts by itself.' };
     }
     if (s.state === 'failed') {
-      return { step: 'download', button: 'Thử lại', busy: false, percent: 0,
-        text: 'Tải không thành công' + (s.error ? ' (' + s.error + ')' : '') + '. Bấm Thử lại.' };
+      return { step: 'download', button: 'Try again', busy: false, percent: 0,
+        text: s.error ? 'The download failed ({0}). Press Try again.' : 'The download failed. Press Try again.', arg: s.error || '' };
     }
-    return { step: 'download', button: 'Cập nhật', busy: false, percent: 0, text: '' };
+    return { step: 'download', button: 'Update', busy: false, percent: 0, text: '' };
   }
   const api = { updateStep };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

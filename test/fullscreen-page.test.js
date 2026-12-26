@@ -59,6 +59,7 @@ test('a playing clip is opaque: the cover behind it must not show through as a h
   const m = read('mobile/mobile.css').match(/\.np-canvas\.has-video \.canvas-video-bg \{ opacity: ([\d.]+); \}/g);
   assert.deepEqual(m, ['.np-canvas.has-video .canvas-video-bg { opacity: 1; }']);
   assert.match(read('mobile/mobile.css'), /#tv-karaoke > \.np-canvas\.has-video::after \{ content: none; \}/, 'no shade over a playing clip');
+  assert.match(read('mobile/mobile.css'), /body:not\(\.np-queue\) #right-panel > \.np-canvas\.has-video::after \{ content: none; \}/, 'nor on Now Playing');
 });
 
 test('a cover that does not load is replaced, then hidden, never shown broken', () => {

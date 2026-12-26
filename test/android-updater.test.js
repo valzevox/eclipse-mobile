@@ -26,7 +26,8 @@ test('steps follow the native state', () => {
   assert.equal(updateStep({ state: 'ready', canInstall: true }).step, 'install');
   const f = updateStep({ state: 'failed', canInstall: true, error: 'HTTP 404' });
   assert.equal(f.step, 'download');
-  assert.match(f.text, /HTTP 404/);
+  assert.match(f.text, /\{0\}/, 'the reason goes in after translating');
+  assert.equal(f.arg, 'HTTP 404');
 });
 
 test('the download thread never opens the installer', () => {

@@ -88,7 +88,7 @@ function paintLibraryHub() {
   const counts = { liked: state.favorites, downloaded: hubLists.downloaded, cached: hubLists.cached, top: hubLists.top };
   for (const [id, list] of Object.entries(counts)) {
     const n = document.getElementById(`auto-count-${id}`);
-    if (n) n.textContent = list ? `${list.length} track${list.length === 1 ? '' : 's'}` : '…';
+    if (n) I18N.text(n, list ? list.length === 1 ? Tm('{0} track', list.length) : Tm('{0} tracks', list.length) : Tm('…'));
   }
   updateLibraryWelcome();
 }
@@ -99,13 +99,13 @@ function renderHubList() {
   const query = el.favoritesSearchInput ? normalizeSearch(el.favoritesSearchInput.value) : '';
   const shown = (list || []).filter((t) => !query || matchesTrackQuery(t, query));
   const n = (list || []).length;
-  if (el.favoritesSubtitle) el.favoritesSubtitle.textContent = query ? `${shown.length} of ${n} tracks` : `${n} track${n === 1 ? '' : 's'}`;
+  if (el.favoritesSubtitle) I18N.text(el.favoritesSubtitle, query ? Tm('{0} of {1} tracks', shown.length, n) : n === 1 ? Tm('{0} track', n) : Tm('{0} tracks', n));
   const box = el.favoritesTracksList;
   if (!box) return;
   renderTracks(box, shown, 'hub');
   if (!shown.length && !query) {
     const hint = box.querySelector('.empty-hint');
-    if (hint) hint.textContent = list ? HUB_EMPTY[hubType] : 'Loading…';
+    if (hint) I18N.text(hint, list ? Tm(HUB_EMPTY[hubType]) : Tm('Loading…'));
   }
 }
 
@@ -115,10 +115,10 @@ function showHubCard(type) {
   if (multiSel.active) exitMultiSelect(false);
   document.querySelectorAll('.auto-hub-card').forEach((c) => c.classList.toggle('active', c.dataset.autoType === type));
   const title = document.querySelector('#view-favorites .view-header h2');
-  if (title) title.textContent = T(HUB_TITLES[type]);
+  if (title) I18N.text(title, HUB_TITLES[type]);
   // selecting, sorting and "Download all" work on the favorites
   document.getElementById('view-favorites').classList.toggle('hub-other', type !== 'favorites');
-  if (el.favoritesSearchInput) el.favoritesSearchInput.placeholder = T(type === 'favorites' ? 'Search favorites...' : 'Search these songs...');
+  if (el.favoritesSearchInput) I18N.attr(el.favoritesSearchInput, 'placeholder', type === 'favorites' ? 'Search favorites...' : 'Search these songs...');
   eclipseRenderFavoritesView();
 }
 

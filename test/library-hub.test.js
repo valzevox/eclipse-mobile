@@ -11,6 +11,7 @@ function hub({ favorites = [], pool = [], cached = [], files = [] }) {
   const nodes = {};
   const node = (id) => (nodes[id] = nodes[id] || { id, textContent: '', remove() {} });
   const ctx = {
+    ...require('./helpers/i18n-stub'),
     // the real hubSongPool() reads history and Encore plays (no stand-in: a stand-in hid that the pool function was gone)
     state: { favorites, history: pool.map((p) => p.track), currentView: 'favorites', serverPort: 1 }, el: {}, console, Set, Map,
     window: { EclipseEncore: { playsByTrack: () => new Map(pool.filter((p) => p.playCount).map((p) => [p.track.id, { track: p.track, plays: p.playCount, lastAt: p.lastPlayedAt }])) } },

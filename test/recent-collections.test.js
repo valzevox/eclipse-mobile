@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'modules', 'accounts.js'), 'utf8');
 function load() {
   const store = {};
-  const ctx = { localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } }, Date, JSON, Math, Set, console };
+  const ctx = { ...require('./helpers/i18n-stub'), localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } }, Date, JSON, Math, Set, console };
   vm.createContext(ctx);
   vm.runInContext(src, ctx);
   return ctx;

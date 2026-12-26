@@ -3,7 +3,7 @@
 
 function wireSliderCornerRadius() {
   if (el.sliderCornerRadius) el.sliderCornerRadius.value = savedRadius;
-  if (el.valCornerRadius) el.valCornerRadius.textContent = savedRadius === '16' ? 'Default' : `${savedRadius}px`;
+  if (el.valCornerRadius) I18N.text(el.valCornerRadius, savedRadius === '16' ? Tm('Default') : Tm('{0}px', savedRadius));
 }
 
 const markImgLoaded = (e) => { const t = e.target; if (t.tagName === 'IMG' && t.matches(FADE_IMG_SEL)) t.classList.add('is-loaded'); };
@@ -45,7 +45,7 @@ function wireSliderCornerRadius2() {
   if (el.sliderCornerRadius) {
     el.sliderCornerRadius.addEventListener('input', (e) => {
       const val = parseInt(e.target.value, 10);
-      if (el.valCornerRadius) el.valCornerRadius.textContent = val === 16 ? 'Default' : `${val}px`;
+      if (el.valCornerRadius) I18N.text(el.valCornerRadius, val === 16 ? Tm('Default') : Tm('{0}px', val));
       document.documentElement.style.setProperty('--md-shape-corner-l', `${val}px`);
       document.documentElement.style.setProperty('--md-shape-corner-m', `${Math.max(0, val - 4)}px`);
       localStorage.setItem('eclipse_corner_radius', val.toString());

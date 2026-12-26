@@ -4,6 +4,8 @@
 // buttons come back here.
 const { Capacitor, registerPlugin } = require('@capacitor/core');
 const { decideOverlay } = require('./overlay-policy');
+const { offerOwnIsland, wantsOwnIsland } = require('./own-island');
+const { wireNativeWords } = require('./native-words');
 
 module.exports = function mediaControls() {
   // iOS: YouTube / Spotify / SoundCloud sign-in and cookie requests live natively (AppDelegate.swift, plugin "MediaControls").
@@ -103,6 +105,8 @@ module.exports = function mediaControls() {
     enabled: (status) => (islandMode() === 'auto' ? !!(status && status.defaultOn) : islandMode() === 'on'),
     setEnabled: (on) => { localStorage.setItem(ISLAND, on ? 'on' : 'off'); update(); },
     allow: (opts) => ask('allowIsland', opts),
+    // the phone's own island does not show Eclipse
+    wantsOwn: () => island.status().then(wantsOwnIsland),
     // back from the phone's settings: a switch turned on there shows the island right away
     refresh: () => update(),
     overlay: {
@@ -119,6 +123,8 @@ module.exports = function mediaControls() {
     allowed: () => plugin.backgroundStatus().then((r) => !!(r && r.unrestricted)).catch(() => true),
     // resolves with the answer once the system dialog is closed
     allow: () => plugin.allowBackground().then((r) => !!(r && r.unrestricted)).catch(() => false),
+    // the maker's own list of apps that may keep running (PhoneInfo.java)
+    openAutostart: () => ask('openAutostart'),
   };
 
   window.EclipseNative = {
@@ -192,20 +198,12 @@ module.exports = function mediaControls() {
     window.addEventListener('eclipse:loading', update);
     // the island over other apps comes when the app is left and goes when it is back
     document.addEventListener('visibilitychange', update);
-    // the phone's own island refused Eclipse (vivo): say once what works instead
-    plugin.addListener('islandRefused', () => {
-      if (overlayOn() || localStorage.getItem('eclipse_island_refused_seen')) return;
-      const say = () => {
-        if (document.hidden) return;
-        document.removeEventListener('visibilitychange', say);
-        localStorage.setItem('eclipse_island_refused_seen', '1');
-        const i18n = window.EclipseI18n;
-        const words = "This phone's island only takes chosen apps. Turn on Eclipse's own island in Settings > Playback.";
-        if (c.toast) c.toast(i18n && i18n.Tm ? i18n.Tm(words) : words, 'info');
-      };
-      document.addEventListener('visibilitychange', say);
-      say();
-    });
+    plugin.addListener('overlayAllowed', update);
+    // the phone's own island refused Eclipse (vivo): offer Eclipse's own (own-island.js)
+    plugin.addListener('islandRefused', () => { if (!overlayOn()) offerOwnIsland(island).catch(() => {}); });
+    // phones without an island for Eclipse, or one that refused it before
+    c.audio.addEventListener('playing', () => { offerOwnIsland(island).catch(() => {}); }, { once: true });
+    wireNativeWords(plugin, update);
     window.addEventListener('eclipse:modes', update);
     ['playing', 'pause', 'seeked', 'ratechange', 'durationchange', 'ended'].forEach((ev) => c.audio.addEventListener(ev, update));
     c.audio.addEventListener('playing', askOnce, { once: true });

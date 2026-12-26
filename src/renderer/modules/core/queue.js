@@ -39,7 +39,7 @@ function wireState() {
     themeIntensity: parseInt(localStorage.getItem('eclipse_theme_intensity') || '0'),
     themeBrightness: parseInt(localStorage.getItem('eclipse_theme_brightness') || '50'),
     trEnabled: localStorage.getItem('eclipse_tr_enabled') === 'true',
-    trLang: localStorage.getItem('eclipse_tr_lang') || 'en',
+    trLang: localStorage.getItem('eclipse_tr_lang') || (window.EclipseI18n && window.EclipseI18n.lang) || 'en',
     trAuto: localStorage.getItem('eclipse_tr_auto') === 'true',
     trActive: false,
     currentTranslations: null,

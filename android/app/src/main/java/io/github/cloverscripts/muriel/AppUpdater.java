@@ -418,8 +418,8 @@ final class AppUpdater {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationManager nm = ctx.getSystemService(NotificationManager.class);
             if (nm != null && nm.getNotificationChannel(CHANNEL) == null) {
-                NotificationChannel ch = new NotificationChannel(CHANNEL, "App updates", NotificationManager.IMPORTANCE_LOW);
-                ch.setDescription("Download progress and install of new Eclipse versions");
+                NotificationChannel ch = new NotificationChannel(CHANNEL, Words.get(ctx, "App updates"), NotificationManager.IMPORTANCE_LOW);
+                ch.setDescription(Words.get(ctx, "Download progress and install of new Eclipse versions"));
                 nm.createNotificationChannel(ch);
             }
         }
@@ -444,8 +444,8 @@ final class AppUpdater {
         boolean verifying = "verifying".equals(state);
         post(ctx, new NotificationCompat.Builder(ctx, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("Downloading Eclipse v" + version)
-            .setContentText(verifying ? "Checking the file…" : percent + "%")
+            .setContentTitle(Words.get(ctx, "Downloading Eclipse v{0}").replace("{0}", version))
+            .setContentText(verifying ? Words.get(ctx, "Checking the file…") : percent + "%")
             .setProgress(100, percent, verifying || percent == 0)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -466,8 +466,8 @@ final class AppUpdater {
         if (!canInstall(ctx)) install = openApp(ctx); // the page asks for "Install unknown apps" first
         post(ctx, new NotificationCompat.Builder(ctx, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("Eclipse v" + version + " is ready")
-            .setContentText("Tap to install the update")
+            .setContentTitle(Words.get(ctx, "Eclipse v{0} is ready").replace("{0}", version))
+            .setContentText(Words.get(ctx, "Tap to install the update"))
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(install)
@@ -477,8 +477,8 @@ final class AppUpdater {
     private static void showFailedNotification(Context ctx) {
         post(ctx, new NotificationCompat.Builder(ctx, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_notify_error)
-            .setContentTitle("Eclipse update failed")
-            .setContentText("Open Eclipse to try again")
+            .setContentTitle(Words.get(ctx, "Eclipse update failed"))
+            .setContentText(Words.get(ctx, "Open Eclipse to try again"))
             .setAutoCancel(true)
             .setContentIntent(openApp(ctx)));
     }

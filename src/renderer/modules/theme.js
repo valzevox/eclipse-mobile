@@ -1254,7 +1254,7 @@ function applyMeshCfg(cfg, save = true) {
   const slSpeed = document.getElementById('slider-mesh-speed');
   const vlSpeed = document.getElementById('val-mesh-speed');
   if (slSpeed) slSpeed.value = cfg.speed;
-  if (vlSpeed) vlSpeed.textContent = cfg.speed === 0 ? '0 (static)' : `${cfg.speed}`;
+  if (vlSpeed) I18N.text(vlSpeed, cfg.speed === 0 ? Tm('0 (static)') : Tm('{0}', cfg.speed));
 
   const slBlur = document.getElementById('slider-mesh-blur');
   const vlBlur = document.getElementById('val-mesh-blur');
@@ -1548,7 +1548,7 @@ function renderThemeCards() {
   if (!customThemes.length) {
     const empty = document.createElement('div');
     empty.className = 'ct-empty';
-    empty.textContent = 'No themes yet. Click Add and choose a .css file.';
+    I18N.text(empty, 'No themes yet. Click Add and choose a .css file.');
     empty.dataset.i18n = '';
     list.appendChild(empty);
     return;

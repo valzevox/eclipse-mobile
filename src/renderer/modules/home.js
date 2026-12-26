@@ -11,7 +11,7 @@ function rateDailyMix(isLike) {
   const dislike = document.getElementById('btn-dm-dislike');
   if (like) like.classList.toggle('active', isLike);
   if (dislike) dislike.classList.toggle('active', !isLike);
-  eclipseShowToast(isLike ? 'Glad you like this mix' : 'Got it. Less like this from now on', 'info');
+  eclipseShowToast(isLike ? Tm('Glad you like this mix') : Tm('Got it. Less like this from now on'), 'info');
   const box = document.getElementById('daily-mix-feedback');
   setTimeout(() => {
     if (!box) return;
@@ -354,8 +354,8 @@ function updateCoverflowCards(row, titleEl, artistEl, ambientEl, tracks) {
     }
     const track = tracks[newFocused];
     if (titleEl && artistEl) {
-      titleEl.textContent = track.title || 'Untitled';
-      artistEl.textContent = track.artist || 'Unknown';
+      if (track.title) titleEl.textContent = track.title; else I18N.text(titleEl, 'Untitled');
+      if (track.artist) artistEl.textContent = track.artist; else I18N.text(artistEl, 'Unknown');
       updateTextFade(titleEl);
       updateTextFade(artistEl);
     }
@@ -531,8 +531,8 @@ function updateHomeDots() {
   avail.forEach(m => {
     const btn = document.createElement('button');
     const label = m === 'recent' ? 'Jump back in' : 'My Wave';
-    btn.setAttribute('aria-label', T(label));
-    btn.title = T(label);
+    I18N.attr(btn, 'aria-label', label);
+    I18N.attr(btn, 'title', label);
     if (m === homeMode) btn.classList.add('active');
     btn.addEventListener('click', () => {
       if (m !== homeMode) {
@@ -676,11 +676,12 @@ function spCard({ cover, gridCovers, title, sub, explicit, round, onClick }) {
   }
   const titleEl = document.createElement('div');
   titleEl.className = 'sp-card-title sp-fade';
-  titleEl.textContent = title || '';
+  // Eclipse's own names come as messages (Tm) and follow the language
+  if (title && title.i18n) I18N.text(titleEl, title); else titleEl.textContent = title || '';
   const subEl = document.createElement('div');
   subEl.className = 'sp-card-sub sp-fade';
-  if (explicit) subEl.insertAdjacentHTML('afterbegin', '<span class="explicit-badge" title="Explicit">E</span>');
-  subEl.appendChild(document.createTextNode(sub || ''));
+  if (explicit) subEl.insertAdjacentHTML('afterbegin', '<span data-i18n-attr="title" class="explicit-badge" title="Explicit">E</span>');
+  if (sub && sub.i18n) I18N.text(subEl, sub); else subEl.appendChild(document.createTextNode(sub || ''));
   card.append(coverWrap, titleEl, subEl);
   if (onClick) {
     card.addEventListener('click', onClick);
@@ -749,6 +750,12 @@ async function generateDailyMixes(force = false) {
   }
 }
 
+// saved with their English names
+function mixTitle(mix, i) {
+  const m = /^Daily Mix (\d+)$/.exec(mix.title || '');
+  return mix.title && !m ? mix.title : Tm('Daily Mix {0}', m ? m[1] : i + 1);
+}
+
 function renderMadeForYou() {
   const sec = document.getElementById('sp-made-sec');
   const row = document.getElementById('sp-made');
@@ -767,18 +774,18 @@ function renderMadeForYou() {
   row.innerHTML = '';
   const playWave = () => { const b = document.getElementById('btn-play-my-wave'); if (b) b.click(); };
   row.appendChild(wave.length
-    ? spCard({ cover: spThumb(wave[0]), title: state.isHotPicks ? (state.hotPicksTitle || 'Hot picks') : 'My Wave', sub: state.isHotPicks ? 'Popular right now' : 'Based on your taste', onClick: playWave })
-    : spSpinnerCard('My Wave'));
+    ? spCard({ cover: spThumb(wave[0]), title: state.isHotPicks ? (state.hotPicksTitle || Tm('Hot picks')) : Tm('My Wave'), sub: state.isHotPicks ? Tm('Popular right now') : Tm('Based on your taste'), onClick: playWave })
+    : spSpinnerCard(Tm('My Wave')));
   mixes.forEach((mix, i) => {
     const covers = mixCovers(mix);
     row.appendChild(spCard({
       cover: covers[0] || '',
       gridCovers: covers.length >= 4 ? covers : null,
-      title: mix.title || `Daily Mix ${i + 1}`,
+      title: mixTitle(mix, i),
       sub: (mix.artists || []).join(', '),
       onClick: () => openAlbum({
         id: mix.id,
-        title: mix.title || `Daily Mix ${i + 1}`,
+        title: String(mixTitle(mix, i)),
         type: 'Daily Mix',
         artist: (mix.artists || []).join(', ') || 'Daily Mix',
         mixArtists: mix.artists || [],
@@ -790,7 +797,7 @@ function renderMadeForYou() {
     }));
   });
   if (mixesBusy) {
-    for (let n = mixes.length + 1; n <= Math.max(mixes.length + 1, plannedMixes); n++) row.appendChild(spSpinnerCard(`Daily Mix ${n}`));
+    for (let n = mixes.length + 1; n <= Math.max(mixes.length + 1, plannedMixes); n++) row.appendChild(spSpinnerCard(Tm('Daily Mix {0}', n)));
   }
   finishRow(row);
 }
@@ -907,7 +914,7 @@ async function renderSourceTrending(sec, row, src) {
   const cached = safeJson(cacheKey, null);
   const draw = (data) => {
     sec.hidden = false;
-    if (label) label.textContent = data.title || 'Trending now';
+    if (label) { if (data.title) label.textContent = data.title; else I18N.text(label, 'Trending now'); }
     renderTrendingCards(row, data.tracks);
     row.dataset.source = src;
   };
@@ -954,7 +961,7 @@ async function renderTrending() {
   if (src !== 'youtube' && await renderSourceTrending(sec, row, src)) return;
   if (row.dataset.source) { row.innerHTML = ''; delete row.dataset.source; }
   const label = sec.querySelector('h2 span');
-  if (label) label.textContent = window.EclipseI18n && window.EclipseI18n.T ? window.EclipseI18n.T('Trending now') : 'Trending now';
+  if (label) I18N.text(label, 'Trending now');
   const cached = safeJson(TRENDING_CACHE_KEY, null);
   const hasCached = !!(cached && Array.isArray(cached.tracks) && cached.tracks.length);
   if (hasCached) {

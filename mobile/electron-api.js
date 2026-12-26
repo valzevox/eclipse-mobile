@@ -68,7 +68,7 @@ module.exports = function electronAPI({ ready, port, fs, fileUrlFor }) {
       await ready;
       // lossless files take a while to copy; say so, or the app looks stuck
       const total = files.reduce((n, f) => n + f.size, 0);
-      if (total > 20e6 && window.EclipseCore) window.EclipseCore.toast(`Adding ${files.length} song${files.length === 1 ? '' : 's'}…`, 'info');
+      if (total > 20e6 && window.EclipseCore) window.EclipseCore.toast(files.length === 1 ? window.EclipseI18n.Tm('Adding {0} song…', 1) : window.EclipseI18n.Tm('Adding {0} songs…', files.length), 'info');
       const out = [];
       for (const f of files) {
         const ext = extOf(f.name);

@@ -1615,7 +1615,7 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (_) {}
     closeDonateModal();
     if (typeof showToast === 'function') {
-      showToast('Cảm ơn bạn! Eclipse sẽ nhắc lại sau 1 tuần.', 'info');
+      showToast(Tm('Thank you! Eclipse will remind you in a week.'), 'info');
     }
   }
 
@@ -1678,7 +1678,7 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch (_) {}
         closeDonateModal();
         if (typeof showToast === 'function') {
-          showToast('Cảm ơn bạn rất nhiều! Eclipse sẽ không nhắc lại nữa.', 'info');
+          showToast(Tm('Thank you so much! Eclipse will not ask again.'), 'info');
         }
       };
     }
@@ -1741,7 +1741,7 @@ document.addEventListener('DOMContentLoaded', () => {
         e.preventDefault();
         e.stopPropagation();
         recordDonateUserAction('copied_stk');
-        copyText('57995999', 'Đã copy số tài khoản MBBank: 57995999!');
+        copyText('57995999', Tm('Copied the MBBank account number: {0}', '57995999'));
       };
     }
 
@@ -1770,7 +1770,7 @@ document.addEventListener('DOMContentLoaded', () => {
         document.body.removeChild(a);
 
         if (typeof showToast === 'function') {
-          showToast('Đã lưu mã QR về máy thành công!', 'success');
+          showToast(Tm('QR code saved'), 'success');
         }
       } catch (err) {
         // Fallback: direct download link
@@ -1785,11 +1785,11 @@ document.addEventListener('DOMContentLoaded', () => {
           a.click();
           document.body.removeChild(a);
           if (typeof showToast === 'function') {
-            showToast('Đang tải ảnh mã QR về máy...', 'info');
+            showToast(Tm('Saving the QR code…'), 'info');
           }
         } catch (_) {
           if (typeof showToast === 'function') {
-            showToast('Vui lòng chạm giữ vào ảnh để lưu ảnh về máy', 'info');
+            showToast(Tm('Touch and hold the picture to save it'), 'info');
           }
         }
       }
@@ -1811,7 +1811,7 @@ document.addEventListener('DOMContentLoaded', () => {
         e.preventDefault();
         e.stopPropagation();
         recordDonateUserAction('copied_bep20');
-        copyText('0x37d1e10a2ba7f99ba758b644510c73ef16d5dd77', 'Đã copy địa chỉ ví BNB Smart Chain (BEP20)!');
+        copyText('0x37d1e10a2ba7f99ba758b644510c73ef16d5dd77', Tm('Copied the BNB Smart Chain (BEP20) wallet address'));
       };
     }
 
@@ -1821,7 +1821,7 @@ document.addEventListener('DOMContentLoaded', () => {
         e.preventDefault();
         e.stopPropagation();
         recordDonateUserAction('copied_trc20');
-        copyText('TL4eNxibcgmSx3RsnMN3QLZcLnKcXFAS27', 'Đã copy địa chỉ ví Tron (TRC20)!');
+        copyText('TL4eNxibcgmSx3RsnMN3QLZcLnKcXFAS27', Tm('Copied the Tron (TRC20) wallet address'));
       };
     }
   }
@@ -1861,9 +1861,9 @@ document.addEventListener('DOMContentLoaded', () => {
         setTimeout(() => {
           const subtitle = document.getElementById('donate-modal-subtitle');
           if (subtitle) {
-            subtitle.textContent = isAppUpdated
-              ? 'Eclipse Mobile vừa cập nhật bản mới! Mời dev một ly cà phê nếu bạn thấy app hữu ích nhé ☕'
-              : 'Bạn đang nghe nhạc cùng Eclipse Mobile! Hãy mời dev một ly cà phê nhé ☕';
+            I18N.text(subtitle, isAppUpdated
+              ? Tm('Eclipse Mobile was just updated! Buy the developer a coffee if you find the app useful ☕')
+              : Tm('You are listening with Eclipse Mobile! Buy the developer a coffee ☕'));
           }
           openDonateModal(false);
         }, 2500);

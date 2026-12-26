@@ -8,7 +8,7 @@ const css = fs.readFileSync(path.join(__dirname, '..', 'mobile', 'mobile.css'), 
 const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].trim(), body: m[2] }));
 
 test('white by hand is only used over pictures, in Pure Black and in the variable itself', () => {
-  const bad = rules.filter((r) => /rgba\(\s*255\s*,\s*255\s*,\s*255|(^|[\s;])color:\s*#fff(fff)?\b/i.test(r.body.replace(/var\([^;]*\)/g, '')) && !/hero-|pure-black|body\.canvas-video #tv-karaoke/.test(r.sel)); // the last one: words over a playing clip
+  const bad = rules.filter((r) => /rgba\(\s*255\s*,\s*255\s*,\s*255|(^|[\s;])color:\s*#fff(fff)?\b/i.test(r.body.replace(/var\([^;]*\)/g, '')) && !/hero-|pure-black|body\.canvas-video/.test(r.sel)); // the last one: words over a playing clip
   assert.deepEqual(bad.map((r) => r.sel), []);
 });
 

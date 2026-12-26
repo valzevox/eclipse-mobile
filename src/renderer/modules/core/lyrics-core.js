@@ -54,12 +54,12 @@ function wireBtnLyricsMode() {
   if (el.btnRomanizeLyrics) {
     el.btnRomanizeLyrics.addEventListener('click', () => {
       if (!state.syncedLyrics || state.syncedLyrics.length === 0) {
-        eclipseShowToast('Chưa có lời bài hát để phiên âm', 'info');
+        eclipseShowToast(Tm('No lyrics to romanize yet'), 'info');
         return;
       }
       const hasCjk = state.syncedLyrics.some(l => /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]/.test(l.text));
       if (!hasCjk) {
-        eclipseShowToast('Bài hát không có chữ Hán/Nhật/Hàn để phiên âm', 'info');
+        eclipseShowToast(Tm('This song has no Chinese, Japanese or Korean words to romanize'), 'info');
         return;
       }
       state.romActive = !state.romActive;
@@ -348,7 +348,7 @@ function wireBtnCycleSource() {
       }
       wordsSessionCache.clear();
       const engName = LYRICS_SOURCE_NAMES[next] || next;
-      eclipseShowToast('Nguồn lời cho bài này: ' + engName, 'info');
+      eclipseShowToast(Tm('Lyrics source for this song: {0}', engName), 'info');
       if (state.currentTrack) {
         loadSyncedLyrics(state.currentTrack.title, state.currentTrack.artist, state.loadToken, { engineName: engName });
       }

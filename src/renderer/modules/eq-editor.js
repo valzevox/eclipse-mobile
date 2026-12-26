@@ -172,10 +172,10 @@ function renderTrackAudioControls() {
   }
   if (ign) ign.classList.toggle('active', ignored);
   if (hint) {
-    hint.textContent = !state.currentTrack ? T('Play a song to give it its own speed, pitch and volume')
-      : ignored ? T('Per-track settings are ignored: every song uses the global values')
-      : has ? T('This song keeps its own speed, pitch and volume')
-      : T('Speed, pitch and volume changes apply to the playing song only');
+    I18N.text(hint, !state.currentTrack ? 'Play a song to give it its own speed, pitch and volume'
+      : ignored ? 'Per-track settings are ignored: every song uses the global values'
+      : has ? 'This song keeps its own speed, pitch and volume'
+      : 'Speed, pitch and volume changes apply to the playing song only');
   }
   renderTempoPresets();
 }
@@ -207,7 +207,7 @@ function renderTempoPresets() {
     chip.type = 'button';
     chip.className = 'chip-btn tempo-preset-chip' + (TA.presetMatches(p, cur) ? ' active' : '');
     const label = document.createElement('span');
-    if (p.builtin) { label.textContent = T(p.name); } else { label.textContent = p.name; label.setAttribute('data-no-i18n', ''); }
+    if (p.builtin) { I18N.text(label, p.name); } else { label.textContent = p.name; label.setAttribute('data-no-i18n', ''); }
     chip.appendChild(label);
     chip.addEventListener('click', () => {
       initAudioContext();
@@ -221,8 +221,8 @@ function renderTempoPresets() {
       const del = document.createElement('span');
       del.className = 'tempo-preset-del';
       del.setAttribute('role', 'button');
-      del.setAttribute('aria-label', T('Delete preset'));
-      del.title = T('Delete preset');
+      I18N.attr(del, 'aria-label', 'Delete preset');
+      I18N.attr(del, 'title', 'Delete preset');
       del.textContent = '×';
       del.addEventListener('click', (e) => {
         e.stopPropagation();

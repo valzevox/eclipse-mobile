@@ -89,7 +89,7 @@ function wireBtnSaveAlbum() {
       const r = Lib.toggleSavedAlbum(getSavedAlbums(), albumOnPage);
       setSavedAlbums(r.list);
       updateSaveAlbumButton();
-      eclipseShowToast(r.saved ? 'Saved to your albums' : 'Removed from your albums', 'info');
+      eclipseShowToast(r.saved ? Tm('Saved to your albums') : Tm('Removed from your albums'), 'info');
     });
   }
 }
@@ -112,7 +112,7 @@ function wireGetElementById4() {
     btnArtistBioMore.addEventListener('click', () => {
       const t = document.getElementById('artist-bio-modal-title');
       const b = document.getElementById('artist-bio-modal-body');
-      if (t) t.textContent = (state.currentArtistData && state.currentArtistData.name) || (el.artistProfileName ? el.artistProfileName.textContent : '') || 'Artist';
+      if (t) t.textContent = (state.currentArtistData && state.currentArtistData.name) || (el.artistProfileName ? el.artistProfileName.textContent : '') || T('Artist');
       if (b) b.textContent = el.artistProfileBio ? el.artistProfileBio.textContent : '';
       eclipseOpenModal(artistBioModal);
     });
@@ -146,7 +146,7 @@ function wireBtnArtistFollow() {
       const r = Lib.toggleFollowArtist(getFollowedArtists(), artistOnPage);
       setFollowedArtists(r.list);
       updateFollowButton();
-      eclipseShowToast(r.followed ? `Following ${artistOnPage.name}` : `Unfollowed ${artistOnPage.name}`, 'info');
+      eclipseShowToast(r.followed ? Tm('Following {0}', artistOnPage.name) : Tm('Unfollowed {0}', artistOnPage.name), 'info');
     });
   }
 }
@@ -230,10 +230,10 @@ function wireFavAllPlaylist() {
       localStorage.setItem('devsize_favorites', JSON.stringify(state.favorites));
       updateFavoritesBadge();
       updateFavoriteIcon();
-      btn.title = Tf('{0} added to favorites', added);
+      I18N.attr(btn, 'title', '{0} added to favorites', added);
       const old = btn.style.color;
       btn.style.color = '#ff6b8a';
-      setTimeout(() => { btn.style.color = old; btn.title = T('Add all to favorites'); }, 2500);
+      setTimeout(() => { btn.style.color = old; I18N.attr(btn, 'title', 'Add all to favorites'); }, 2500);
     });
   })();
 
@@ -873,10 +873,10 @@ function wireSliderCrossfade() {
   if (sliderCrossfade) {
     const cf = parseInt(localStorage.getItem('eclipse_crossfade') || '0', 10);
     sliderCrossfade.value = cf;
-    if (valCrossfade) valCrossfade.textContent = cf > 0 ? `${cf}s` : 'Off';
+    if (valCrossfade) I18N.text(valCrossfade, cf > 0 ? Tm('{0}s', cf) : Tm('Off'));
     sliderCrossfade.addEventListener('input', (e) => {
       const v = parseInt(e.target.value, 10);
-      if (valCrossfade) valCrossfade.textContent = v > 0 ? `${v}s` : 'Off';
+      if (valCrossfade) I18N.text(valCrossfade, v > 0 ? Tm('{0}s', v) : Tm('Off'));
       localStorage.setItem('eclipse_crossfade', String(v));
     });
   }
@@ -977,7 +977,7 @@ function wireElectronAPI14() {
       );
       btnChangeMusicFolder.disabled = true;
       const originalLabel = btnChangeMusicFolder.textContent;
-      btnChangeMusicFolder.textContent = move ? 'Moving...' : 'Switching...';
+      I18N.text(btnChangeMusicFolder, move ? Tm('Moving...') : Tm('Switching...'));
       eclipseShowToast(move ? Tm('Moving your music, this may take a while...') : Tm('Switching music folder...'));
       let res = null;
       try {
@@ -991,7 +991,7 @@ function wireElectronAPI14() {
         btnChangeMusicFolder.textContent = originalLabel;
         return;
       }
-      btnChangeMusicFolder.textContent = 'Restarting...';
+      I18N.text(btnChangeMusicFolder, 'Restarting...');
       eclipseShowToast(Tm('Restarting Eclipse...'));
       setTimeout(() => { if (window.electronAPI.restartApp) window.electronAPI.restartApp(); }, 400);
     });
@@ -1089,8 +1089,8 @@ function wirePlaybarShare() {
     if (!btn) return;
     btn.addEventListener('click', () => {
       const t = state.currentTrack;
-      if (!t) { eclipseShowToast('Nothing is playing', 'info'); return; }
-      if (t.platform === 'local') { eclipseShowToast("Songs from your own files can't be shared", 'info'); return; }
+      if (!t) { eclipseShowToast(Tm('Nothing is playing'), 'info'); return; }
+      if (t.platform === 'local') { eclipseShowToast(Tm("Songs from your own files can't be shared"), 'info'); return; }
       sharePlaylist({ name: [t.title, t.artist].filter(Boolean).join(' · ') || 'A song', tracks: [t] });
     });
   })();
@@ -1123,7 +1123,7 @@ function wireStreamTimeout() {
       if (retryFresh(token, state.currentTrack)) return;
       updatePlayPauseButton(false, false);
       if (el.trackLoadingOverlay) el.trackLoadingOverlay.classList.add('hidden');
-      if (!skipUnplayable(token, state.currentTrack)) eclipseShowToast('This song took too long to load. Try again or skip.', 'error');
+      if (!skipUnplayable(token, state.currentTrack)) eclipseShowToast(Tm('This song took too long to load. Try again or skip.'), 'error');
     };
     const arm = () => {
       stop();

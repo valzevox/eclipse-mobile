@@ -232,7 +232,7 @@ async function loadSyncedLyrics(title, artist, token, options) {
       }
       setLyricsEmpty(true);
       if (options && options.engineName) {
-        eclipseShowToast('Không tìm thấy lời từ ' + options.engineName, 'info');
+        eclipseShowToast(Tm('No lyrics found from {0}', options.engineName), 'info');
       }
       return;
     }
@@ -250,7 +250,7 @@ async function loadSyncedLyrics(title, artist, token, options) {
       }
       setLyricsEmpty(true);
       if (options && options.engineName) {
-        eclipseShowToast('Không tìm thấy lời từ ' + options.engineName, 'info');
+        eclipseShowToast(Tm('No lyrics found from {0}', options.engineName), 'info');
       }
       return;
     }
@@ -261,8 +261,8 @@ async function loadSyncedLyrics(title, artist, token, options) {
     measureLyricsLeadIn(state.currentTrack);
     if (options && options.engineName) {
       // name the source that really answered: with LRCLIB picked, the others are asked too when it has nothing
-      const realSrc = { lrclib: 'LRCLIB', synclrc: 'SyncLRC', zingmp3: 'Zing MP3', nhaccuatui: 'NhacCuaTui', genius: 'Genius', musixmatch: 'Musixmatch', netease: 'NetEase', kugou: 'KuGou', cache: 'bộ nhớ máy' }[data.source];
-      eclipseShowToast('Đã tìm thấy lời từ ' + (realSrc && realSrc !== options.engineName ? options.engineName + ' (thực ra từ ' + realSrc + ')' : options.engineName), 'success');
+      const realSrc = { lrclib: 'LRCLIB', synclrc: 'SyncLRC', zingmp3: 'Zing MP3', nhaccuatui: 'NhacCuaTui', genius: 'Genius', musixmatch: 'Musixmatch', netease: 'NetEase', kugou: 'KuGou', cache: T('this phone') }[data.source];
+      eclipseShowToast(realSrc && realSrc !== options.engineName ? Tm('Lyrics found from {0} (really from {1})', options.engineName, realSrc) : Tm('Lyrics found from {0}', options.engineName), 'success');
     }
     const hasSyncTimes = parsed.some(p => p.time >= 0);
     if (el.lyricsStatus) el.lyricsStatus.textContent = data.isCustom ? (hasSyncTimes ? 'Custom synced' : 'Custom') : (hasSyncTimes ? 'Synced' : 'Plain');
@@ -299,7 +299,7 @@ async function loadSyncedLyrics(title, artist, token, options) {
       }
       setLyricsEmpty(true);
       if (options && options.engineName) {
-        eclipseShowToast('Không tìm thấy lời từ ' + options.engineName, 'info');
+        eclipseShowToast(Tm('No lyrics found from {0}', options.engineName), 'info');
       }
     }
   }
@@ -1157,7 +1157,7 @@ async function updateTvkOutput() {
       batteryLevelEl.setAttribute('width', '8');
       batteryEl.classList.remove('hidden');
       batteryEl.classList.toggle('battery-low', clampedPct <= 20);
-      batteryEl.title = Tf('Battery level: {0}%', clampedPct);
+      I18N.attr(batteryEl, 'title', 'Battery level: {0}%', clampedPct);
     } else {
       batteryEl.classList.add('hidden');
     }
@@ -1418,7 +1418,7 @@ function syncTvkUI() {
         matched = true;
       }
     });
-    if (!matched && fontLabel) fontLabel.textContent = 'Default';
+    if (!matched && fontLabel) I18N.text(fontLabel, 'Default');
   }
 
   const alignGroup = document.getElementById('tvk-align-group');
@@ -1696,7 +1696,7 @@ function openCustomLyricsEditor() {
     eclipseShowToast(Tm('Play a track first to add lyrics'), 'info');
     return;
   }
-  if (el.customLyricsTrackTitle) el.customLyricsTrackTitle.textContent = (state.currentTrack.title || 'untitled');
+  if (el.customLyricsTrackTitle) el.customLyricsTrackTitle.textContent = (state.currentTrack.title || T('untitled'));
   if (el.customLyricsTrackArtist) el.customLyricsTrackArtist.textContent = (state.currentTrack.artist || '');
 
   // the editor stays open across song changes: remember which song it is for
@@ -1748,7 +1748,7 @@ async function saveCustomLyrics() {
 function updateSyncProgress() {
   const synced = syncState.lines.filter(l => l.time !== null).length;
   const total = syncState.lines.length;
-  if (el.syncProgressText) el.syncProgressText.textContent = `${synced} / ${total} lines synced`;
+  if (el.syncProgressText) I18N.text(el.syncProgressText, '{0} / {1} lines synced', synced, total);
 }
 
 function syncTvkProgress(cur, dur) {

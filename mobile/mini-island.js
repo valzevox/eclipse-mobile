@@ -163,8 +163,9 @@
       wavesEl.classList.toggle('hidden', loading);
       wavesEl.classList.toggle('paused', !playing);
 
-      cTitleEl.textContent = (track && track.title) ? track.title : 'No track playing';
-      cArtistEl.textContent = (track && track.artist) ? track.artist : 'Select a track to listen';
+      const own = (n, words) => { const i18n = window.EclipseI18n; if (i18n) i18n.text(n, words); else n.textContent = words; };
+      if (track && track.title) cTitleEl.textContent = track.title; else own(cTitleEl, 'No track playing');
+      if (track && track.artist) cArtistEl.textContent = track.artist; else own(cArtistEl, 'Select a track to listen');
       cPlayBtn.textContent = playing ? '\u23F8' : '\u25B6';
       if (cBarEl && cBarEl.parentElement) {
         cBarEl.parentElement.style.opacity = track ? '' : '0.4';
