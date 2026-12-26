@@ -94,8 +94,27 @@ test('dev-build.yml restricts all 4 jobs to refs/heads/dev and scopes mobile-sig
 
   assert.match(jobs['build-ipa'], /needs:\s*\[preflight\]/);
   assert.match(jobs['build-ipa'], /runs-on:\s*macos-15-intel/);
+  assert.doesNotMatch(jobs['build-ipa'], /\b(?:mapfile|readarray)\b/, 'macOS Bash 3.2 lacks mapfile/readarray');
+  assert.doesNotMatch(jobs['build-apk'], /DEV_VERSION:|COMMIT_SHA:|RUN_NUMBER:|REPO:/, 'Stamp Dev Build Info must not pass dead env vars');
   assert.match(jobs['publish-dev-release'], /needs:\s*\[preflight, build-apk, build-ipa\]/);
   assert.match(jobs['publish-dev-release'], /contents:\s*write/);
+
+  // Every needs.preflight.outputs.<key> referenced in the workflow must be declared under jobs.preflight.outputs:
+  const preflightHeader = jobs['preflight'].split('\n    steps:\n')[0];
+  const outputsMatch = preflightHeader.match(/^    outputs:\n((?:      [A-Za-z0-9_]+:.*\n)+)/m);
+  assert.ok(outputsMatch, 'jobs.preflight must declare outputs:');
+  const declaredOutputs = new Set(
+    [...outputsMatch[1].matchAll(/^      ([A-Za-z0-9_]+):/gm)].map((m) => m[1])
+  );
+  const referencedOutputs = [...new Set([...wf.matchAll(/needs\.preflight\.outputs\.([A-Za-z0-9_]+)/g)].map((m) => m[1]))];
+  assert.ok(referencedOutputs.length > 0, 'downstream jobs must reference preflight outputs');
+  for (const key of referencedOutputs) {
+    assert.ok(declaredOutputs.has(key), `jobs.preflight.outputs missing referenced key: ${key}`);
+  }
+  assert.ok(declaredOutputs.has('ios_build_version'), 'preflight must declare ios_build_version output');
+  assert.match(jobs['build-apk'], /ECLIPSE_VERSION_CODE:\s*\$\{\{\s*needs\.preflight\.outputs\.version_code\s*\}\}/);
+  assert.match(jobs['build-ipa'], /IOS_BUILD:\s*\$\{\{\s*needs\.preflight\.outputs\.ios_build_version\s*\}\}/);
+  assert.doesNotMatch(jobs['build-ipa'], /needs\.preflight\.outputs\.version_code/, 'build-ipa must use ios_build_version, not Android version_code');
 });
 
 test('dev-build.yml has zero ${{ }} interpolation inside run blocks and pins exact production certificate', () => {
@@ -155,9 +174,13 @@ test('dev-build.yml embedded manifest generator rejects forbidden files and emit
   try {
     const dir = path.join(tmp, 'dev-release-assets');
     fs.mkdirSync(dir, { recursive: true });
-    // Symlink repo .github so require('./.github/sidestore-source.js') resolves when cwd is tmp
+    // Copy repo .github so require('./.github/sidestore-source.js') resolves when cwd is tmp
     const ghLink = path.join(tmp, '.github');
     fs.cpSync(path.join(root, '.github'), ghLink, { recursive: true });
+    // Provide project.pbxproj fixture so resolveIosMinOsVersion(process.cwd()) cross-check executes
+    const pbxPath = path.join(tmp, 'ios', 'App', 'App.xcodeproj', 'project.pbxproj');
+    fs.mkdirSync(path.dirname(pbxPath), { recursive: true });
+    fs.writeFileSync(pbxPath, '\t\tIPHONEOS_DEPLOYMENT_TARGET = 16.2;\n\t\tIPHONEOS_DEPLOYMENT_TARGET = 16.2;\n');
     // Initialize an isolated git repo so git log succeeds deterministically on all runners
     assert.equal(spawnSync('git', ['init', '-q'], { cwd: tmp }).status, 0);
     assert.equal(spawnSync('git', ['config', 'user.email', 'ci@example.invalid'], { cwd: tmp }).status, 0);
@@ -172,22 +195,24 @@ test('dev-build.yml embedded manifest generator rejects forbidden files and emit
 
     const outFile = path.join(tmp, 'gh_output');
     fs.writeFileSync(outFile, '', 'utf8');
-    const run = spawnSync(process.execPath, ['-'], {
+    const baseEnv = {
+      ...process.env,
+      REPO: 'valzevox/eclipse-mobile',
+      COMMIT_SHA: '18db2b4f1b575a165e4e1ffdee106995df9f07ac',
+      DEV_VERSION: '1.3.0',
+      DEV_CODE: '10300',
+      EXPECTED_MIN_OS: '16.2',
+      PINNED_CERT_SHA256: '37ea7fbe348fc87a44c3e00b604cbd5927457880abe28b76a6a3ccb91d076358',
+      GITHUB_OUTPUT: outFile,
+    };
+
+    const run1 = spawnSync(process.execPath, ['-'], {
       cwd: tmp,
       input: script,
-      env: {
-        ...process.env,
-        REPO: 'valzevox/eclipse-mobile',
-        COMMIT_SHA: '18db2b4f1b575a165e4e1ffdee106995df9f07ac',
-        DEV_VERSION: '1.3.0',
-        DEV_CODE: '10300',
-        EXPECTED_MIN_OS: '16.2',
-        PINNED_CERT_SHA256: '37ea7fbe348fc87a44c3e00b604cbd5927457880abe28b76a6a3ccb91d076358',
-        GITHUB_OUTPUT: outFile,
-      },
+      env: { ...baseEnv, DEV_IOS_BUILD: '10299.1.1', RUN_NUMBER: '1', RUN_ATTEMPT: '1' },
       encoding: 'utf8',
     });
-    assert.equal(run.status, 0, `manifest script failed: ${run.stderr}`);
+    assert.equal(run1.status, 0, `manifest script run 1 failed: ${run1.stderr}`);
     assert.ok(fs.existsSync(path.join(dir, 'dev-latest.json')));
     assert.ok(fs.existsSync(path.join(dir, 'dev-sidestore.json')));
     assert.ok(!fs.existsSync(path.join(dir, 'latest.json')));
@@ -196,34 +221,62 @@ test('dev-build.yml embedded manifest generator rejects forbidden files and emit
     const devLatest = JSON.parse(fs.readFileSync(path.join(dir, 'dev-latest.json'), 'utf8'));
     assert.equal(devLatest.channel, 'dev-build');
     assert.equal(devLatest.prerelease, true);
+    assert.equal(devLatest.versionCode, 10300);
     assert.equal(devLatest.signerSha256, '37ea7fbe348fc87a44c3e00b604cbd5927457880abe28b76a6a3ccb91d076358');
     assert.equal(devLatest.packages.universal.packageName, 'com.valzevox.eclipsemobile');
     assert.equal(devLatest.packages.universal.size, fakeApk.length);
     assert.ok(!('vivo' in devLatest.packages));
 
-    const devSide = JSON.parse(fs.readFileSync(path.join(dir, 'dev-sidestore.json'), 'utf8'));
-    assert.equal(devSide.apps[0].versions[0].buildVersion, '10300');
-    assert.equal(devSide.apps[0].versions[0].minOSVersion, '16.2');
-    assert.equal(devSide.apps[0].versions[0].size, fakeIpa.length);
-    assert.match(devSide.apps[0].downloadURL, /\/releases\/download\/dev-build\/Eclipse-dev-build\.ipa$/);
+    const devSide1 = JSON.parse(fs.readFileSync(path.join(dir, 'dev-sidestore.json'), 'utf8'));
+    assert.equal(devSide1.apps[0].versions[0].buildVersion, '10299.1.1');
+    assert.equal(devSide1.apps[0].versions[0].minOSVersion, '16.2');
+    assert.equal(devSide1.apps[0].versions[0].size, fakeIpa.length);
+    assert.match(devSide1.apps[0].downloadURL, /\/releases\/download\/dev-build\/Eclipse-dev-build\.ipa$/);
 
-    // Adding a forbidden legacy vivo APK must fail closed
+    // Consecutive dev-build run gets strictly distinct iOS buildVersion while Android versionCode stays 10300
     fs.unlinkSync(path.join(dir, 'dev-latest.json'));
     fs.unlinkSync(path.join(dir, 'dev-sidestore.json'));
+    const run2 = spawnSync(process.execPath, ['-'], {
+      cwd: tmp,
+      input: script,
+      env: { ...baseEnv, DEV_IOS_BUILD: '10299.2.1', RUN_NUMBER: '2', RUN_ATTEMPT: '1' },
+      encoding: 'utf8',
+    });
+    assert.equal(run2.status, 0, `manifest script run 2 failed: ${run2.stderr}`);
+    const devLatest2 = JSON.parse(fs.readFileSync(path.join(dir, 'dev-latest.json'), 'utf8'));
+    const devSide2 = JSON.parse(fs.readFileSync(path.join(dir, 'dev-sidestore.json'), 'utf8'));
+    assert.equal(devLatest2.versionCode, 10300);
+    assert.equal(devSide2.apps[0].versions[0].buildVersion, '10299.2.1');
+    assert.notEqual(devSide1.apps[0].versions[0].buildVersion, devSide2.apps[0].versions[0].buildVersion);
+
+    // Mismatched EXPECTED_MIN_OS vs project.pbxproj must fail closed
+    fs.unlinkSync(path.join(dir, 'dev-latest.json'));
+    fs.unlinkSync(path.join(dir, 'dev-sidestore.json'));
+    const badMinOsRun = spawnSync(process.execPath, ['-'], {
+      cwd: tmp,
+      input: script,
+      env: { ...baseEnv, EXPECTED_MIN_OS: '15.0', DEV_IOS_BUILD: '10299.1.1', RUN_NUMBER: '1', RUN_ATTEMPT: '1' },
+      encoding: 'utf8',
+    });
+    assert.notEqual(badMinOsRun.status, 0);
+    assert.match(badMinOsRun.stderr, /EXPECTED_MIN_OS mismatch/);
+
+    // Mismatched DEV_IOS_BUILD vs RUN_NUMBER/RUN_ATTEMPT must fail closed
+    const mismatchRun = spawnSync(process.execPath, ['-'], {
+      cwd: tmp,
+      input: script,
+      env: { ...baseEnv, DEV_IOS_BUILD: '10300', RUN_NUMBER: '2', RUN_ATTEMPT: '1' },
+      encoding: 'utf8',
+    });
+    assert.notEqual(mismatchRun.status, 0);
+    assert.match(mismatchRun.stderr, /DEV_IOS_BUILD mismatch/);
+
+    // Adding a forbidden legacy vivo APK must fail closed
     fs.writeFileSync(path.join(dir, 'Eclipse-vivo.apk'), fakeApk);
     const badRun = spawnSync(process.execPath, ['-'], {
       cwd: tmp,
       input: script,
-      env: {
-        ...process.env,
-        REPO: 'valzevox/eclipse-mobile',
-        COMMIT_SHA: '18db2b4f1b575a165e4e1ffdee106995df9f07ac',
-        DEV_VERSION: '1.3.0',
-        DEV_CODE: '10300',
-        EXPECTED_MIN_OS: '16.2',
-        PINNED_CERT_SHA256: '37ea7fbe348fc87a44c3e00b604cbd5927457880abe28b76a6a3ccb91d076358',
-        GITHUB_OUTPUT: outFile,
-      },
+      env: { ...baseEnv, DEV_IOS_BUILD: '10299.1.1', RUN_NUMBER: '1', RUN_ATTEMPT: '1' },
       encoding: 'utf8',
     });
     assert.notEqual(badRun.status, 0);

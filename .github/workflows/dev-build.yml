@@ -16,6 +16,12 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      version_code: ${{ steps.meta.outputs.version_code }}
+      ios_build_version: ${{ steps.meta.outputs.ios_build_version }}
+      expected_min_os: ${{ steps.meta.outputs.expected_min_os }}
+      bundle_id: ${{ steps.meta.outputs.bundle_id }}
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
@@ -58,6 +64,8 @@ jobs:
         id: meta
         env:
           COMMIT_SHA: ${{ github.sha }}
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
           set -euo pipefail
           ACTUAL_SHA="$(git rev-parse HEAD)"
@@ -67,6 +75,7 @@ jobs:
           fi
           DEV_VERSION="$(node -p "require('./.github/validate-release-tag.js').parseSemver(require('./package.json').version).version")"
           DEV_CODE="$(node -p "require('./.github/validate-release-tag.js').parseSemver(require('./package.json').version).versionCode")"
+          DEV_IOS_BUILD="$(node -e "const s = require('./.github/sidestore-source.js'); process.stdout.write(s.deriveDevIosBuildVersion(process.argv[1], process.argv[2], process.argv[3]));" "${DEV_VERSION}" "${RUN_NUMBER}" "${RUN_ATTEMPT}")"
           EXPECTED_MIN_OS="$(node -p "require('./.github/sidestore-source.js').resolveIosMinOsVersion()")"
           EXPECTED_BUNDLE_ID="$(node -p "const id = require('./capacitor.config.json').appId; if (typeof id !== 'string' || !/^[A-Za-z0-9.-]+$/.test(id) || id.includes('..')) process.exit(1); id")"
           if ! printf '%s\n' "${DEV_VERSION}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
@@ -77,11 +86,16 @@ jobs:
             echo "::error::Invalid DEV_CODE: ${DEV_CODE}"
             exit 1
           fi
+          if ! printf '%s\n' "${DEV_IOS_BUILD}" | grep -Eq '^[0-9]+(\.[0-9]+){0,2}$'; then
+            echo "::error::Invalid DEV_IOS_BUILD: ${DEV_IOS_BUILD}"
+            exit 1
+          fi
           printf 'version=%s\n' "${DEV_VERSION}" >> "${GITHUB_OUTPUT}"
           printf 'version_code=%s\n' "${DEV_CODE}" >> "${GITHUB_OUTPUT}"
+          printf 'ios_build_version=%s\n' "${DEV_IOS_BUILD}" >> "${GITHUB_OUTPUT}"
           printf 'expected_min_os=%s\n' "${EXPECTED_MIN_OS}" >> "${GITHUB_OUTPUT}"
           printf 'bundle_id=%s\n' "${EXPECTED_BUNDLE_ID}" >> "${GITHUB_OUTPUT}"
-          echo "Dev metadata: pkg=${EXPECTED_BUNDLE_ID} version=${DEV_VERSION} versionCode=${DEV_CODE} minOS=${EXPECTED_MIN_OS}"
+          echo "Dev metadata: pkg=${EXPECTED_BUNDLE_ID} version=${DEV_VERSION} androidVersionCode=${DEV_CODE} iosCFBundleVersion=${DEV_IOS_BUILD} minOS=${EXPECTED_MIN_OS}"
 
       - name: Install Dependencies
         run: npm ci --no-audit --no-fund
@@ -99,6 +113,12 @@ jobs:
     environment: mobile-signing
     permissions:
       contents: read
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      version_code: ${{ steps.meta.outputs.version_code }}
+      ios_build_version: ${{ steps.meta.outputs.ios_build_version }}
+      expected_min_os: ${{ steps.meta.outputs.expected_min_os }}
+      bundle_id: ${{ steps.meta.outputs.bundle_id }}
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
@@ -141,11 +161,6 @@ jobs:
         run: node mobile/build.mjs
 
       - name: Stamp Dev Build Info
-        env:
-          DEV_VERSION: ${{ needs.preflight.outputs.version }}
-          COMMIT_SHA: ${{ github.sha }}
-          RUN_NUMBER: ${{ github.run_number }}
-          REPO: ${{ github.repository }}
         run: node tools/build-info.mjs www/build-info.js android
 
       - name: Sync Capacitor Android
@@ -363,6 +378,12 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      version_code: ${{ steps.meta.outputs.version_code }}
+      ios_build_version: ${{ steps.meta.outputs.ios_build_version }}
+      expected_min_os: ${{ steps.meta.outputs.expected_min_os }}
+      bundle_id: ${{ steps.meta.outputs.bundle_id }}
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
@@ -404,9 +425,13 @@ jobs:
       - name: Clean Output & Compile Unsigned iOS Preview
         env:
           IOS_VERSION: ${{ needs.preflight.outputs.version }}
-          IOS_BUILD: ${{ needs.preflight.outputs.version_code }}
+          IOS_BUILD: ${{ needs.preflight.outputs.ios_build_version }}
         run: |
           set -euo pipefail
+          if [ -z "${IOS_VERSION}" ] || [ -z "${IOS_BUILD}" ]; then
+            echo "::error::Missing preflight outputs IOS_VERSION or IOS_BUILD"
+            exit 1
+          fi
           rm -rf build Payload dev-ipa-artifacts
           mkdir -p dev-ipa-artifacts
           xcodebuild -quiet \
@@ -427,7 +452,7 @@ jobs:
         env:
           EXPECTED_BUNDLE_ID: ${{ needs.preflight.outputs.bundle_id }}
           IOS_VERSION: ${{ needs.preflight.outputs.version }}
-          IOS_BUILD: ${{ needs.preflight.outputs.version_code }}
+          IOS_BUILD: ${{ needs.preflight.outputs.ios_build_version }}
           EXPECTED_MIN_OS: ${{ needs.preflight.outputs.expected_min_os }}
         run: |
           set -euo pipefail
@@ -483,6 +508,7 @@ jobs:
           node - "${TMP_JSON}" <<'EOF'
           const fs = require('fs');
           const plist = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+          if (!process.env.EXPECTED_BUNDLE_ID || !process.env.IOS_VERSION || !process.env.IOS_BUILD || !process.env.EXPECTED_MIN_OS) process.exit(1);
           if (String(plist.CFBundleIdentifier || '') !== process.env.EXPECTED_BUNDLE_ID) process.exit(1);
           if (String(plist.CFBundleShortVersionString || '') !== process.env.IOS_VERSION) process.exit(1);
           if (String(plist.CFBundleVersion || '') !== process.env.IOS_BUILD) process.exit(1);
@@ -559,6 +585,9 @@ jobs:
           COMMIT_SHA: ${{ github.sha }}
           DEV_VERSION: ${{ needs.preflight.outputs.version }}
           DEV_CODE: ${{ needs.preflight.outputs.version_code }}
+          DEV_IOS_BUILD: ${{ needs.preflight.outputs.ios_build_version }}
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
           EXPECTED_MIN_OS: ${{ needs.preflight.outputs.expected_min_os }}
           PINNED_CERT_SHA256: '37ea7fbe348fc87a44c3e00b604cbd5927457880abe28b76a6a3ccb91d076358'
         run: |
@@ -568,14 +597,28 @@ jobs:
           const path = require('path');
           const crypto = require('crypto');
           const { execFileSync } = require('child_process');
-          const { writeSideStoreSource } = require('./.github/sidestore-source.js');
+          const { deriveDevIosBuildVersion, resolveIosMinOsVersion, writeSideStoreSource } = require('./.github/sidestore-source.js');
 
           const repo = String(process.env.REPO || '').trim();
           const sha = String(process.env.COMMIT_SHA || '').trim();
           const version = String(process.env.DEV_VERSION || '').trim();
           const versionCode = Number(process.env.DEV_CODE);
+          const devIosBuild = String(process.env.DEV_IOS_BUILD || '').trim();
+          const runNumber = String(process.env.RUN_NUMBER || '').trim();
+          const runAttempt = String(process.env.RUN_ATTEMPT || '').trim();
           const minOSVersion = String(process.env.EXPECTED_MIN_OS || '').trim();
           const certSha = String(process.env.PINNED_CERT_SHA256 || '').trim();
+          if (!version || !Number.isInteger(versionCode) || versionCode <= 0 || !minOSVersion) {
+            throw new Error('Missing required preflight outputs for dev manifest generation');
+          }
+          const projectMinOS = resolveIosMinOsVersion(process.cwd());
+          if (minOSVersion !== projectMinOS) {
+            throw new Error(`EXPECTED_MIN_OS mismatch: preflight ${JSON.stringify(minOSVersion)} != project.pbxproj IPHONEOS_DEPLOYMENT_TARGET ${JSON.stringify(projectMinOS)}`);
+          }
+          const expectedIosBuild = deriveDevIosBuildVersion(version, runNumber, runAttempt);
+          if (devIosBuild !== expectedIosBuild) {
+            throw new Error(`DEV_IOS_BUILD mismatch: expected ${expectedIosBuild}, got ${JSON.stringify(devIosBuild)}`);
+          }
           const dir = path.resolve('dev-release-assets');
 
           const expectedFiles = new Set([
@@ -645,6 +688,8 @@ jobs:
             tag: 'dev-build',
             version,
             minOSVersion,
+            devRunNumber: runNumber,
+            devRunAttempt: runAttempt,
             isDispatch: true,
             prerelease: true,
             cwd: dir,
@@ -661,7 +706,7 @@ jobs:
             commits = git('log', '--no-merges', '--max-count=30', '--pretty=format:* %s');
           }
           const notes = [
-            `Development pre-release build of **${version}** (\`versionCode ${versionCode}\`) from \`dev\` (\`${sha.slice(0, 7)}\`).`,
+            `Development pre-release build of **${version}** (Android \`versionCode ${versionCode}\`, iOS \`CFBundleVersion ${devIosBuild}\`) from \`dev\` (\`${sha.slice(0, 7)}\`).`,
             `This is **not** a stable release. Stable \`latest.json\` and \`vX.Y.Z\` releases are untouched.`,
             ``,
             `### Assets & Integrity`,
@@ -669,7 +714,7 @@ jobs:
             `  - SHA-256: \`${apkSha256}\``,
             `  - SHA-512 (Base64): \`${apkSha512}\``,
             `  - Pinned Signer SHA-256: \`${certSha}\``,
-            `- **Unsigned iOS Preview IPA** (\`Eclipse-dev-build.ipa\`, \`Eclipse.ipa\`): \`${ipaBuf.length}\` bytes (iOS \`${minOSVersion}+\`)`,
+            `- **Unsigned iOS Preview IPA** (\`Eclipse-dev-build.ipa\`, \`Eclipse.ipa\`): \`${ipaBuf.length}\` bytes (iOS \`${minOSVersion}+\`, \`CFBundleVersion ${devIosBuild}\`)`,
             `  - SHA-256: \`${ipaSha256}\``,
             `- **Separate Dev Manifests:** \`dev-latest.json\`, \`dev-sidestore.json\``,
             ``,
@@ -677,7 +722,10 @@ jobs:
             commits || '* No commit entries found.',
           ].join('\n');
 
-          const delim = `EOF_${crypto.randomBytes(16).toString('hex')}`;
+          let delim = `EOF_${crypto.randomBytes(16).toString('hex')}`;
+          while (notes.includes(delim)) {
+            delim = `EOF_${crypto.randomBytes(16).toString('hex')}`;
+          }
           fs.appendFileSync(process.env.GITHUB_OUTPUT, `NOTES<<${delim}\n${notes}\n${delim}\n`);
           EOF
 

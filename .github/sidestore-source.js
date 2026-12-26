@@ -8,6 +8,37 @@ const ICON_REPO_PATH = 'ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-5
 const PBXPROJ_REL_PATH = path.join('ios', 'App', 'App.xcodeproj', 'project.pbxproj');
 const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const MIN_OS_RE = /^\d+\.\d+(?:\.\d+)?$/;
+const POSITIVE_INT_RE = /^[1-9][0-9]*$/;
+const APPLE_BUILD_VERSION_RE = /^[0-9]+(?:\.[0-9]+){0,2}$/;
+const APPLE_BUILD_VERSION_MAX_LEN = 18;
+
+function hasProvidedValue(value) {
+  return value !== undefined && value !== null && String(value).trim() !== '';
+}
+
+// Derives a distinct, monotonic, Apple-compliant CFBundleVersion for dev-build IPAs:
+//   (versionCode - 1).<runNumber>.<runAttempt>
+// For 1.3.0 (versionCode 10300), consecutive builds produce 10299.1.1, 10299.1.2, 10299.2.1, ...
+// which sort strictly above previous stable (e.g. 10200) and strictly below target stable (10300).
+function deriveDevIosBuildVersion(pkgVersion, runNumber, runAttempt) {
+  const semver = parseSemver(pkgVersion);
+  if (semver.versionCode < 1) {
+    throw new Error(`Cannot derive dev iOS buildVersion for versionCode < 1: ${JSON.stringify(semver.version)}`);
+  }
+  const run = String(runNumber ?? '');
+  const attempt = String(runAttempt ?? '');
+  if (!POSITIVE_INT_RE.test(run)) {
+    throw new Error(`Invalid dev iOS runNumber (expected positive integer without leading zeros): ${JSON.stringify(run)}`);
+  }
+  if (!POSITIVE_INT_RE.test(attempt)) {
+    throw new Error(`Invalid dev iOS runAttempt (expected positive integer without leading zeros): ${JSON.stringify(attempt)}`);
+  }
+  const candidate = `${semver.versionCode - 1}.${run}.${attempt}`;
+  if (!APPLE_BUILD_VERSION_RE.test(candidate) || candidate.length > APPLE_BUILD_VERSION_MAX_LEN) {
+    throw new Error(`Derived dev iOS buildVersion violates Apple CFBundleVersion rules: ${JSON.stringify(candidate)}`);
+  }
+  return candidate;
+}
 
 function isSafeIpaTag(tag) {
   return STABLE_TAG_RE.test(tag) || tag === DEV_BUILD_TAG;
@@ -67,6 +98,8 @@ function buildSideStoreSource({
   tag,
   version,
   minOSVersion,
+  devRunNumber,
+  devRunAttempt,
   isDispatch = false,
   prerelease = false,
   cwd = process.cwd(),
@@ -128,7 +161,21 @@ function buildSideStoreSource({
   const [owner, repoName] = cleanRepo.split('/');
   const ipa = `https://github.com/${cleanRepo}/releases/download/${resolvedTag}/${resolved.fileName}`;
   const icon = `https://raw.githubusercontent.com/${cleanRepo}/${cleanSha}/${ICON_REPO_PATH}`;
-  const buildVersion = String(semver.versionCode);
+  const hasDevRun = hasProvidedValue(devRunNumber);
+  const hasDevAttempt = hasProvidedValue(devRunAttempt);
+  let buildVersion;
+  if (resolvedTag === DEV_BUILD_TAG) {
+    if (hasDevRun || hasDevAttempt) {
+      buildVersion = deriveDevIosBuildVersion(semver.version, devRunNumber, devRunAttempt);
+    } else {
+      buildVersion = String(semver.versionCode);
+    }
+  } else {
+    if (hasDevRun || hasDevAttempt) {
+      throw new Error(`devRunNumber/devRunAttempt are only allowed for ${DEV_BUILD_TAG} prerelease metadata`);
+    }
+    buildVersion = String(semver.versionCode);
+  }
 
   const app = {
     name: 'Eclipse',
@@ -177,12 +224,14 @@ function writeSideStoreSource(options = {}) {
 }
 
 if (require.main === module) {
-  const { REPO, SHA, TAG, MIN_OS_VERSION, IS_DISPATCH, PRERELEASE } = process.env;
+  const { REPO, SHA, TAG, MIN_OS_VERSION, DEV_RUN_NUMBER, DEV_RUN_ATTEMPT, IS_DISPATCH, PRERELEASE } = process.env;
   writeSideStoreSource({
     repo: REPO,
     sha: SHA,
     tag: TAG,
     minOSVersion: MIN_OS_VERSION,
+    devRunNumber: DEV_RUN_NUMBER,
+    devRunAttempt: DEV_RUN_ATTEMPT,
     isDispatch: IS_DISPATCH,
     prerelease: PRERELEASE,
     cwd: process.cwd(),
@@ -192,6 +241,9 @@ if (require.main === module) {
 module.exports = {
   ICON_REPO_PATH,
   PBXPROJ_REL_PATH,
+  APPLE_BUILD_VERSION_RE,
+  APPLE_BUILD_VERSION_MAX_LEN,
+  deriveDevIosBuildVersion,
   resolveIosMinOsVersion,
   resolveIpaFile,
   buildSideStoreSource,

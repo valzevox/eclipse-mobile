@@ -553,6 +553,7 @@ test('release.yml enforces main-only source policy before builds/keystore decode
     'build-apk: Inspect Release APK Metadata must consume steps.rel_tag.outputs.target_tag via env:'
   );
   assert.ok(apkBuild < apkCleanup, 'build-apk: Cleanup Decoded Keystore must run after Build Android Release APK');
+  assert.ok(apkCleanup < apkUpload, 'build-apk: Cleanup Decoded Keystore must run before Upload APK Artifact');
 
   // build-ipa: checkout full history, setup node, validate source/ref strictly before install/bundle/sync/compile/package/sidestore
   const ipaSteps = extractSteps(jobs['build-ipa']);
@@ -973,7 +974,9 @@ test('release.yml pins exact production APK signer SHA-256 and rejects compromis
 
 test('release.yml build-ipa validates unsigned IPA integrity, codesign presence/failure, and Info.plist metadata', () => {
   const releaseYml = read('.github/workflows/release.yml');
-  const ipaSteps = extractSteps(sliceJobs(releaseYml)['build-ipa'] || '');
+  const ipaJob = sliceJobs(releaseYml)['build-ipa'] || '';
+  assert.doesNotMatch(ipaJob, /\b(?:mapfile|readarray)\b/, 'release.yml build-ipa on macOS Bash 3.2 must not use mapfile/readarray');
+  const ipaSteps = extractSteps(ipaJob);
   const pkgStep = ipaSteps.find((s) => getStepName(s) === 'Package & Verify Unsigned Eclipse.ipa');
   assert.ok(pkgStep, 'build-ipa must include Package & Verify Unsigned Eclipse.ipa');
 

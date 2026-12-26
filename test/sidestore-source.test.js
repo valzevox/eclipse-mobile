@@ -12,11 +12,25 @@ const SCRIPT = path.join(ROOT, '.github', 'sidestore-source.js');
 const {
   ICON_REPO_PATH,
   PBXPROJ_REL_PATH,
+  APPLE_BUILD_VERSION_RE,
+  APPLE_BUILD_VERSION_MAX_LEN,
+  deriveDevIosBuildVersion,
   resolveIosMinOsVersion,
   resolveIpaFile,
   buildSideStoreSource,
   writeSideStoreSource,
 } = require(SCRIPT);
+
+function compareAppleVersions(a, b) {
+  const pa = String(a).split('.').map(Number);
+  const pb = String(b).split('.').map(Number);
+  for (let i = 0; i < 3; i++) {
+    const va = pa[i] || 0;
+    const vb = pb[i] || 0;
+    if (va !== vb) return va - vb;
+  }
+  return 0;
+}
 
 function withTempDir(fn, { minOS = '16.2', version = '1.3.0', skipPbx = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eclipse-sidestore-'));
@@ -263,6 +277,103 @@ test('supports dev-build only on explicit helper dispatch prerelease and rejects
     }
     assert.throws(() => resolveIpaFile('', cwd), 'resolveIpaFile must reject empty tag');
   });
+});
+
+test('deriveDevIosBuildVersion produces distinct Apple-compliant dev IDs strictly below target stable and rejects invalid inputs', () => {
+  const dev1 = deriveDevIosBuildVersion('1.3.0', 1, 1);
+  const dev1Rerun = deriveDevIosBuildVersion('1.3.0', 1, 2);
+  const dev2 = deriveDevIosBuildVersion('1.3.0', 2, 1);
+  const dev10 = deriveDevIosBuildVersion('1.3.0', 10, 1);
+
+  assert.equal(dev1, '10299.1.1');
+  assert.equal(dev1Rerun, '10299.1.2');
+  assert.equal(dev2, '10299.2.1');
+  assert.equal(dev10, '10299.10.1');
+
+  for (const id of [dev1, dev1Rerun, dev2, dev10]) {
+    assert.match(id, APPLE_BUILD_VERSION_RE, `must match Apple CFBundleVersion format: ${id}`);
+    assert.ok(id.length <= APPLE_BUILD_VERSION_MAX_LEN, `must stay <= ${APPLE_BUILD_VERSION_MAX_LEN} chars: ${id}`);
+    assert.ok(compareAppleVersions('10200', id) < 0, `must sort above previous stable v1.2.0 (10200): ${id}`);
+    assert.ok(compareAppleVersions(id, '10300') < 0, `must sort below target stable v1.3.0 (10300): ${id}`);
+    assert.ok(compareAppleVersions(id, '10301') < 0, `must sort below next stable v1.3.1 (10301): ${id}`);
+  }
+  assert.equal(new Set([dev1, dev1Rerun, dev2, dev10]).size, 4, 'consecutive dev builds and reruns must be strictly distinct');
+  assert.ok(compareAppleVersions(dev1, dev1Rerun) < 0);
+  assert.ok(compareAppleVersions(dev1Rerun, dev2) < 0);
+  assert.ok(compareAppleVersions(dev2, dev10) < 0);
+
+  // After bumping package.json to 1.3.1, dev builds sit strictly between 1.3.0 (10300) and 1.3.1 (10301)
+  const nextDev = deriveDevIosBuildVersion('1.3.1', 1, 1);
+  assert.equal(nextDev, '10300.1.1');
+  assert.ok(compareAppleVersions('10300', nextDev) < 0);
+  assert.ok(compareAppleVersions(nextDev, '10301') < 0);
+
+  // Consecutive dev-build SideStore manifests get distinct buildVersion while stable remains deterministic (10300)
+  withTempDir((cwd) => {
+    const dir = path.join(cwd, 'build-artifacts');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'Eclipse-dev-build.ipa'), Buffer.from('PK\x03\x04dev-ipa'));
+    fs.writeFileSync(path.join(dir, 'Eclipse-v1.3.0.ipa'), Buffer.from('PK\x03\x04stable-ipa'));
+
+    const s1 = buildSideStoreSource({
+      repo: 'valzevox/eclipse-mobile',
+      sha: 'deadbeef',
+      tag: 'dev-build',
+      version: '1.3.0',
+      devRunNumber: '1',
+      devRunAttempt: '1',
+      isDispatch: true,
+      prerelease: true,
+      cwd,
+      now: '2026-12-27T00:00:00.000Z',
+    });
+    const s2 = buildSideStoreSource({
+      repo: 'valzevox/eclipse-mobile',
+      sha: 'cafebabe',
+      tag: 'dev-build',
+      version: '1.3.0',
+      devRunNumber: '2',
+      devRunAttempt: '1',
+      isDispatch: true,
+      prerelease: true,
+      cwd,
+      now: '2026-12-27T01:00:00.000Z',
+    });
+    const stable = buildSideStoreSource({
+      repo: 'valzevox/eclipse-mobile',
+      sha: 'feedface',
+      tag: 'v1.3.0',
+      version: '1.3.0',
+      isDispatch: false,
+      prerelease: false,
+      cwd,
+      now: '2026-12-28T00:00:00.000Z',
+    });
+
+    assert.equal(s1.apps[0].versions[0].buildVersion, '10299.1.1');
+    assert.equal(s2.apps[0].versions[0].buildVersion, '10299.2.1');
+    assert.notEqual(s1.apps[0].versions[0].buildVersion, s2.apps[0].versions[0].buildVersion);
+    assert.equal(stable.apps[0].versions[0].buildVersion, '10300');
+    assert.ok(compareAppleVersions(s2.apps[0].versions[0].buildVersion, stable.apps[0].versions[0].buildVersion) < 0);
+
+    // Partial dev run/attempt fails closed; stable tag rejects devRunNumber/devRunAttempt
+    assert.throws(
+      () => buildSideStoreSource({ repo: 'valzevox/eclipse-mobile', sha: 'deadbeef', tag: 'dev-build', version: '1.3.0', devRunNumber: '1', isDispatch: true, prerelease: true, cwd }),
+      /runAttempt/
+    );
+    assert.throws(
+      () => buildSideStoreSource({ repo: 'valzevox/eclipse-mobile', sha: 'feedface', tag: 'v1.3.0', version: '1.3.0', devRunNumber: '1', devRunAttempt: '1', cwd }),
+      /only allowed for dev-build/
+    );
+  });
+
+  // Invalid inputs fail closed
+  assert.throws(() => deriveDevIosBuildVersion('0.0.0', 1, 1), /versionCode < 1/);
+  for (const bad of ['', '0', '-1', '01', '1.2', 'abc', '1 ']) {
+    assert.throws(() => deriveDevIosBuildVersion('1.3.0', bad, 1), /runNumber/);
+    assert.throws(() => deriveDevIosBuildVersion('1.3.0', 1, bad), /runAttempt/);
+  }
+  assert.throws(() => deriveDevIosBuildVersion('1.3.0', '12345678901', '12'), /CFBundleVersion/);
 });
 
 test('referenced SideStore icon exists in repo and is a valid non-empty PNG', () => {

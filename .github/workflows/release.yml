@@ -369,16 +369,16 @@ jobs:
           EOF
           echo "Verified release APK metadata and pinned production signature."
 
+      - name: Cleanup Decoded Keystore
+        if: always()
+        run: rm -f android/eclipse-release.jks
+
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Eclipse-apk
           path: build-artifacts/*.apk
           if-no-files-found: error
-
-      - name: Cleanup Decoded Keystore
-        if: always()
-        run: rm -f android/eclipse-release.jks
 
   build-ipa:
     needs: [preflight]
@@ -471,7 +471,10 @@ jobs:
           fi
           rm -rf Payload build-artifacts
           mkdir -p Payload build-artifacts
-          mapfile -t BUILT_APPS < <(find build/Build/Products/Release-iphoneos -mindepth 1 -maxdepth 1 -type d -name "*.app" | sort)
+          BUILT_APPS=()
+          while IFS= read -r line; do
+            [ -n "$line" ] && BUILT_APPS+=("$line")
+          done < <(find build/Build/Products/Release-iphoneos -mindepth 1 -maxdepth 1 -type d -name "*.app" | sort)
           if [ "${#BUILT_APPS[@]}" -ne 1 ]; then
             echo "::error::Expected exactly 1 built .app bundle, found ${#BUILT_APPS[@]}"
             printf '%s\n' "${BUILT_APPS[@]}"
