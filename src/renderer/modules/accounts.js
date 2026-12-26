@@ -180,7 +180,7 @@ function renderQuickResume() {
   cols.forEach((item) => {
     const card = document.createElement('div');
     card.className = 'qr-card';
-    card.innerHTML = `<button type="button" class="qr-cover" aria-label="Open"></button><div class="qr-text"><b></b><span></span></div><div class="qr-actions"><button type="button" class="qr-btn qr-play" aria-label="Play">${playSvg}</button><button type="button" class="qr-btn qr-shuffle" aria-label="Shuffle">${shufSvg}</button></div>`;
+    card.innerHTML = `<button type="button" class="qr-cover" data-i18n-attr="aria-label" aria-label="Open"></button><div class="qr-text"><b></b><span></span></div><div class="qr-actions"><button type="button" class="qr-btn qr-play" data-i18n-attr="aria-label" aria-label="Play">${playSvg}</button><button type="button" class="qr-btn qr-shuffle" data-i18n-attr="aria-label" aria-label="Shuffle">${shufSvg}</button></div>`;
     card.querySelector('b').textContent = item.name;
     if (item.sub && item.sub.i18n) I18N.text(card.querySelector('.qr-text span'), item.sub); else card.querySelector('.qr-text span').textContent = item.sub;
     const cover = card.querySelector('.qr-cover');
@@ -232,7 +232,7 @@ function ensureAccountsSheet() {
   sheet.setAttribute('role', 'dialog');
   sheet.setAttribute('aria-modal', 'true');
   sheet.innerHTML = `<div class="accounts-panel">
-    <div class="accounts-top"><button type="button" class="accounts-back" aria-label="Back"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polyline points="15 18 9 12 15 6"></polyline></svg></button><h2 class="accounts-title" data-i18n>Accounts</h2></div>
+    <div class="accounts-top"><button type="button" class="accounts-back" data-i18n-attr="aria-label" aria-label="Back"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polyline points="15 18 9 12 15 6"></polyline></svg></button><h2 class="accounts-title" data-i18n>Accounts</h2></div>
     <div class="accounts-body"></div>
     <div class="accounts-foot hidden"><button type="button" class="accounts-selall" data-i18n>Select all</button><button type="button" class="accounts-add btn-pill-primary"></button></div>
   </div>`;
@@ -287,9 +287,9 @@ function renderAccountsHome() {
     card.innerHTML = `<div class="accounts-card-main"><span class="accounts-dot"></span><div class="accounts-card-text"><b></b><span class="accounts-who"></span><span class="accounts-note"></span></div></div><div class="accounts-card-btns"></div>`;
     card.querySelector('b').textContent = svc.name;
     I18N.text(card.querySelector('.accounts-who'), st.connected ? Tm('Connected{0}', st.name ? ` · ${st.name}` : '') : Tm('Not connected'));
-    card.querySelector('.accounts-note').textContent = svc.note;
+    I18N.text(card.querySelector('.accounts-note'), svc.note);
     const btns = card.querySelector('.accounts-card-btns');
-    const btn = (label, cls, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.textContent = label; b.addEventListener('click', fn); btns.appendChild(b); return b; };
+    const btn = (label, cls, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = cls; I18N.text(b, label); b.addEventListener('click', fn); btns.appendChild(b); return b; };
     const saved = Array.isArray(st.accounts) ? st.accounts : [];
     if (saved.length) card.insertBefore(accountRowsEl(svc.key, saved), btns);
     if (st.connected) {
@@ -366,7 +366,7 @@ function accountRowsEl(key, saved) {
   for (const a of saved) {
     const row = document.createElement('div');
     row.className = `accounts-acc ${a.active ? 'is-active' : ''}`;
-    row.innerHTML = `<button type="button" class="accounts-acc-main"><span class="accounts-acc-pic">${a.avatar ? `<img onerror="this.remove()" alt="" loading="lazy" decoding="async" src="${escapeHtml(a.avatar)}">` : ''}</span><span class="accounts-acc-name"></span><span class="accounts-acc-state"></span></button><button type="button" class="accounts-acc-x" aria-label="Remove account"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`;
+    row.innerHTML = `<button type="button" class="accounts-acc-main"><span class="accounts-acc-pic">${a.avatar ? `<img onerror="this.remove()" alt="" loading="lazy" decoding="async" src="${escapeHtml(a.avatar)}">` : ''}</span><span class="accounts-acc-name"></span><span class="accounts-acc-state"></span></button><button type="button" class="accounts-acc-x" data-i18n-attr="aria-label" aria-label="Remove account"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`;
     if (a.name) row.querySelector('.accounts-acc-name').textContent = a.name; else I18N.text(row.querySelector('.accounts-acc-name'), 'Account');
     I18N.text(row.querySelector('.accounts-acc-state'), a.expired ? Tm('Sign in again') : a.active ? Tm('In use') : Tm('Switch'));
     if (a.expired) row.querySelector('.accounts-acc-main').addEventListener('click', () => connectAccount(key));
@@ -642,11 +642,11 @@ function accountsMenuSection(close) {
       const accs = Array.isArray(st.accounts) ? st.accounts : [];
       const rows = accs.map((a) => `<button type="button" class="acc-menu-acc${a.active ? ' on' : ''}" data-svc="${svc.key}" data-id="${escapeHtml(a.id)}"><span class="accounts-acc-pic">${a.avatar ? `<img onerror="this.remove()" alt="" src="${escapeHtml(a.avatar)}">` : ''}</span><span class="acc-menu-name">${escapeHtml(a.name || 'Account')}${a.expired ? ` · ${T('Sign in again')}` : ''}</span>${a.active ? '<span class="acc-menu-dot"></span>' : ''}</button>`).join('');
       const acts = st.connected
-        ? `<button type="button" class="acc-menu-act" data-act="lists" data-svc="${svc.key}">${T('Add lists')}</button><button type="button" class="acc-menu-act" data-act="add" data-svc="${svc.key}">${T('Add account')}</button>`
-        : `<button type="button" class="acc-menu-act" data-act="add" data-svc="${svc.key}">${T('Connect')}</button>`;
+        ? `<button type="button" class="acc-menu-act" data-act="lists" data-svc="${svc.key}" data-i18n>Add lists</button><button type="button" class="acc-menu-act" data-act="add" data-svc="${svc.key}" data-i18n>Add account</button>`
+        : `<button type="button" class="acc-menu-act" data-act="add" data-svc="${svc.key}" data-i18n>Connect</button>`;
       return `<div class="acc-menu-svc" style="--svc:${svc.color}"><div class="acc-menu-svc-head"><span class="accounts-dot"></span>${escapeHtml(svc.name)}</div>${rows}<div class="acc-menu-acts">${acts}</div></div>`;
     }).join('');
-    box.innerHTML = `<div class="profile-menu-head">${T('Home from')}</div><div class="acc-menu-chips">${chips}</div><div class="profile-menu-head">${T('Accounts')}</div>${groups}<button type="button" class="acc-menu-sync">${T('Sync lists now')}</button>`;
+    box.innerHTML = `<div class="profile-menu-head" data-i18n>Home from</div><div class="acc-menu-chips">${chips}</div><div class="profile-menu-head" data-i18n>Accounts</div>${groups}<button type="button" class="acc-menu-sync" data-i18n>Sync lists now</button>`;
   };
   draw(accountsOverview);
   accountsApi('/api/accounts/overview').then((r) => { if (r && r.success) { accountsOverview = r; noteProfilePhoto(r); if (box.isConnected) draw(r); } }).catch(() => {});
@@ -865,7 +865,8 @@ function renderAccountsPicker() {
   }
   if (!p.items.length) {
     foot.classList.add('hidden');
-    body.innerHTML = `<p class="accounts-empty">${escapeHtml(p.error || 'Nothing found in this account yet')}</p>`;
+    body.innerHTML = '<p class="accounts-empty"></p>';
+    I18N.message(body.firstChild, p.error || Tm('Nothing found in this account yet'));
     return;
   }
   const existing = new Set((state.playlists || []).map((x) => x.remoteId).filter(Boolean));
@@ -882,7 +883,8 @@ function renderAccountsPicker() {
       const row = document.createElement('label');
       row.className = 'accounts-row';
       row.innerHTML = `<input type="checkbox"><span class="accounts-row-art">${it.cover ? `<img loading="lazy" decoding="async" alt="" src="${escapeHtml(it.cover)}">` : ''}</span><span class="accounts-row-text"><b></b><span></span></span>`;
-      row.querySelector('b').textContent = it.name;
+      // the songs YouTube, SoundCloud... keep for the account have a name of Eclipse's; playlists keep their own
+      if (it.kind === 'Liked') I18N.text(row.querySelector('b'), it.name); else row.querySelector('b').textContent = it.name;
       I18N.text(row.querySelector('.accounts-row-text span'), inLib(it) ? Tm('{0} · in Library', it.sub) : Tm('{0}', it.sub));
       const cb = row.querySelector('input');
       cb.checked = p.picked.has(it.key);

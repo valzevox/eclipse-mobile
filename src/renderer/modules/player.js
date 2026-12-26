@@ -16,6 +16,7 @@ function eclipseShowToast(message, type = 'info', duration = null) {
   if (!message) return;
   const container = document.getElementById('toast-container');
   if (!container) return;
+  if (I18N) message = I18N.own(message); // an error text of Eclipse's own
 
   if (message && message.i18n && I18N.lang !== 'en') {
     I18N.ready(message.i18n).then(() => renderToastItem(message, type, duration));
@@ -1490,7 +1491,7 @@ async function performSearch(query) {
     if (state.searchToken !== searchToken) return;
     console.error('Search error:', err);
     const isOff = !navigator.onLine;
-    if (el.searchTracksList) el.searchTracksList.innerHTML = `<div class="empty-hint">${isOff ? 'Offline: connect to the internet to search new tracks' : 'Error fetching results: ' + escapeHtml(err.message)}</div>`;
+    if (el.searchTracksList) el.searchTracksList.innerHTML = `<div class="empty-hint">${isOff ? '<span data-i18n>Offline: connect to the internet to search new tracks</span>' : `<span data-i18n>Search failed</span>: ${escapeHtml(T(err.message))}`}</div>`;
   }
 }
 
@@ -2073,7 +2074,7 @@ function applySearchPos(pos) {
   const select = document.getElementById('select-search-pos');
   if (select) select.value = pos;
   const label = document.getElementById('search-pos-label');
-  if (label) label.textContent = pos.charAt(0).toUpperCase() + pos.slice(1);
+  if (label) I18N.text(label, pos.charAt(0).toUpperCase() + pos.slice(1));
   const menu = document.getElementById('search-pos-menu');
   if (menu) {
     menu.querySelectorAll('.m3-dropdown-option').forEach(opt => {
@@ -2219,6 +2220,9 @@ function applyGlass() {
   if (strengthRow) strengthRow.classList.toggle('is-disabled', !on);
   updateCustomBg();
 }
+
+// the English of the names in the settings list, for headings that must follow the language
+const SETTINGS_CATS = { interface: 'Interface', theme: 'Theme', tracks: 'Tracks', integrations: 'Integrations', storage: 'Storage', advanced: 'Advanced', plugins: 'Plugins', about: 'About' };
 
 function settingsCatLabel(cat) {
   const b = document.querySelector(`#settings-nav .settings-nav-btn[data-cat="${cat}"] span`);
@@ -2810,7 +2814,7 @@ async function fetchAndUpgradeWords(title, artist, token) {
     if (!ok) return;
     state.syncedLyricsBase = cloneSyncedLyrics(data.lines.map((l) => ({ time: l.start, text: l.text, words: l.words })));
     applyLyricsOffset();
-    if (el.lyricsStatus) el.lyricsStatus.textContent = 'Synced';
+    if (el.lyricsStatus) I18N.text(el.lyricsStatus, 'Synced lyrics');
     if (state.trActive) fetchAndApplyTranslation();
   }
   renderLyricsView();

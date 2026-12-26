@@ -265,7 +265,7 @@ async function loadSyncedLyrics(title, artist, token, options) {
       eclipseShowToast(realSrc && realSrc !== options.engineName ? Tm('Lyrics found from {0} (really from {1})', options.engineName, realSrc) : Tm('Lyrics found from {0}', options.engineName), 'success');
     }
     const hasSyncTimes = parsed.some(p => p.time >= 0);
-    if (el.lyricsStatus) el.lyricsStatus.textContent = data.isCustom ? (hasSyncTimes ? 'Custom synced' : 'Custom') : (hasSyncTimes ? 'Synced' : 'Plain');
+    if (el.lyricsStatus) I18N.text(el.lyricsStatus, data.isCustom ? (hasSyncTimes ? 'Your own synced lyrics' : 'Your own lyrics') : (hasSyncTimes ? 'Synced lyrics' : 'Plain lyrics'));
     if (state.trEnabled && state.trAuto) {
       state.trActive = true;
       fetchAndApplyTranslation();
@@ -1141,9 +1141,8 @@ async function updateTvkOutput() {
     } catch (e) {}
   }
 
-  const finalName = deviceName || T('Default output');
-  nameEl.textContent = finalName;
-  if (outputContainer) { outputContainer.title = finalName; outputContainer.classList.toggle('is-default', !deviceName); }
+  if (deviceName) nameEl.textContent = deviceName; else I18N.text(nameEl, 'Default output');
+  if (outputContainer) { if (deviceName) outputContainer.title = deviceName; else I18N.attr(outputContainer, 'title', 'Default output'); outputContainer.classList.toggle('is-default', !deviceName); }
 
   if (batteryEl && batteryPctEl && batteryLevelEl) {
     if (batteryLevel !== null && !isNaN(batteryLevel) && batteryLevel >= 0) {
@@ -1831,7 +1830,7 @@ function renderMiniLyrics() {
   if (!box) return;
   miniLyricsLastIdx = -2;
   const lines = state.syncedLyrics || [];
-  if (!lines.length) { box.innerHTML = '<div class="mini-lyrics-empty">No lyrics</div>'; return; }
+  if (!lines.length) { box.innerHTML = '<div class="mini-lyrics-empty" data-i18n>No lyrics</div>'; return; }
   box.innerHTML = '';
   const words = getAdv('karaoke_words', true) && state.lyricsMode === 'word';
   lines.forEach((line, index) => {

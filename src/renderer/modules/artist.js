@@ -182,8 +182,8 @@ function setArtistHero(banner, avatar, run) {
 function setArtistFans(artist) {
   const line = el.artistFansLine;
   if (!line) return;
-  const text = (artist && (artist.fansText || (artist.fans > 0 ? `${compactCount(artist.fans)} fans` : ''))) || '';
-  line.textContent = text;
+  const text = (artist && (artist.fansText || (artist.fans > 0 ? Tm('{0} fans', compactCount(artist.fans)) : ''))) || '';
+  I18N.message(line, text);
   line.style.display = text ? '' : 'none';
 }
 
@@ -356,17 +356,20 @@ function followedArtistCard(a) {
   const card = document.createElement('div');
   card.className = 'fav-artist-card';
   const plays = artistPlays(a.name);
-  const badge = plays > 0 ? `${compactCount(plays)} play${plays === 1 ? '' : 's'}` : (a.fans > 0 ? `${compactCount(a.fans)} fans` : '');
+  const badge = plays > 0 ? Tm(plays === 1 ? '{0} play' : '{0} plays', compactCount(plays)) : (a.fans > 0 ? Tm('{0} fans', compactCount(a.fans)) : '');
   card.innerHTML = `
     <div class="fav-artist-circle">
       ${a.avatar ? `<img class="fav-artist-img" loading="lazy" decoding="async" alt="" src="${escapeHtml(a.avatar)}" onerror="this.style.visibility='hidden'">` : '<svg class="fav-artist-placeholder" width="48" height="48" viewBox="0 0 24 24" fill="currentColor"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>'}
-      ${badge ? `<div class="fav-artist-plays"><svg viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg><span>${escapeHtml(badge)}</span></div>` : ''}
+      ${badge ? `<div class="fav-artist-plays"><svg viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg><span class="fav-artist-count"></span></div>` : ''}
       <div class="fav-artist-hover">
-        <button type="button" class="fav-artist-action-btn primary btn-play-fav" title="Play ${escapeHtml(a.name)}"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg><span>Play</span></button>
-        <button type="button" class="fav-artist-action-btn btn-view-fav" title="Open ${escapeHtml(a.name)}">Profile</button>
+        <button type="button" class="fav-artist-action-btn primary btn-play-fav"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg><span data-i18n>Play</span></button>
+        <button type="button" class="fav-artist-action-btn btn-view-fav" data-i18n>Profile</button>
       </div>
     </div>
     <div class="fav-artist-name" title="${escapeHtml(a.name)}">${escapeHtml(a.name)}</div>`;
+  if (badge) I18N.text(card.querySelector('.fav-artist-count'), badge);
+  I18N.attr(card.querySelector('.btn-play-fav'), 'title', 'Play {0}', a.name);
+  I18N.attr(card.querySelector('.btn-view-fav'), 'title', 'Open {0}', a.name);
   const open = () => openArtistProfile(a.name, { id: a.id || '' });
   card.querySelector('.btn-play-fav').addEventListener('click', (e) => { e.stopPropagation(); playFollowedArtist(a); });
   card.querySelector('.btn-view-fav').addEventListener('click', (e) => { e.stopPropagation(); open(); });

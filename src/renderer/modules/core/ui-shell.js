@@ -129,7 +129,7 @@ function wireTextContent2() {
   if (paletteDropdown && paletteTrigger && paletteMenu) {
     const currentStyle = state.paletteStyle || 'classic';
     const styleObj = PALETTE_STYLES[currentStyle] || PALETTE_STYLES.classic;
-    if (paletteLabel) paletteLabel.textContent = styleObj.label;
+    if (paletteLabel) I18N.text(paletteLabel, styleObj.label);
     paletteMenu.querySelectorAll('.m3-dropdown-option').forEach(opt => {
       opt.classList.toggle('selected', opt.dataset.value === currentStyle);
     });
@@ -343,7 +343,7 @@ function wireHomeIconPicker() {
     const grid = document.getElementById('app-icon-picker-grid');
     if (grid) {
       const compass = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" fill="currentColor"></polygon></svg>';
-      grid.innerHTML = HOME_ICONS.map((i) => `<button type="button" class="app-icon-option" data-icon="${i.id}" title="${escapeHtml(i.label)}"><div class="app-icon-option-box">${i.id === 'classic' ? compass : `<img src="${homeIconSrc(i.id)}" alt="" draggable="false" loading="lazy">`}</div><span class="app-icon-option-label">${escapeHtml(i.label)}</span></button>`).join('');
+      grid.innerHTML = HOME_ICONS.map((i) => `<button type="button" class="app-icon-option" data-icon="${i.id}" title="${escapeHtml(i.label)}"><div class="app-icon-option-box">${i.id === 'classic' ? compass : `<img src="${homeIconSrc(i.id)}" alt="" draggable="false" loading="lazy">`}</div><span class="app-icon-option-label"${i.id === 'classic' || i.id === '01-default' ? ' data-i18n' : ''}>${escapeHtml(i.label)}</span></button>`).join('');
       grid.querySelectorAll('.app-icon-option').forEach((b) => b.addEventListener('click', () => setHomeAppIcon(b.dataset.icon)));
     }
     const btnCustom = document.getElementById('btn-pick-custom-home-icon');

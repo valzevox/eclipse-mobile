@@ -86,16 +86,16 @@
     card.className = 'eclipse-mini-island-card hidden';
     card.innerHTML =
       '<div class="emic-top">' +
-        '<div class="emic-art" role="button" aria-label="Open Now Playing"></div>' +
+        '<div class="emic-art" role="button" data-i18n-attr="aria-label" aria-label="Open Now Playing"></div>' +
         '<div class="emic-meta">' +
           '<div class="emic-title-wrap"><span class="emic-title"></span></div>' +
           '<div class="emic-artist"></div>' +
         '</div>' +
       '</div>' +
       '<div class="emic-controls">' +
-        '<button class="emic-btn" type="button" data-act="prev" aria-label="Previous">\u23EE</button>' +
-        '<button class="emic-btn primary" type="button" data-act="play" aria-label="Play/Pause">\u23F8</button>' +
-        '<button class="emic-btn" type="button" data-act="next" aria-label="Next">\u23ED</button>' +
+        '<button class="emic-btn" type="button" data-act="prev" data-i18n-attr="aria-label" aria-label="Previous">\u23EE</button>' +
+        '<button class="emic-btn primary" type="button" data-act="play" data-i18n-attr="aria-label" aria-label="Play/Pause">\u23F8</button>' +
+        '<button class="emic-btn" type="button" data-act="next" data-i18n-attr="aria-label" aria-label="Next">\u23ED</button>' +
       '</div>' +
       '<div class="emic-progress">' +
         '<span class="emic-cur">0:00</span>' +

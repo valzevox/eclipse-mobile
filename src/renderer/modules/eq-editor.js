@@ -725,13 +725,13 @@ function renderPresets() {
     chip.dataset.presetId = p.id;
 
     chip.innerHTML = `
-    <span class="preset-name-label">${escapeHtml(p.name)}</span>
+    <span class="preset-name-label"${isCustom ? '' : ' data-i18n'}>${escapeHtml(p.name)}</span>
     ${isCustom ? `
       <div class="preset-actions">
-        <button type="button" class="preset-btn-action btn-rename-p" title="Rename" aria-label="Rename preset">
+        <button type="button" class="preset-btn-action btn-rename-p" data-i18n-attr="title aria-label" title="Rename" aria-label="Rename preset">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
         </button>
-        <button type="button" class="preset-btn-action btn-delete-p" title="Delete" aria-label="Delete preset">
+        <button type="button" class="preset-btn-action btn-delete-p" data-i18n-attr="title aria-label" title="Delete" aria-label="Delete preset">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>` : ''}

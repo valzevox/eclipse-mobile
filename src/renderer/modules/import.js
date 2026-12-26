@@ -58,7 +58,7 @@ async function checkSpotifyAuthStatus() {
         I18N.text(spLoginStatus, data.error ? Tm('Connected · {0}', data.error) : Tm('Connected'));
         spLoginStatus.style.color = 'var(--md-sys-color-primary, #6750A4)';
       } else {
-        if (data.error) spLoginStatus.textContent = data.error; else I18N.text(spLoginStatus, 'Not connected');
+        if (data.error) I18N.message(spLoginStatus, data.error); else I18N.text(spLoginStatus, 'Not connected');
         spLoginStatus.style.color = data.error ? 'var(--md-sys-color-error, #ba1a1a)' : 'var(--md-sys-color-outline)';
       }
     }
@@ -206,7 +206,7 @@ function openSpotifyImportModal() {
   if (spotifyTargetTrigger) spotifyTargetTrigger.disabled = false;
   if (spotifyImportTarget) {
     spotifyImportTarget.disabled = false;
-    spotifyImportTarget.innerHTML = '<option value="new">New playlist (Spotify name)</option>';
+    spotifyImportTarget.innerHTML = '<option value="new" data-i18n>New playlist (Spotify name)</option>';
     (state.playlists || []).forEach(p => {
       const opt = document.createElement('option');
       opt.value = p.id;
@@ -216,7 +216,7 @@ function openSpotifyImportModal() {
     spotifyImportTarget.value = 'new';
   }
   if (spotifyTargetMenu) {
-    spotifyTargetMenu.innerHTML = '<button class="m3-dropdown-option selected" data-value="new" type="button">New playlist (Spotify name)</button>';
+    spotifyTargetMenu.innerHTML = '<button class="m3-dropdown-option selected" data-value="new" type="button" data-i18n>New playlist (Spotify name)</button>';
     if (spotifyTargetLabel) I18N.text(spotifyTargetLabel, 'New playlist (Spotify name)');
     (state.playlists || []).forEach(p => {
       const opt = document.createElement('button');
@@ -451,7 +451,7 @@ function openAppleImportModal() {
   if (appleTargetTrigger) appleTargetTrigger.disabled = false;
   if (appleImportTarget) {
     appleImportTarget.disabled = false;
-    appleImportTarget.innerHTML = '<option value="new">New playlist (Apple Music name)</option>';
+    appleImportTarget.innerHTML = '<option value="new" data-i18n>New playlist (Apple Music name)</option>';
     (state.playlists || []).forEach(p => {
       const opt = document.createElement('option');
       opt.value = p.id;
@@ -461,7 +461,7 @@ function openAppleImportModal() {
     appleImportTarget.value = 'new';
   }
   if (appleTargetMenu) {
-    appleTargetMenu.innerHTML = '<button class="m3-dropdown-option selected" data-value="new" type="button">New playlist (Apple Music name)</button>';
+    appleTargetMenu.innerHTML = '<button class="m3-dropdown-option selected" data-value="new" type="button" data-i18n>New playlist (Apple Music name)</button>';
     if (appleTargetLabel) I18N.text(appleTargetLabel, 'New playlist (Apple Music name)');
     (state.playlists || []).forEach(p => {
       const opt = document.createElement('button');
@@ -538,7 +538,7 @@ function setLinkImportBusy(busy, label) {
   if (linkImportUrl) linkImportUrl.disabled = busy;
   if (btnConfirmLinkImport) {
     btnConfirmLinkImport.disabled = busy || (currentLinkImportMode === 'login' && !googleConnected);
-    btnConfirmLinkImport.textContent = label || (busy ? 'Loading…' : 'Import');
+    I18N.text(btnConfirmLinkImport, label || (busy ? 'Loading…' : 'Import'));
   }
   if (btnCancelLinkImport) btnCancelLinkImport.disabled = busy;
   ['link-target-trigger', 'google-target-trigger', 'btn-google-login', 'btn-google-logout'].forEach((id) => { const b = document.getElementById(id); if (b) b.disabled = busy; });
@@ -557,17 +557,19 @@ function fillImportTarget(prefix, newLabel) {
   const add = (value, text, selected) => {
     const opt = document.createElement('option');
     opt.value = value;
-    opt.textContent = text;
+    // the first one is Eclipse's, the others are names of playlists
+    const put = (n) => { if (value === 'new') I18N.text(n, text); else n.textContent = text; };
+    put(opt);
     sel.appendChild(opt);
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'm3-dropdown-option' + (selected ? ' selected' : '');
     b.dataset.value = value;
-    b.textContent = text;
+    put(b);
     b.addEventListener('click', (e) => {
       e.stopPropagation();
       sel.value = value;
-      if (label) label.textContent = text;
+      if (label) put(label);
       menu.querySelectorAll('.m3-dropdown-option').forEach((o) => o.classList.toggle('selected', o === b));
       if (drop) drop.classList.remove('open');
     });
@@ -576,7 +578,7 @@ function fillImportTarget(prefix, newLabel) {
   add('new', newLabel, true);
   (state.playlists || []).forEach((p) => add(p.id, p.name || 'untitled', false));
   sel.value = 'new';
-  if (label) label.textContent = newLabel;
+  if (label) I18N.text(label, newLabel);
   if (trigger && drop && !trigger._targetBound) {
     trigger._targetBound = true;
     trigger.addEventListener('click', (e) => { e.stopPropagation(); drop.classList.toggle('open'); });
@@ -661,8 +663,8 @@ function openLinkImportModal(platform = '') {
       I18N.attr(linkImportUrl, 'placeholder', 'Paste a YouTube, YouTube Music, SoundCloud or Yandex Music link');
     }
   }
-  fillImportTarget('link', T('New playlist'));
-  fillImportTarget('google', T('Separate playlists'));
+  fillImportTarget('link', 'New playlist');
+  fillImportTarget('google', 'Separate playlists');
   if (linkImportProgressWrap) linkImportProgressWrap.classList.add('hidden');
   if (linkImportWavyContainer) linkImportWavyContainer.innerHTML = '';
   if (btnConfirmLinkImport) btnConfirmLinkImport.dataset.action = 'import';
@@ -713,7 +715,7 @@ async function handleGoogleLoginImport() {
       if (loggedOut) googleConnected = false;
       setLinkImportBusy(false);
       updateGoogleAuthUI();
-      setLinkStatus(loggedOut ? 'Google logged Eclipse out. Log in again.' : `Couldn't read your library: ${(res && res.error) || 'try again later'}`, true);
+      setLinkStatus(loggedOut ? 'Google logged Eclipse out. Log in again.' : ((res && res.error) ? Tm("Couldn't read your library: {0}", res.error) : Tm("Couldn't read your library. Check your connection and try again.")), true);
       return;
     }
     const likes = Array.isArray(res.likes) ? res.likes : [];

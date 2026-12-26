@@ -229,7 +229,7 @@ function showSettingsCategory(cat) {
   if (settingsView) settingsView.classList.remove('settings-at-list');
   document.querySelectorAll('#view-settings .settings-section').forEach(s => s.classList.toggle('cat-hidden', s.dataset.cat !== cat));
   document.querySelectorAll('#settings-nav .settings-nav-btn').forEach(b => b.classList.toggle('active', b.dataset.cat === cat));
-  const title = document.getElementById('settings-pane-title'); if (title) title.textContent = settingsCatLabel(cat);
+  const title = document.getElementById('settings-pane-title'); if (title) I18N.text(title, SETTINGS_CATS[cat] || settingsCatLabel(cat));
   syncSettingsGroupTitles();
   // after the frame's style work, so it doesn't force a second layout of the whole settings page
   const pane = document.querySelector('#view-settings .settings-pane'); if (pane) requestAnimationFrame(() => { if (pane.scrollTop) pane.scrollTop = 0; });
@@ -319,7 +319,7 @@ function runSettingsSearch() {
     }
     const head = document.createElement('div');
     head.className = 'settings-search-cat';
-    head.textContent = label;
+    I18N.text(head, SETTINGS_CATS[sec.dataset.cat] || label);
     sec.insertBefore(head, sec.firstChild);
   }
   if (settingsSearchEmpty) settingsSearchEmpty.classList.toggle('hidden', total > 0);

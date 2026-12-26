@@ -184,7 +184,57 @@
       'Just Updated': 'Vừa cập nhật',
     },
   };
-  const fixedFor = (code, key) => { const t = FIXED[String(code || '').split('-')[0]]; return t && Object.prototype.hasOwnProperty.call(t, key) ? t[key] : undefined; };
+  // the longer lists, and the words the translator gets in a plainer form, are in i18n-words.js
+  const WORDS = typeof module !== 'undefined' && module.exports ? require('./i18n-words.js') : (root.EclipseI18nWords || { words: {}, say: {}, same: new Set(), own: [] });
+  const has = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
+  function fixedFor(code, key) {
+    code = String(code || '');
+    const short = code.split('-')[0];
+    if (short === 'en' || !short) return undefined;
+    if (WORDS.same.has(key)) return key;
+    const t = WORDS.words[code] || WORDS.words[code === 'zh' ? 'zh-CN' : short];
+    if (has(t, key)) return t[key];
+    return has(FIXED[short], key) ? FIXED[short][key] : undefined;
+  }
+
+  // Eclipse's names inside a sentence: the translator turned "Eclipse" into the eclipse of the sun ("日食"), so each
+  // is sent as a slot number the sentence does not use and put back afterwards
+  const NAMES = /\b(?:Eclipse Encore|Eclipse|Encore|My Wave|AutoMix|SponsorBlock|Yandex Music|Last\.fm)\b/g;
+  function hideNames(text) {
+    const names = [];
+    const out = text.replace(NAMES, (name) => {
+      let i = names.indexOf(name);
+      if (i < 0) i = names.push(name) - 1;
+      return `{${9 - i}}`;
+    });
+    return names.length && !names.some((_, i) => text.includes(`{${9 - i}}`)) ? { text: out, names } : { text, names: [] };
+  }
+  const showNames = (tr, names) => names.reduce((t, name, i) => t.replace(new RegExp(`\\{\\s*${9 - i}\\s*\\}`, 'g'), () => name), tr);
+  // what the translator gets for an English string, and the string made of its answer (null: not usable)
+  const outgoing = (key) => hideNames(has(WORDS.say, key) ? WORDS.say[key] : key).text;
+  function incoming(key, tr, code) {
+    if (typeof tr !== 'string') return null;
+    const sent = hideNames(has(WORDS.say, key) ? WORDS.say[key] : key);
+    let out = pick(sent.text, tr);
+    if (!out) return null;
+    out = showNames(out, sent.names);
+    // a label starts with a capital like the English one
+    if (/^\p{Lu}/u.test(key) && /^(?=\p{Ll})[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}]/u.test(out) && !/^(i[A-Z]|yt-dlp|ffmpeg)/.test(out)) {
+      const first = String.fromCodePoint(out.codePointAt(0));
+      let up = first.toUpperCase();
+      try { up = first.toLocaleUpperCase(code); } catch (e) {}
+      out = up + out.slice(first.length);
+    }
+    return out;
+  }
+  // a text with every slot and number renumbered in the order they stand, to find it again on the page once the
+  // slots are filled: '{1} of {0}' -> { form: '{0} of {1}', order: [1, 0] }
+  function shape(s) {
+    const order = [];
+    const args = [];
+    const form = s.replace(/\{(\d)\}|\d+(?:[.,:]\d+)*/g, (m, slot) => { args.push(m); return `{${order.push(slot === undefined ? null : +slot) - 1}}`; });
+    return { form, order, args };
+  }
   const UNIT = /^[\d\s.,:;/+\-–—×x%°]*(ms|s|sec|min|h|x|db|hz|khz|px|kb|mb|gb|kbps|bpm|fps|lufs)?[\d\s.,:;/+\-–—×x%°]*$/i;
 
   const normLang = (code) => (LANG_RE.test(String(code || '')) ? String(code) : 'en');
@@ -235,7 +285,7 @@
     return lead + tr + trail;
   }
 
-  const core = { fixedFor, KEY, SNAP, RTL, normLang, isRtl, norm, translatable, pick, fill, keepSpace, numbered };
+  const core = { fixedFor, outgoing, incoming, shape, KEY, SNAP, RTL, normLang, isRtl, norm, translatable, pick, fill, keepSpace, numbered };
   if (typeof module !== 'undefined' && module.exports) module.exports = core;
   if (typeof document === 'undefined' || !root.localStorage) return;
 
@@ -243,9 +293,11 @@
   const read = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
   let lang = normLang(read(KEY) || read(LEGACY_KEY) || 'en');
   let dict = new Map(); // English (normalised) -> translation, for `lang`
-  let back = new Map(); // translation -> English: text code put in already translated
-  let prevLang = 'en';
-  let prevBack = new Map(); // the same for the language before a switch: its words on the page go back to English
+  let raw = new Map(); // the server's answers, by what it was sent (outgoing())
+  // every translation shown since the start, whatever the language -> its English: words of a language left behind
+  // are found again and turned into the new one
+  const seen = new Map();
+  const english = new Set(); // Eclipse's English strings met so far
   const asked = new Set(); // asked for this language and session; a failure takes them out again
   const queue = new Set();
   let base = ''; // the local server, once app.js knows its port
@@ -265,30 +317,42 @@
   const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEXTAREA', 'CODE', 'PRE', 'KBD', 'TEMPLATE', 'svg', 'SVG', 'math', 'CANVAS', 'VIDEO', 'AUDIO']);
   const optedOut = (el) => el.hasAttribute('data-no-i18n') || el.getAttribute('translate') === 'no' || el.isContentEditable;
 
+  function remember(key, tr) {
+    const { form, order, args } = shape(tr);
+    if (!order.length || order.includes(null)) { // "3 lần" is only the English of "3 times", not of "2 times"
+      if (!seen.has(tr) || tr === key) seen.set(tr, { src: key, order: [] });
+      if (order.every((slot) => slot === null)) return;
+    }
+    if (!seen.has(form) || tr === key) seen.set(form, { src: key, order, args });
+  }
   function lookup(key) {
-    if (!translatable(key)) return undefined;
+    english.add(key);
     const fixed = fixedFor(lang, key);
-    if (fixed !== undefined) return fixed;
+    if (fixed !== undefined) { remember(key, fixed); return fixed; }
+    if (!translatable(key)) return undefined;
     const tr = dict.get(key);
-    if (tr === undefined) want(key);
-    return tr;
+    if (tr !== undefined) return tr;
+    if (learn(key, raw.get(outgoing(key)))) return dict.get(key);
+    want(key);
+    return undefined;
   }
   // text found on the page: numbers in it become slots
   function render(src) {
     if (lang === 'en') return src;
     const key = norm(src);
-    const n = numbered(key);
+    const n = fixedFor(lang, key) === undefined ? numbered(key) : null;
     const tr = n ? lookup(n.template) : lookup(key);
     return tr === undefined ? src : keepSpace(src, n ? fill(tr, n.args) : tr);
   }
-  // a string from code, taken as it is
+  // a string from code
   function plain(s) {
-    if (lang === 'en') return s;
-    const tr = lookup(norm(s));
-    return tr === undefined ? s : keepSpace(s, tr);
+    if (lang === 'en') { const key = norm(s); english.add(key); const n = numbered(key); if (n) english.add(n.template); return s; }
+    return render(s);
   }
-  const T = (s) => (typeof s === 'string' && lang !== 'en' ? plain(s) : s);
-  const Tf = (template, ...args) => fill(T(template), args);
+  const T = (s) => (typeof s === 'string' ? plain(s) : s);
+  // a message that may be Eclipse's own (an error text) or somebody else's: only the first is translated
+  const own = (s) => (typeof s === 'string' && WORDS.own.includes(norm(s)) ? Tm(norm(s)) : s);
+  const Tf = (template, ...args) => fill(T(template), args.map((a) => (a == null ? a : String(own(a)))));
   // a message that remembers what it was made of: showToast and text() translate it when it is shown and again
   // when a missing translation comes in; as a string it is Tf's result
   const Tm = (template, ...args) => ({ i18n: String(template), args, toString() { return Tf(this.i18n, ...this.args); } });
@@ -304,13 +368,14 @@
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
       acceptNode(n) {
         if (n.nodeType === 3) return BLANK.test(n.data) ? NodeFilter.FILTER_SKIP : NodeFilter.FILTER_ACCEPT;
-        if (SKIP.has(n.tagName) || optedOut(n)) return NodeFilter.FILTER_REJECT;
+        if ((SKIP.has(n.tagName) && n.tagName !== 'TEXTAREA') || optedOut(n)) return NodeFilter.FILTER_REJECT;
         if (n.hasAttribute('title') || n.hasAttribute('placeholder') || n.hasAttribute('aria-label')) {
           for (const a of ATTRS) {
             const v = n.getAttribute(a);
             if (v && !n.hasAttribute('data-i18n-attr')) staticAttrs.push({ el: n, a, src: v, cur: v });
           }
         }
+        if (n.tagName === 'TEXTAREA') return NodeFilter.FILTER_REJECT; // its text is typed by someone
         // [data-i18n] elements look after their own text (also when app.js changes it)
         return n.hasAttribute('data-i18n') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
       },
@@ -345,26 +410,56 @@
   // right to left: the element's text runs that way, the layout around it stays
   function mark(el) { if (el && isRtl(lang) && !el.hasAttribute('data-i18n-bidi')) el.setAttribute('data-i18n-bidi', ''); }
 
-  // text that is English, or a translation code put in itself (T()), or ours from before
-  // words written by hand (FIXED), the other way round: they never came from the server, so back does not have them
-  const fixedBacks = {};
-  function fixedBack(code, key) {
-    const c = String(code || '').split('-')[0];
-    if (!FIXED[c]) return undefined;
-    if (!fixedBacks[c]) { fixedBacks[c] = new Map(); for (const [en, tr] of Object.entries(FIXED[c])) if (!fixedBacks[c].has(tr)) fixedBacks[c].set(tr, en); }
-    return fixedBacks[c].get(key);
+  // the English of a text that is English, or a translation (of any language shown before) code put in itself
+  function englishOf(text) {
+    const key = norm(text);
+    if (english.has(key)) return text;
+    const n = numbered(key);
+    if (n && english.has(n.template)) return text;
+    const { form, args } = shape(key);
+    const hit = seen.get(key) || seen.get(form);
+    if (!hit || hit.order.some((slot, i) => slot === null && hit.args[i] !== args[i])) return undefined;
+    const mine = [];
+    hit.order.forEach((slot, i) => { if (slot !== null) mine[slot] = args[i]; });
+    return keepSpace(text, fill(hit.src, mine));
   }
   function sourceOf(text, rec) {
     if (rec && text === rec.cur) return rec.src;
-    const key = norm(text);
-    if (dict.has(key)) return text;
-    if (back.has(key)) return keepSpace(text, back.get(key));
-    const byHand = fixedBack(lang, key) || fixedBack(prevLang, key);
-    if (byHand !== undefined) return keepSpace(text, byHand);
-    if (prevBack.has(key) && !dict.has(prevBack.get(key))) return keepSpace(text, prevBack.get(key));
-    const n = numbered(key);
-    if (n && back.has(n.template) && !dict.has(n.template)) return keepSpace(text, fill(back.get(n.template), n.args));
-    return text;
+    const en = englishOf(text);
+    return en === undefined ? text : en;
+  }
+
+  // On a switch: labels code filled in without telling (a picked option copied into its button, a menu built once).
+  // Only inside Eclipse's own controls, never where a song, an artist or a playlist is written.
+  const CONTROLS = '#view-settings, .modal, .modal-backdrop, [role="dialog"], [role="menu"], .m3-dropdown, .m3-dropdown-menu, button, label, nav';
+  const CONTENT = '[data-no-i18n], [translate="no"], [class*="track-"], [class*="artist"], [class*="album"], [class*="playlist-"], [class*="lyric-line"], [class*="song"], [id*="track"], [contenteditable="true"]';
+  function adopt() {
+    if (!document.body) return;
+    const mine = new Set(statics.filter(Boolean).filter((r) => r.n.data === r.cur).map((r) => r.n));
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode(n) {
+        if (n.nodeType === 3) return BLANK.test(n.data) || mine.has(n) ? NodeFilter.FILTER_SKIP : NodeFilter.FILTER_ACCEPT;
+        if (SKIP.has(n.tagName) || optedOut(n)) return NodeFilter.FILTER_REJECT;
+        const live = liveRec.get(n);
+        return n.hasAttribute('data-i18n') || (live && live.cur === n.textContent) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
+      },
+    });
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const src = englishOf(n.data);
+      if (src === undefined || !n.parentElement.closest(CONTROLS) || n.parentElement.closest(CONTENT)) continue;
+      statics.push({ n, src, cur: n.data });
+    }
+    const taken = new Map();
+    for (const r of staticAttrs) if (r && r.el.getAttribute(r.a) === r.cur) taken.set(r.el, `${taken.get(r.el) || ''} ${r.a}`);
+    for (const el of document.body.querySelectorAll('[title], [placeholder], [aria-label]')) {
+      if (el.hasAttribute('data-i18n-attr') || SKIP.has(el.tagName) || el.closest('[data-no-i18n]')) continue;
+      for (const a of ATTRS) {
+        const v = el.getAttribute(a);
+        if (!v || (taken.get(el) || '').includes(a) || ((liveAttrs.get(el) || {}).of || {})[a]) continue;
+        const src = englishOf(v);
+        if (src !== undefined) staticAttrs.push({ el, a, src, cur: v });
+      }
+    }
   }
   function doText(n) {
     if (!n.data.trim()) return;
@@ -405,6 +500,12 @@
     if (!rec) liveRec.set(el, (rec = { ref: new WeakRef(el) }));
     Object.assign(rec, { template: String(template), args, cur: v });
     liveRefs.add(rec.ref);
+  }
+  // a text that may be Eclipse's own (Tm(), a known error) or somebody else's (a server's answer, a name)
+  function message(el, s) {
+    if (!el) return;
+    const m = own(s);
+    if (m && m.i18n) text(el, m); else el.textContent = m == null ? '' : String(m);
   }
   // the same for an attribute (title, placeholder, aria-label)
   function attr(el, name, template, ...args) {
@@ -483,11 +584,11 @@
     if ((queue.size || busy) && base && Date.now() >= failUntil) return;
     while (settled.length) settled.shift()();
   }
-  function learn(src, tr) {
-    const ok = pick(src, tr);
+  function learn(key, answer) {
+    const ok = incoming(key, answer, lang);
     if (!ok) return false;
-    dict.set(src, ok);
-    back.set(ok, src);
+    dict.set(key, ok);
+    remember(key, ok);
     return true;
   }
   async function flush() {
@@ -500,7 +601,7 @@
     texts.forEach((s) => { queue.delete(s); asked.add(s); });
     let got = 0, failed = false;
     try {
-      const res = await fetch(`${base}/api/i18n-batch`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target: forLang, texts }) });
+      const res = await fetch(`${base}/api/i18n-batch`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target: forLang, texts: texts.map(outgoing) }) });
       const data = await res.json();
       if (!data || !data.success || !Array.isArray(data.translations)) throw new Error((data && data.error) || `HTTP ${res.status}`);
       if (forLang === lang) {
@@ -530,7 +631,7 @@
       const res = await fetch(`${base}/api/i18n-batch?target=${encodeURIComponent(forLang)}`);
       const data = await res.json();
       if (forLang !== lang || !data || !data.success || !data.translations || typeof data.translations !== 'object') return;
-      for (const [src, tr] of Object.entries(data.translations)) if (!dict.has(src)) learn(src, tr);
+      raw = new Map(Object.entries(data.translations));
     } catch (e) {}
   }
 
@@ -540,7 +641,7 @@
     snapTimer = setTimeout(() => {
       if (lang === 'en' || !dict.size) return;
       try {
-        const s = JSON.stringify({ lang, dict: Object.fromEntries(dict) });
+        const s = JSON.stringify({ v: 2, lang, dict: Object.fromEntries(dict) });
         // a rebuildable copy: never worth crowding out the library (app.js drops it first when storage is full)
         if (s.length < 600000) localStorage.setItem(SNAP, s);
       } catch (e) {}
@@ -549,7 +650,9 @@
   function loadSnap() {
     try {
       const s = JSON.parse(read(SNAP) || 'null');
-      if (s && s.lang === lang && s.dict && typeof s.dict === 'object') for (const [src, tr] of Object.entries(s.dict)) learn(src, tr);
+      // v: copies from before the names and short words were looked after are not used
+      if (!s || s.v !== 2 || s.lang !== lang || !s.dict || typeof s.dict !== 'object') return;
+      for (const [src, tr] of Object.entries(s.dict)) if (typeof tr === 'string') { dict.set(src, tr); remember(src, tr); }
     } catch (e) {}
   }
 
@@ -565,10 +668,9 @@
     code = normLang(code);
     try { localStorage.setItem(KEY, code); localStorage.setItem(LEGACY_KEY, code); } catch (e) {}
     if (code === lang && (code === 'en' || dict.size)) return true;
-    prevLang = lang;
+    adopt(); // while the page still has the words of the language it leaves
     lang = code;
-    prevBack = back;
-    dict = new Map(); back = new Map(); asked.clear(); queue.clear(); failUntil = 0;
+    dict = new Map(); raw = new Map(); asked.clear(); queue.clear(); failUntil = 0;
     clearTimeout(flushTimer); flushTimer = null;
     setRootAttrs();
     if (lang === 'en') { watch(false); refresh(false); return true; }
@@ -577,6 +679,7 @@
     if (lang !== code) return false;
     const done = new Promise((resolve) => settled.push(resolve));
     refresh(true);
+    saveSnapSoon();
     for (const k of known) lookup(norm(k));
     watch(true);
     schedule(0);
@@ -590,9 +693,8 @@
     if (!url || base) return;
     base = String(url).replace(/\/+$/, '');
     if (lang === 'en') return;
-    const before = dict.size;
     await loadAll(lang);
-    if (dict.size !== before) { refresh(false); saveSnapSoon(); }
+    if ([...queue].some((k) => raw.has(outgoing(k)))) { refresh(false); saveSnapSoon(); }
     for (const k of known) if (!dict.has(norm(k))) lookup(norm(k));
     // what the first pass found missing, minus what the server had
     for (const s of [...queue]) if (dict.has(s)) queue.delete(s);
@@ -602,9 +704,7 @@
   // a toast can wait a moment for its words instead of showing English
   function ready(template, ms = 700) {
     if (lang === 'en' || !base || Date.now() < failUntil) return Promise.resolve();
-    const key = norm(template);
-    if (!translatable(key) || dict.has(key)) return Promise.resolve();
-    T(template);
+    if (plain(template) !== template || !queue.size) return Promise.resolve();
     return new Promise((resolve) => {
       const timer = setTimeout(resolve, ms);
       settled.push(() => { clearTimeout(timer); resolve(); });
@@ -625,7 +725,7 @@
   // the getter is defined, not copied: Object.assign would read it once and freeze the language at startup, so
   // the language picker thought English was still on and ignored picking it again (#20)
   root.EclipseI18n = Object.defineProperty(Object.assign({}, core, {
-    T, Tf, Tm, Th, text, attr, setLang, connect, ready,
+    T, Tf, Tm, Th, own, message, englishOf, text, attr, setLang, connect, ready,
     known: (list) => { for (const k of list || []) if (typeof k === 'string') known.add(k); },
     refresh: () => refresh(false),
     // the page's own words as index.html has them (what a switch asks for), for checking what is sent

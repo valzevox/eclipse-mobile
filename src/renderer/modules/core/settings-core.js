@@ -433,7 +433,7 @@ function wireTextContent() {
   if (bannerFitDropdown && bannerFitTrigger && bannerFitMenu) {
     const curFit = savedBannerFit || 'zoom';
     if (bannerFitLabel) {
-      bannerFitLabel.textContent = curFit.charAt(0).toUpperCase() + curFit.slice(1);
+      I18N.text(bannerFitLabel, curFit.charAt(0).toUpperCase() + curFit.slice(1));
     }
     bannerFitMenu.querySelectorAll('.m3-dropdown-option').forEach(opt => {
       opt.classList.toggle('selected', opt.dataset.value === curFit);

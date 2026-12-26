@@ -662,9 +662,9 @@
           <img class="hero-slide-bg" src="https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=800&auto=format&fit=crop&q=80" alt="Trending">
           <div class="hero-slide-scrim"></div>
           <div class="hero-slide-content">
-            <span class="hero-tag">Trending Now</span>
-            <h3 class="hero-title">Global Hot 50</h3>
-            <span class="hero-subtitle">The 50 most played songs worldwide</span>
+            <span class="hero-tag" data-i18n>Trending Now</span>
+            <h3 class="hero-title" data-i18n>Global Hot 50</h3>
+            <span class="hero-subtitle" data-i18n>The 50 most played songs worldwide</span>
           </div>
         </div>
 
@@ -672,9 +672,9 @@
           <img class="hero-slide-bg" src="https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=800&auto=format&fit=crop&q=80" alt="Today's Hits">
           <div class="hero-slide-scrim"></div>
           <div class="hero-slide-content">
-            <span class="hero-tag">Fresh Picks</span>
-            <h3 class="hero-title">Today's Hits</h3>
-            <span class="hero-subtitle">The new pop songs everyone is playing</span>
+            <span class="hero-tag" data-i18n>Fresh Picks</span>
+            <h3 class="hero-title" data-i18n>Today's Hits</h3>
+            <span class="hero-subtitle" data-i18n>The new pop songs everyone is playing</span>
           </div>
         </div>
 
@@ -682,9 +682,9 @@
           <img class="hero-slide-bg" src="https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=800&auto=format&fit=crop&q=80" alt="Chill & Lo-Fi">
           <div class="hero-slide-scrim"></div>
           <div class="hero-slide-content">
-            <span class="hero-tag">Chill Vibes</span>
-            <h3 class="hero-title">Deep Focus & Lo-Fi</h3>
-            <span class="hero-subtitle">Calm beats to keep you inspired and relaxed</span>
+            <span class="hero-tag" data-i18n>Chill Vibes</span>
+            <h3 class="hero-title" data-i18n>Deep Focus &amp; Lo-Fi</h3>
+            <span class="hero-subtitle" data-i18n>Calm beats to keep you inspired and relaxed</span>
           </div>
         </div>
       </div>
@@ -745,8 +745,8 @@
     row.className = 'settings-row';
     row.innerHTML = `
       <div>
-        <div style="font-weight:600; font-size:14px; color:var(--md-sys-color-on-surface, #fff);">Pure Black (AMOLED)</div>
-        <div style="font-size:12px; color:var(--md-sys-color-on-surface-variant, #aaa); margin-top:2px;">Turn off background blur and use true #000000 black to save battery.</div>
+        <div style="font-weight:600; font-size:14px; color:var(--md-sys-color-on-surface, #fff);" data-i18n>Pure Black (AMOLED)</div>
+        <div style="font-size:12px; color:var(--md-sys-color-on-surface-variant, #aaa); margin-top:2px;" data-i18n>Turn off background blur and use true #000000 black to save battery.</div>
       </div>
       <label class="switch" style="position:relative; display:inline-block; flex-shrink:0; margin-left:12px; width:44px; height:24px;">
         <input type="checkbox" id="toggle-pure-black" style="opacity:0; width:0; height:0;">
