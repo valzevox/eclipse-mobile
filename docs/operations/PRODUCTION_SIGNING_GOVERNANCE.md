@@ -112,7 +112,7 @@ Snapshot verified via `gh api` on `2026-12-26`/`2026-12-27`:
 - **`ecc-tools[bot]` comment `8100227753`** (`2026-12-26T19:15:22Z`): `3 passed / 2 neutral / 1 failed` (`[high] Environment variable with secret exposed (.github/workflows/release.yml)`). Triaged as **`FALSE POSITIVE`** — matches step-scoped `secrets.*` → `env:` at `release.yml:108,124-126`, while identical bindings in `dev-build.yml:171,188-190` were not flagged. Check publication was denied due to missing `Checks: read and write`.
 - **Workflow defects & drift (non-blocking for PR #13, recommended follow-up):**
   1. `dev-build.yml:116-121` (`build-apk`) and `:381-386` (`build-ipa`) declare 10 dead `outputs:` lines referencing `steps.meta.outputs.*` (which only exists in `preflight`).
-  2. `release.yml:380,568` omits `retention-days` (defaults to `90d`) whereas `dev-build.yml:370,524` sets `7d`.
+  2. `release.yml:380,568` omits `retention-days` (defaults to `90d`) whereas `dev-build.yml:372,526` sets `7d`.
   3. `release.yml:147` runs `./gradlew assembleRelease --no-daemon` vs `dev-build.yml:203` `./gradlew :app:assembleRelease --no-daemon`.
   4. `dev-build.yml:507-517` and `release.yml:521-549` inspect `Payload/App.app/Info.plist` only — `PlugIns/EclipseWidgets.appex/Info.plist` is not yet inspected in CI.
   5. `release.yml:497,720-724` does not re-hash IPAs inside `publish-release` (unlike `dev-build.yml:646-651`).
