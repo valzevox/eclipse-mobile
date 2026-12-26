@@ -91,3 +91,15 @@ test('the size of the video can be chosen on the fullscreen page', () => {
   assert.match(page, /'btn-mv-size', 'btn-mv-size-tv'\]\) if/);
   assert.match(read('mv/video.css'), /body\.mv-on \.tv-top \.mv-size:not\(:empty\) \{ display: block; \}/);
 });
+
+test('no lyrics while an MV plays: the big cover does not lie over the picture', () => {
+  const rules = css.match(/^ *body[^{]*\.tv-karaoke\.tv-nolyrics \.(?:tv-cover|tv-info|tv-karaoke-layout) \{/gm);
+  assert.equal(rules.length, 5);
+  for (const r of rules) assert.match(r, /:(?:not|is)\(\.canvas-video, \.mv-on\)/, r);
+});
+
+test('a lyrics tool switched off does not go on looking switched on after the tap (phones keep :hover)', () => {
+  const rules = css.match(/^.*\.lyrics-action-btn:hover[^{\n]*[{,]$/gm).filter((r) => !/\.preset-chip/.test(r));
+  assert.ok(rules.length >= 3);
+  for (const r of rules) assert.match(r, /^:where\(html:not\(\.is-mobile\)\) /, r);
+});

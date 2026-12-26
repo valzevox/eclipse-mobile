@@ -35,6 +35,7 @@
     'rootscripts', 'cloverscripts', 'ctrl', 'shift', 'alt', 'esc', 'cmd', 'tab', 'enter']);
   // words the translator gets wrong ("Block artist" -> "Khối nghệ sĩ"): these win over its answer
   const FIXED = {
+    zh: { 'Song': '歌曲' }, // the translator takes it for the Song dynasty
     vi: {
       'No connection: playing songs saved on this phone': 'Mất mạng: đang phát các bài đã lưu trên máy',
       'No connection, and no other songs are saved on this phone': 'Mất mạng và máy chưa lưu bài nào khác',
