@@ -390,7 +390,7 @@
       erRow.querySelector('button').addEventListener('click', () => {
         const text = (JSON.parse(localStorage.getItem('eclipse_exit_reports') || '[]')).join('\n') || 'No abnormal exits recorded.';
         if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(() => {});
-        if (window.EclipseCore && typeof window.EclipseCore.toast === 'function') window.EclipseCore.toast('Copied exit report');
+        if (window.EclipseCore && typeof window.EclipseCore.toast === 'function') window.EclipseCore.toast(window.EclipseI18n.Tm('Copied exit report'));
       });
       addPlaybackRow(erRow);
       const hrOn = localStorage.getItem('eclipse_high_refresh') !== '0';
@@ -454,7 +454,7 @@
       la.setEnabled(on);
     });
     la.available().then((ok) => {
-      if (!ok) row.querySelector('.la-hint').textContent = 'Turn on Live Activities for Eclipse in the iPhone Settings app first (needs iOS 16.2 or newer).';
+      if (!ok) window.EclipseI18n.text(row.querySelector('.la-hint'), 'Turn on Live Activities for Eclipse in the iPhone Settings app first (needs iOS 16.2 or newer).');
     });
     addPlaybackRow(row);
     const cmOn = localStorage.getItem('eclipse_di_compact_mode') === 'lyric';
@@ -490,9 +490,14 @@
           <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n>Some phones stop apps to save battery, even while music plays. Allow Eclipse to keep running.</span>
         </div>
         <button class="btn-pill-primary" type="button" data-i18n>Allow</button>
-      </div>`;
+      </div>
+      <button class="btn-pill-primary bg-autostart" type="button" style="align-self: flex-start; margin-top: 8px; min-height: 44px; display: none;" data-i18n>Open the phone’s autostart list</button>`;
     const btn = row.querySelector('button');
-    const refresh = () => bg.allowed().then((ok) => { btn.textContent = ok ? 'Allowed' : 'Allow'; btn.disabled = ok; });
+    // makers with a list of their own: being off battery optimization is not enough there
+    const auto = row.querySelector('.bg-autostart');
+    auto.addEventListener('click', () => bg.openAutostart());
+    if (window.EclipseIsland) window.EclipseIsland.status().then((s) => { if (s.autostart) auto.style.display = ''; });
+    const refresh = () => bg.allowed().then((ok) => { window.EclipseI18n.text(btn, ok ? window.EclipseI18n.Tm('Allowed') : window.EclipseI18n.Tm('Allow')); btn.disabled = ok; });
     btn.addEventListener('click', () => bg.allow().then(refresh));
     // some phones send you to the battery list in Settings instead of asking
     document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
@@ -557,11 +562,11 @@
       row.innerHTML = `
         <div class="setting-item-top" style="align-items: center;">
           <div style="display: flex; flex-direction: column; gap: 2px;">
-            <span class="setting-name">${name}</span>
+            <span class="setting-name" data-i18n>${name}</span>
             <span class="island-hint" style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);"></span>
             <button class="btn-pill-primary island-fix" type="button" style="align-self: flex-start; margin-top: 6px; display: none;"></button>
           </div>
-          <button class="effect-switch-btn" type="button" aria-label="${name}"><span class="thumb"></span></button>
+          <button class="effect-switch-btn" type="button" aria-label="${name}" data-i18n-attr="aria-label"><span class="thumb"></span></button>
         </div>`;
       const hint = row.querySelector('.island-hint');
       const fix = row.querySelector('.island-fix');
@@ -569,7 +574,7 @@
       const show = (st) => {
         if (!st.supported) {
           // before OriginOS 5: no island
-          hint.textContent = 'Needs OriginOS 5 or later. On this phone, use “Island over other apps” instead.';
+          window.EclipseI18n.text(hint, 'Needs OriginOS 5 or later. On this phone, use “Island over other apps” instead.');
           sw.style.display = 'none';
           return;
         }
@@ -577,18 +582,18 @@
         sw.classList.toggle('active', on);
         let need = '';
         fix.dataset.what = '';
-        if (on && !st.notifications) { need = ' Allow Eclipse’s notifications for it.'; fix.textContent = 'Allow'; }
+        if (on && !st.notifications) { need = ' Allow Eclipse’s notifications for it.'; window.EclipseI18n.text(fix, 'Allow'); }
         else if (on && !st.promoted) {
           need = st.vendor === 'oplus' ? ' Turn on “Show Live Updates on Live Alerts” for Eclipse in the phone’s settings.'
             : ' Live updates are turned off for Eclipse in the phone’s settings.';
-          fix.textContent = 'Settings';
+          window.EclipseI18n.text(fix, 'Settings');
         }
         if (on && st.refused && !isl.overlay.enabled()) {
           need = ' This phone refused Eclipse there: it only lets in apps its maker chose. Eclipse’s own island works instead.';
-          fix.textContent = 'Use Eclipse’s island';
+          window.EclipseI18n.text(fix, 'Use Eclipse’s island');
           fix.dataset.what = 'overlay';
         }
-        hint.textContent = about + need;
+        window.EclipseI18n.text(hint, about + need);
         fix.style.display = need ? '' : 'none';
       };
       const refresh = () => isl.status().then(show);
@@ -643,12 +648,12 @@
     wrap.innerHTML = `
       <!-- Mood Chips -->
       <div class="home-mood-chips-row" id="home-mood-chips">
-        <div class="mood-chip active" data-mood="all">All</div>
-        <div class="mood-chip" data-mood="relax">Relax</div>
-        <div class="mood-chip" data-mood="workout">Workout</div>
-        <div class="mood-chip" data-mood="focus">Focus</div>
-        <div class="mood-chip" data-mood="energy">Energy</div>
-        <div class="mood-chip" data-mood="party">Party</div>
+        <div class="mood-chip active" data-mood="all" data-i18n>All</div>
+        <div class="mood-chip" data-mood="relax" data-i18n>Relax</div>
+        <div class="mood-chip" data-mood="workout" data-i18n>Workout</div>
+        <div class="mood-chip" data-mood="focus" data-i18n>Focus</div>
+        <div class="mood-chip" data-mood="energy" data-i18n>Energy</div>
+        <div class="mood-chip" data-mood="party" data-i18n>Party</div>
       </div>
 
       <!-- Hero Carousel -->
@@ -795,7 +800,7 @@
           <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
             <polygon points="5 3 19 12 5 21 5 3"></polygon>
           </svg>
-          <span>Play All</span>
+          <span data-i18n>Play All</span>
         </button>
         <button class="local-action-pill" id="btn-local-shuffle">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -805,7 +810,7 @@
             <line x1="15" y1="15" x2="21" y2="21"></line>
             <line x1="4" y1="4" x2="9" y2="9"></line>
           </svg>
-          <span>Shuffle</span>
+          <span data-i18n>Shuffle</span>
         </button>
       </div>
 
@@ -814,7 +819,7 @@
           <circle cx="12" cy="12" r="10"></circle>
           <polyline points="12 6 12 12 16 14"></polyline>
         </svg>
-        <span>Hide &lt; 30s</span>
+        <span data-i18n>Hide &lt; 30s</span>
       </div>
     `;
 

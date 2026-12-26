@@ -1498,11 +1498,18 @@ html.is-mobile :is(#right-panel, #tv-karaoke) > .np-canvas .canvas-video-bg {
 /* fully opaque: at .85 the cover behind it shone through as a grey haze, worst with a light cover (iPhone screenshot,
    2026-12-23); the shade above a playing clip is light too, just enough for white text */
 html.is-mobile :is(#right-panel, #tv-karaoke) > .np-canvas.has-video .canvas-video-bg { opacity: 1; }
-html.is-mobile #right-panel > .np-canvas.has-video::after {
-  background: linear-gradient(180deg, rgba(0, 0, 0, .28) 0%, rgba(0, 0, 0, .22) 45%, rgba(0, 0, 0, .55) 100%);
-}
-html.is-mobile body.canvas-video:not(.theme-light) #right-panel .lyric-line:not(.active) { opacity: max(.26, calc(.54 - var(--dist, 0) * .08)) !important; }
-html.is-mobile body.canvas-video:not(.theme-light) #right-panel .lyric-line:not(.active) .lyric-fill { --lyric-unsung: #fff; --lyric-unsung-fb: #fff; }
+/* no shade over a playing clip here either (user request, 2026-12-26), nor behind the controls: words and buttons carry
+   their own shadow, as on the fullscreen page below */
+html.is-mobile body:not(.np-queue) #right-panel > .np-canvas.has-video::after { content: none; }
+html.is-mobile body.canvas-video.np-open:not(.np-queue) .playbar { background: transparent !important; }
+html.is-mobile body.canvas-video #right-panel .lyric-line { filter: drop-shadow(0 0 1px rgba(0, 0, 0, .7)) drop-shadow(0 1px 5px rgba(0, 0, 0, .8)) !important; }
+html.is-mobile body.canvas-video #right-panel :is(.drawer-tab, #btn-close-right-panel, .right-panel-title-row, .right-panel-artist, .np-votes, .lyrics-mode-btn, .lyrics-action-btn) { filter: drop-shadow(0 0 1px rgba(0, 0, 0, .7)) drop-shadow(0 1px 5px rgba(0, 0, 0, .75)); }
+html.is-mobile body.canvas-video.np-open .playbar :is(.control-btn svg, .time-label, .playbar-right svg) { filter: drop-shadow(0 0 1px rgba(0, 0, 0, .7)) drop-shadow(0 1px 5px rgba(0, 0, 0, .75)); }
+html.is-mobile body.canvas-video.np-open .playbar .time-label { color: #fff; }
+html.is-mobile body.canvas-video:not(.np-queue) #right-panel :is(.drawer-tab, #btn-close-right-panel, #np-like, .right-panel-artist, .np-votes, .lyrics-mode-btn, .lyrics-mode-btn span) { color: #fff !important; opacity: 1 !important; }
+html.is-mobile body.canvas-video.np-open .playbar .btn-play-pause svg { filter: none; }
+html.is-mobile body.canvas-video #right-panel .lyric-line:not(.active) { opacity: max(.26, calc(.54 - var(--dist, 0) * .08)) !important; }
+html.is-mobile body.canvas-video #right-panel .lyric-line:not(.active) .lyric-fill { --lyric-unsung: #fff; --lyric-unsung-fb: #fff; }
 /* hidden, not only see-through: a see-through layer still holds its whole blurred picture */
 html.is-mobile :is(#right-panel, #tv-karaoke) > .np-canvas.has-video .np-canvas-cover { opacity: 0; animation: none; visibility: hidden; will-change: auto; }
 /* an upright clip on a wide screen (any phone sideways, tablets, an opened foldable): filling the width showed a quarter
@@ -1756,3 +1763,17 @@ html.is-mobile .profile-menu { max-width: min(340px, calc(100vw - 16px)); }
 .ss-remove svg { width: 18px; height: 18px; }
 .ss-typed { font-weight: 400; color: rgba(var(--ink-rgb), 0.6); }
 .ss-note { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 20px 0; color: rgba(var(--ink-rgb), 0.6); font-size: calc(14px * var(--font-scale, 1)); text-align: center; }
+
+/* Eclipse's own island, offered where the phone's island does not take Eclipse (mobile/own-island.js) */
+.own-island-offer { position: fixed; left: 12px; right: 12px; bottom: calc(150px + env(safe-area-inset-bottom)); z-index: 9000; max-width: 460px; margin: 0 auto;
+  padding: 18px; border-radius: 24px; color: rgba(var(--ink-rgb), 1); background: rgba(var(--bar-rgb), .97); border: 1px solid rgba(var(--ink-rgb), .12); box-shadow: 0 12px 40px rgba(0, 0, 0, .5); }
+.own-island-offer h3 { margin: 12px 0 6px; font-size: 17px; font-weight: 700; }
+.own-island-offer p { margin: 0; font-size: 13px; line-height: 1.45; color: rgba(var(--ink-rgb), .75); }
+.oio-pill { display: flex; align-items: center; gap: 3px; width: 128px; height: 32px; margin: 0 auto; padding: 0 12px 0 6px; box-sizing: border-box; border-radius: 999px; background: #000; border: 1px solid rgba(var(--ink-rgb), .14); }
+.oio-pill span { width: 20px; height: 20px; margin-right: auto; border-radius: 6px; background: linear-gradient(135deg, #a855f7, #ec4899); }
+.oio-pill i { width: 3px; height: 12px; border-radius: 2px; background: #a855f7; }
+.oio-pill i:nth-of-type(2) { height: 18px; }
+.oio-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.oio-foot button { min-height: 44px; padding: 0 20px; border: 0; border-radius: 999px; font-weight: 700; font-size: 14px; color: rgba(var(--ink-rgb), 1); background: rgba(var(--ink-rgb), .1); }
+.oio-foot .oio-yes { background: #a855f7; color: white; }
+@media (orientation: landscape) and (max-height: 600px) { .own-island-offer { bottom: 12px; } }

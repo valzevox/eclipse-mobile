@@ -43,7 +43,7 @@ test('an account chart opens as a list and plays nothing by itself', async () =>
   const from = acc.indexOf('function openSourceSlide(');
   const opened = [];
   let answer = { success: true, tracks: songs('s', 50) };
-  const ctx = { window: { EclipseCore: {} }, setTimeout, opened, openAlbum: (a) => opened.push(a), accountsApi: async () => answer, sourceLibrary: async () => ({ likes: songs('l', 3) }), playTrack: () => { throw new Error('must not play'); } };
+  const ctx = { ...require('./helpers/i18n-stub'), window: { EclipseCore: {} }, setTimeout, opened, openAlbum: (a) => opened.push(a), accountsApi: async () => answer, sourceLibrary: async () => ({ likes: songs('l', 3) }), playTrack: () => { throw new Error('must not play'); } };
   vm.createContext(ctx);
   vm.runInContext(read('src/renderer/modules/home-lists.js') + acc.slice(from, acc.indexOf('\n}\n', from) + 3), ctx);
   await ctx.openSourceSlide('soundcloud', { title: 'Trending Pop', chart: 'pop' }, {});

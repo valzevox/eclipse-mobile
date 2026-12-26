@@ -169,12 +169,9 @@ public class MediaControlsPlugin extends Plugin {
         // request). Turning it off (a null default cookie handler) made YouTube refuse the official-audio stream on
         // phones even signed out: the music video with its intro played and the lyrics ran ahead. Only the sign-in
         // session must stay out of the jar, which clearLoginCookieJar() takes care of.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel channel = new NotificationChannel(CHANNEL, "Playback", NotificationManager.IMPORTANCE_LOW);
-            channel.setDescription("The song that's playing, with play, pause and skip");
-            channel.setShowBadge(false);
-            ctx.getSystemService(NotificationManager.class).createNotificationChannel(channel);
-        }
+        playbackChannel(ctx);
+        // vivo said no to this version of Eclipse on this version of the phone's system: not asked again at every start
+        if ("vivo".equals(VENDOR) && refusedBefore(ctx)) vivoWay = VIVO_LIVE;
         // one left by an app that was stopped without cleaning up
         try { cancelIsland(ctx.getSystemService(NotificationManager.class)); } catch (Exception ignored) {}
         session = new MediaSessionCompat(ctx, "Eclipse");
@@ -377,7 +374,61 @@ public class MediaControlsPlugin extends Plugin {
         r.put("promoted", supported && (("vivo".equals(VENDOR) && vivoWay < VIVO_LIVE) || promotedOn()));
         // vivo refused Eclipse's notification: only Eclipse's own island is left
         r.put("refused", "vivo".equals(VENDOR) && vivoWay >= VIVO_LIVE);
+        r.put("sdk", Build.VERSION.SDK_INT);
+        r.put("autostart", PhoneInfo.autostartPages(VENDOR) != null);
+        if (ctx != null) {
+            r.put("simCountry", PhoneInfo.simCountry(ctx));
+            r.put("networkCountry", PhoneInfo.networkCountry(ctx));
+        }
         return r;
+    }
+
+    private static String phoneVersion(Context ctx) {
+        long app = 0;
+        try { app = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0).lastUpdateTime; } catch (Exception ignored) {}
+        return Build.DISPLAY + "|" + app;
+    }
+
+    private static boolean refusedBefore(Context ctx) {
+        return phoneVersion(ctx).equals(ctx.getSharedPreferences("eclipse_island", Context.MODE_PRIVATE).getString("refused_on", ""));
+    }
+
+    private static void rememberRefusal(Context ctx) {
+        ctx.getSharedPreferences("eclipse_island", Context.MODE_PRIVATE).edit().putString("refused_on", phoneVersion(ctx)).apply();
+    }
+
+    private static void playbackChannel(Context ctx) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        // made again under the same id only its name and words change
+        NotificationChannel channel = new NotificationChannel(CHANNEL, Words.get(ctx, "Playback"), NotificationManager.IMPORTANCE_LOW);
+        channel.setDescription(Words.get(ctx, "The song that's playing, with play, pause and skip"));
+        channel.setShowBadge(false);
+        ctx.getSystemService(NotificationManager.class).createNotificationChannel(channel);
+    }
+
+    // the language changed: Eclipse's words outside the page follow
+    @PluginMethod
+    public void setWords(PluginCall call) {
+        JSObject words = call.getObject("words", new JSObject());
+        Context ctx = getContext();
+        if (Words.set(ctx, words)) {
+            try {
+                playbackChannel(ctx);
+                islandChannel = false;
+                handler.post(() -> IslandOverlay.hide(ctx));
+                refreshNotification();
+                requestTileUpdate(ctx);
+            } catch (Throwable ignored) {}
+        }
+        call.resolve();
+    }
+
+    // the maker's own page for apps that may keep running
+    @PluginMethod
+    public void openAutostart(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("opened", PhoneInfo.openAutostart(getActivity() != null ? getActivity() : getContext(), VENDOR));
+        call.resolve(r);
     }
 
     @PluginMethod
@@ -1261,12 +1312,12 @@ public class MediaControlsPlugin extends Plugin {
                 .setOngoing(playing)
                 .setTicker(ticker.isEmpty() ? null : ticker)
                 // Android 12 and older draw these buttons themselves; newer versions use the session's
-                .addAction(android.R.drawable.ic_media_previous, "Previous", PlaybackService.intent(ctx, PlaybackService.ACTION_PREV, 1))
+                .addAction(android.R.drawable.ic_media_previous, Words.get(ctx, "Previous"), PlaybackService.intent(ctx, PlaybackService.ACTION_PREV, 1))
                 .addAction(android.R.drawable.ic_media_rew, "-10s", PlaybackService.intent(ctx, PlaybackService.ACTION_SEEK_BACK_10, 5))
-                .addAction(playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play, playing ? "Pause" : "Play",
+                .addAction(playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play, Words.get(ctx, playing ? "Pause" : "Play"),
                         PlaybackService.intent(ctx, PlaybackService.ACTION_TOGGLE, 2))
                 .addAction(android.R.drawable.ic_media_ff, "+10s", PlaybackService.intent(ctx, PlaybackService.ACTION_SEEK_FWD_10, 6))
-                .addAction(android.R.drawable.ic_media_next, "Next", PlaybackService.intent(ctx, PlaybackService.ACTION_NEXT, 3))
+                .addAction(android.R.drawable.ic_media_next, Words.get(ctx, "Next"), PlaybackService.intent(ctx, PlaybackService.ACTION_NEXT, 3))
                 .setStyle(new androidx.media.app.NotificationCompat.MediaStyle()
                         .setMediaSession(session.getSessionToken())
                         .setShowActionsInCompactView(0, 2, 4));
@@ -1373,7 +1424,7 @@ public class MediaControlsPlugin extends Plugin {
     private void postVivo(NotificationManager nm, Island s) {
         Context ctx = getContext();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel channel = new NotificationChannel(VIVO_CHANNEL, "Now playing in the island", NotificationManager.IMPORTANCE_HIGH);
+            NotificationChannel channel = new NotificationChannel(VIVO_CHANNEL, Words.get(ctx, "Now playing in the island"), NotificationManager.IMPORTANCE_HIGH);
             channel.setSound(null, null);
             channel.enableVibration(false);
             channel.enableLights(false);
@@ -1422,7 +1473,10 @@ public class MediaControlsPlugin extends Plugin {
             if (vivoAccepted) return;
             islandShown = null;
             vivoWay++;
-            if (vivoWay >= VIVO_LIVE) notifyListeners("islandRefused", new JSObject());
+            if (vivoWay >= VIVO_LIVE) {
+                rememberRefusal(getContext());
+                notifyListeners("islandRefused", new JSObject());
+            }
             postIsland();
         } catch (Throwable ignored) {}
     }
@@ -1430,8 +1484,7 @@ public class MediaControlsPlugin extends Plugin {
     private void ensureIslandChannel(NotificationManager nm) {
         if (islandChannel || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
         // default importance (minimal is never promoted), without sound or vibration
-        NotificationChannel channel = new NotificationChannel(ISLAND_CHANNEL, "Now playing in the island", NotificationManager.IMPORTANCE_DEFAULT);
-        channel.setDescription("The song at the top of the screen while it plays (an Android 16 live update)");
+        NotificationChannel channel = new NotificationChannel(ISLAND_CHANNEL, Words.get(getContext(), "Now playing in the island"), NotificationManager.IMPORTANCE_DEFAULT);
         channel.setSound(null, null);
         channel.enableVibration(false);
         channel.enableLights(false);
@@ -1457,10 +1510,10 @@ public class MediaControlsPlugin extends Plugin {
                 .setLocalOnly(true)
                 .setRequestPromotedOngoing(true)
                 .setTimeoutAfter(Math.max(60_000, s.expires - System.currentTimeMillis()))
-                .addAction(android.R.drawable.ic_media_previous, "Previous", PlaybackService.intent(ctx, PlaybackService.ACTION_PREV, 1))
-                .addAction(nowPlaying ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play, nowPlaying ? "Pause" : "Play",
+                .addAction(android.R.drawable.ic_media_previous, Words.get(ctx, "Previous"), PlaybackService.intent(ctx, PlaybackService.ACTION_PREV, 1))
+                .addAction(nowPlaying ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play, Words.get(ctx, nowPlaying ? "Pause" : "Play"),
                         PlaybackService.intent(ctx, PlaybackService.ACTION_TOGGLE, 2))
-                .addAction(android.R.drawable.ic_media_next, "Next", PlaybackService.intent(ctx, PlaybackService.ACTION_NEXT, 3));
+                .addAction(android.R.drawable.ic_media_next, Words.get(ctx, "Next"), PlaybackService.intent(ctx, PlaybackService.ACTION_NEXT, 3));
         if (s.shortText != null) b.setShortCriticalText(s.shortText);
         // the chip runs the clock itself; nothing is posted for it each second
         if (s.clockBase > 0) b.setShowWhen(true).setWhen(s.clockBase).setUsesChronometer(true);
@@ -1475,8 +1528,6 @@ public class MediaControlsPlugin extends Plugin {
         if (shown != null && System.currentTimeMillis() >= shown.expires - 10_000) {
             // ran out while the music plays on (a song longer than it said): a new one
             scheduleIsland();
-        requestTileUpdate(getContext());
-        EclipseWidgetProvider.updateAll(getContext(), title, artist, nowPlaying, artwork);
             return;
         }
         // swiped away: Android asks apps not to post it again, so it stays away until the music stops
@@ -1485,13 +1536,7 @@ public class MediaControlsPlugin extends Plugin {
     }
 
     private static String vendor() {
-        String who = (Build.MANUFACTURER + " " + Build.BRAND).toLowerCase(Locale.ROOT);
-        if (who.contains("vivo") || who.contains("iqoo")) return "vivo";
-        if (who.contains("oppo") || who.contains("oneplus") || who.contains("realme")) return "oplus";
-        if (who.contains("xiaomi") || who.contains("redmi") || who.contains("poco")) return "xiaomi";
-        if (who.contains("samsung")) return "samsung";
-        if (who.contains("honor")) return "honor";
-        return "other";
+        return PhoneInfo.vendor(Build.MANUFACTURER, Build.BRAND);
     }
 
     private void loadArtwork(String url) {
@@ -1584,8 +1629,22 @@ public class MediaControlsPlugin extends Plugin {
     @PluginMethod
     public void requestOverlayPermission(PluginCall call) {
         IslandOverlay.requestPermission(getContext());
+        handler.removeCallbacks(overlayWatch);
+        overlayTries = 120;
+        handler.postDelayed(overlayWatch, 1000);
         call.resolve();
     }
+
+    // allowed in the phone's settings, then straight to the home screen: the page is not opened again, so it is told
+    private int overlayTries;
+    private final Runnable overlayWatch = new Runnable() {
+        @Override
+        public void run() {
+            if (getContext() == null) return;
+            if (IslandOverlay.hasPermission(getContext())) notifyListeners("overlayAllowed", new JSObject());
+            else if (--overlayTries > 0) handler.postDelayed(this, 1000);
+        }
+    };
 
     @PluginMethod
     public void setHighRefreshRate(PluginCall call) {

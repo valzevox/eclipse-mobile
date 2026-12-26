@@ -17,6 +17,7 @@ function connect(answer) {
   const asked = [];
   const calls = [];
   const ctx = {
+    Tm: require('./helpers/i18n-stub').Tf,
     window: { EclipseNative: { openSoundcloudLogin: async (o) => { asked.push(o); return answer; }, openSpotifyLogin: async (o) => { asked.push(o); return answer; } } },
     accountsApi: async (url) => { calls.push(url); return { success: true, me: { name: 'Ann' } }; },
     eclipseShowToast: (text, kind) => toasts.push({ text, kind }),

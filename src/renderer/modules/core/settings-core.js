@@ -635,6 +635,8 @@ function wireBtnMiniPlayer() {
 function wireCreateDocumentFragment() {
   if (trLangDropdown && trLangTrigger && trLangMenu) {
     const curLang = state.trLang || 'en';
+    // lyrics are translated into the app's language until another one is picked for them
+    window.addEventListener('eclipse:i18n', followUiLangForLyrics);
     if (trLangList) {
       trLangList.innerHTML = '';
       const frag = document.createDocumentFragment();
@@ -719,17 +721,58 @@ function wireCreateDocumentFragment() {
   }
 }
 
+function followUiLangForLyrics() {
+  if (localStorage.getItem('eclipse_tr_lang') || state.trLang === I18N.lang) return;
+  state.trLang = I18N.lang;
+  const opts = trLangMenu ? [...trLangMenu.querySelectorAll('.m3-dropdown-option')] : [];
+  opts.forEach((o) => o.classList.toggle('selected', o.dataset.value === state.trLang));
+  const sel = opts.find((o) => o.dataset.value === state.trLang);
+  if (sel && trLangLabel) trLangLabel.textContent = sel.textContent;
+  if (el.selectTrLang) el.selectTrLang.value = state.trLang;
+  if (state.trActive) fetchAndApplyTranslation();
+}
+
 const uiLangText = (item) => `${item.flag} ${item.name} (${item.code})`;
 
 function wireTextContent3() {
   if (uiLangDropdown && uiLangTrigger && uiLangMenu && uiLangList) {
+    const autoLang = window.EclipseAutoLang;
+    const codes = TRANSLATION_LANGUAGES.map((l) => l.code);
+    let autoBtn = null;
     const showUiLang = (code) => {
       const found = TRANSLATION_LANGUAGES.find((l) => l.code === code) || TRANSLATION_LANGUAGES.find((l) => l.code === 'en');
-      if (uiLangLabel && found) uiLangLabel.textContent = uiLangText(found);
-      uiLangList.querySelectorAll('.m3-dropdown-option').forEach((o) => o.classList.toggle('selected', o.dataset.value === code));
+      const auto = autoLang && autoLang.mode() === 'auto';
+      if (uiLangLabel && found) uiLangLabel.textContent = (auto ? `${T('Automatic')} · ` : '') + uiLangText(found);
+      if (autoBtn) autoBtn.textContent = `📱 ${T('Automatic')}`;
+      uiLangList.querySelectorAll('.m3-dropdown-option').forEach((o) => o.classList.toggle('selected', o.dataset.value === (auto ? 'auto' : code)));
     };
     let uiLangPick = 0;
     const frag = document.createDocumentFragment();
+    if (autoLang) {
+      autoBtn = document.createElement('button');
+      autoBtn.type = 'button';
+      autoBtn.className = 'm3-dropdown-option';
+      autoBtn.dataset.value = 'auto';
+      autoBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        uiLangDropdown.classList.remove('open');
+        const pick = ++uiLangPick;
+        uiLangTrigger.classList.add('is-busy');
+        const d = await autoLang.apply(codes, true);
+        if (pick !== uiLangPick) return;
+        uiLangTrigger.classList.remove('is-busy');
+        showUiLang(I18N.lang);
+        if (d && !d.ok) eclipseShowToast(Tm("Couldn't reach the translation service. What is missing stays in English for now."), 'warning');
+      });
+      frag.appendChild(autoBtn);
+      // first start, or a new SIM or phone language since: once the server that translates can be reached
+      const start = () => autoLang.apply(codes).then((d) => {
+        showUiLang(I18N.lang);
+        const l = d && d.changed && d.from !== 'phone' && TRANSLATION_LANGUAGES.find((x) => x.code === d.lang);
+        if (l) eclipseShowToast(Tm('Language set to match your region. Change it in Settings > Interface'), 'info', 6000);
+      }).catch(() => {});
+      if (window.EclipseCore) start(); else window.addEventListener('eclipse:ready', start, { once: true });
+    }
     TRANSLATION_LANGUAGES.forEach((item) => {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -739,7 +782,8 @@ function wireTextContent3() {
       btn.addEventListener('click', async (e) => {
         e.stopPropagation();
         uiLangDropdown.classList.remove('open');
-        if (item.code === I18N.lang) return;
+        localStorage.setItem('eclipse_lang_mode', 'manual');
+        if (item.code === I18N.lang) { uiLangPick++; showUiLang(item.code); return; }
         const pick = ++uiLangPick;
         showUiLang(item.code);
         // the arrow turns while the words are on their way
@@ -799,7 +843,7 @@ function wireTextContent3() {
 function wireElectronAPI12() {
   if (window.electronAPI && window.electronAPI.getAppVersion) {
     window.electronAPI.getAppVersion().then((v) => {
-      const a = document.getElementById('about-version'); if (a) a.textContent = 'Version ' + v;
+      const a = document.getElementById('about-version'); if (a) I18N.text(a, 'Version {0}', v);
       const t = document.querySelector('.settings-version-tag'); if (t) t.textContent = 'v' + v;
     }).catch(() => {});
   }
@@ -1171,8 +1215,8 @@ function wireEclipseCore() {
       if (has('eclipse_track_trims')) trackTrims = null;
       if (has('eclipse_icon_pack')) applyIconPack(localStorage.getItem('eclipse_icon_pack') || 'material');
       if (has('eclipse_adv_intensity_bg')) updateThemeFromState();
-      if (has('eclipse_ui_lang') || has('eclipse_ui_lang')) {
-        const syncedLang = localStorage.getItem('eclipse_ui_lang') || localStorage.getItem('eclipse_ui_lang') || 'en';
+      if (has('eclipse_ui_lang')) {
+        const syncedLang = localStorage.getItem('eclipse_ui_lang') || 'en';
         if (window.EclipseI18n && window.EclipseI18n.lang !== syncedLang) {
           window.EclipseI18n.setLang(syncedLang);
         }

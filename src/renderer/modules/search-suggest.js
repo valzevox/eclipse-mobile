@@ -209,7 +209,7 @@ function searchSuggestRow({ icon, track, title, sub, typed, onPick, onRemove, on
     const x = document.createElement('button');
     x.type = 'button';
     x.className = 'ss-remove';
-    x.setAttribute('aria-label', T('Remove'));
+    I18N.attr(x, 'aria-label', 'Remove');
     x.innerHTML = searchIcon('close');
     x.addEventListener('click', onRemove);
     row.appendChild(x);
@@ -218,7 +218,7 @@ function searchSuggestRow({ icon, track, title, sub, typed, onPick, onRemove, on
     const f = document.createElement('button');
     f.type = 'button';
     f.className = 'ss-remove ss-fill';
-    f.setAttribute('aria-label', T('Put in the search box'));
+    I18N.attr(f, 'aria-label', 'Put in the search box');
     f.innerHTML = searchIcon('fill');
     f.addEventListener('pointerdown', (e) => e.preventDefault());
     f.addEventListener('mousedown', (e) => e.preventDefault()); // the keyboard stays up
@@ -231,12 +231,12 @@ function searchSuggestRow({ icon, track, title, sub, typed, onPick, onRemove, on
 function searchSuggestHead(title, isNew, action) {
   const head = document.createElement('div');
   head.className = 'ss-head';
-  head.innerHTML = `<h3><span>${escapeHtml(T(title))}</span>${isNew ? ' <span class="eclipse-new-badge">New</span>' : ''}</h3>`;
+  head.innerHTML = `<h3><span data-i18n>${escapeHtml(title)}</span>${isNew ? ' <span class="eclipse-new-badge" data-i18n>New</span>' : ''}</h3>`;
   if (action) {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'ss-link';
-    b.textContent = T(action.label);
+    I18N.text(b, action.label);
     b.addEventListener('click', action.run);
     head.appendChild(b);
   }
@@ -294,7 +294,7 @@ function renderSearchSuggest() {
       const more = document.createElement('button');
       more.type = 'button';
       more.className = 'ss-link ss-more';
-      more.textContent = T('Show all');
+      I18N.text(more, 'Show all');
       more.addEventListener('click', () => { searchRecentAll = true; renderSearchSuggest(); });
       page.appendChild(more);
     }
@@ -322,11 +322,11 @@ function renderSearchSuggest() {
     const note = document.createElement('div');
     note.className = 'ss-note';
     if (searchHot.failed) {
-      note.textContent = T('Could not load this list. Check your connection and try again.');
+      I18N.text(note, 'Could not load this list. Check your connection and try again.');
       const again = document.createElement('button');
       again.type = 'button';
       again.className = 'ss-link';
-      again.textContent = T('Try again');
+      I18N.text(again, 'Try again');
       again.addEventListener('click', () => { loadSearchHot(); renderSearchSuggest(); });
       note.appendChild(again);
     } else {

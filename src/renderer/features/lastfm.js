@@ -167,7 +167,7 @@
     if (secret) secret.value = '';
     render();
     if (r.error) core.toast(r.error, 'info');
-    else core.toast(`Connected to Last.fm as @${account.username}`, 'success');
+    else core.toast(window.EclipseI18n.Tm('Connected to Last.fm as @{0}', account.username), 'success');
     closeDialog();
     // the song playing now is announced right away
     announceCurrent();
@@ -259,7 +259,7 @@
     const r = await api('scrobble', { ...meta, timestamp });
     if (r.success && r.accepted) cardLine(`Scrobbled: ${meta.artist} — ${meta.track}`);
     else if (r.code === 'not_configured') markNotConfigured(r.error);
-    else if (r.code === 'reauth') { account = { ...account, connected: false, username: '', error: r.error || '', usingCustomKey: false, missingDefaultForSession: false }; render(); core.toast('Last.fm signed Eclipse out. Connect again in Settings.', 'info'); }
+    else if (r.code === 'reauth') { account = { ...account, connected: false, username: '', error: r.error || '', usingCustomKey: false, missingDefaultForSession: false }; render(); core.toast(window.EclipseI18n.Tm('Last.fm signed Eclipse out. Connect again in Settings.'), 'info'); }
   }
 
   function announceCurrent() {

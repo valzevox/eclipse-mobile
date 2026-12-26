@@ -188,10 +188,10 @@ final class IslandOverlay {
             words.addView(titleView);
             words.addView(artistView);
             card.addView(words, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            card.addView(button(ctx, android.R.drawable.ic_media_previous, "Previous", PlaybackService.ACTION_PREV, 1));
-            toggle = button(ctx, android.R.drawable.ic_media_pause, "Play or pause", PlaybackService.ACTION_TOGGLE, 2);
+            card.addView(button(ctx, android.R.drawable.ic_media_previous, Words.get(ctx, "Previous"), PlaybackService.ACTION_PREV, 1));
+            toggle = button(ctx, android.R.drawable.ic_media_pause, Words.get(ctx, "Play or pause"), PlaybackService.ACTION_TOGGLE, 2);
             card.addView(toggle);
-            card.addView(button(ctx, android.R.drawable.ic_media_next, "Next", PlaybackService.ACTION_NEXT, 3));
+            card.addView(button(ctx, android.R.drawable.ic_media_next, Words.get(ctx, "Next"), PlaybackService.ACTION_NEXT, 3));
             card.setOnClickListener(v -> openApp());
             card.setVisibility(GONE);
 

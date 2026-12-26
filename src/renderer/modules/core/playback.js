@@ -124,7 +124,7 @@ function wireSliderPitch() {
       initAudioContext();
       const val = parseInt(e.target.value, 10);
       setTempoValues({ pitch: val });
-      if (el.valPitch) el.valPitch.textContent = `${val > 0 ? '+' : ''}${val} st`;
+      if (el.valPitch) I18N.text(el.valPitch, val > 0 ? Tm('+{0} st', val) : Tm('{0} st', val));
       state.activePresetId = null;
       applyAudioSettings();
       renderPresets();

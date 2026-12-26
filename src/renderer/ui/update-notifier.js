@@ -2,6 +2,16 @@
 // Enterprise Auto-Update System conforming to Chrome/VS Code standard
 (() => {
   const build = window.ECLIPSE_BUILD || {};
+  // Eclipse's words in the app's language (ui/i18n.js); plain English when it isn't there
+  const fillIn = (t, a) => String(t).replace(/\{(\d)\}/g, (_, i) => (a[i] != null ? String(a[i]) : ''));
+  const I18N = window.EclipseI18n || {
+    text: (el, t, ...a) => { if (el) el.textContent = t && t.i18n ? String(t) : fillIn(t, a); },
+    Tf: (t, ...a) => fillIn(t, a), Th: (t, ...a) => fillIn(t, a).replace(/&/g, '&amp;'),
+    Tm: (t, ...a) => ({ i18n: t, args: a, toString: () => fillIn(t, a) }),
+  };
+  const Tf = (t, ...a) => I18N.Tf(t, ...a);
+  const Tm = (t, ...a) => I18N.Tm(t, ...a);
+  const Th = (t, ...a) => I18N.Th(t, ...a);
   const REPO = build.repo || 'valzevox/eclipse-mobile';
   let CURRENT_VER = String(build.version || '1.0.50').replace(/^v/i, '');
   const CHECK_MIN_INTERVAL = 3 * 3600 * 1000; // 3 hours minimum check on resume
@@ -120,7 +130,7 @@
       unsupportedPackage: true,
       reason: 'legacy_vivo_package',
       migrationUrl: MIGRATION_GUIDE_URL,
-      message: 'Phiên bản Vivo cũ (' + LEGACY_VIVO_PACKAGE_ID + ') không thể cập nhật trực tiếp bằng gói APK Universal (' + UNIVERSAL_PACKAGE_ID + '). Vui lòng sao lưu dữ liệu, gỡ bản cũ, cài bản Universal mới rồi khôi phục dữ liệu theo hướng dẫn chuyển đổi.'
+      message: 'The old vivo build (' + LEGACY_VIVO_PACKAGE_ID + ') cannot be updated with the Universal APK (' + UNIVERSAL_PACKAGE_ID + '). Back up your data, uninstall the old build, install the Universal one and restore the backup.'
     };
   }
 
@@ -285,7 +295,7 @@
   }
 
   function renderMarkdown(md) {
-    if (!md) return '<p>See full release details on GitHub Release page.</p>';
+    if (!md) return '<p data-i18n>See full release details on GitHub Release page.</p>';
     const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const inline = (s) => esc(s)
       .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
@@ -472,39 +482,39 @@
     const isLegacyVivo = !!options.isLegacyVivo;
     const isUnsupportedPackage = !!options.isUnsupportedPackage;
 
-    let title = "Update Available";
+    let title = Th("Update Available");
     const flavorLabel = update.flavor === 'ios'
       ? 'iOS Edition'
       : ((update.flavor === 'legacy-vivo' || update.flavor === 'vivo')
         ? 'Legacy Vivo Edition'
         : 'Universal Android Edition');
     let subtitle = "Eclipse v" + update.version + " &bull; " + flavorLabel;
-    let actionBtnText = 'Download & Install';
+    let actionBtnText = Th('Download & Install');
 
     if (isChangelogOnly) {
-      title = "What's New in Eclipse";
-      subtitle = "Eclipse v" + update.version + " &bull; Just Updated";
-      actionBtnText = 'Got it';
+      title = Th("What's New in Eclipse");
+      subtitle = "Eclipse v" + update.version + " &bull; " + Th("Just Updated");
+      actionBtnText = Th('Got it');
     } else if (isNoSafeTarget) {
-      title = "Cảnh Báo Thu Hồi Bản Phát Hành";
-      subtitle = "Phiên bản hiện tại (v" + CURRENT_VER + ") đã bị thu hồi";
-      actionBtnText = 'Đã Hiểu';
+      title = Th('This release was withdrawn');
+      subtitle = Th('Your version (v{0}) was withdrawn', CURRENT_VER);
+      actionBtnText = Th('Got it');
     } else if (isLegacyVivo) {
-      title = "Cần Chuyển Đổi Sang Bản Universal";
-      subtitle = "Gói cũ (" + LEGACY_VIVO_PACKAGE_ID + ") không thể cập nhật tự động";
-      actionBtnText = 'Đã Hiểu';
+      title = Th('Move to the Universal version');
+      subtitle = Th('The old build ({0}) cannot update itself', LEGACY_VIVO_PACKAGE_ID);
+      actionBtnText = Th('Got it');
     } else if (isUnsupportedPackage) {
-      title = "Không Thể Tự Động Cập Nhật";
-      subtitle = "Mã gói ứng dụng không khớp với bản Universal";
-      actionBtnText = 'Đã Hiểu';
+      title = Th("Can't update by itself");
+      subtitle = Th('This build is not the Universal version');
+      actionBtnText = Th('Got it');
     } else if (isBlocked) {
-      title = "Cảnh Báo Phiên Bản Lỗi";
-      subtitle = "Bản hiện tại (v" + CURRENT_VER + ") đã bị thu hồi do lỗi nghiêm trọng.";
-      actionBtnText = 'Cập Nhật Bản Vá Ngay';
+      title = Th('Your version has a serious problem');
+      subtitle = Th('Version {0} was withdrawn because of a serious error.', CURRENT_VER);
+      actionBtnText = Th('Install the fix now');
     } else if (isMandatory) {
-      title = "Bắt Buộc Cập Nhật";
-      subtitle = "Phiên bản hiện tại không còn được hỗ trợ.";
-      actionBtnText = 'Cập Nhật Ngay';
+      title = Th('Update required');
+      subtitle = Th('Your version is no longer supported.');
+      actionBtnText = Th('Update now');
     }
 
     let html = '<div style="width:100%;max-width:440px;max-height:85vh;background:var(--md-sys-color-surface-container-high,#1A1922);border:1px solid ' + (isBlocked ? 'rgba(239,68,68,0.5)' : 'rgba(var(--ink-rgb,255,255,255),0.14)') + ';border-radius:28px;padding:24px;display:flex;flex-direction:column;gap:16px;box-shadow:0 24px 60px rgba(0,0,0,0.7);color:var(--md-sys-color-on-surface,#fff);animation:popupFadeIn 0.25s cubic-bezier(0.2, 0, 0, 1);">';
@@ -518,12 +528,12 @@
     html += '</div></div>';
     html += '<div style="overflow-y:auto;max-height:48vh;padding:16px;background:rgba(var(--ink-rgb,0,0,0),0.06);border:1px solid rgba(var(--ink-rgb,255,255,255),0.06);border-radius:20px;font-size:13px;color:var(--md-sys-color-on-surface-variant,#D4D4D8);line-height:1.5;">' + renderMarkdown(update.notes) + '</div>';
     html += '<div id="eclipse-upd-progress-wrap" style="display:none;flex-direction:column;gap:6px;">';
-    html += '<div style="display:flex;justify-content:space-between;font-size:12px;opacity:0.8;"><span id="eclipse-upd-status-text">Downloading update&hellip;</span><span id="eclipse-upd-pct-text">0%</span></div>';
+    html += '<div style="display:flex;justify-content:space-between;font-size:12px;opacity:0.8;"><span id="eclipse-upd-status-text">' + Th('Downloading update…') + '</span><span id="eclipse-upd-pct-text">0%</span></div>';
     html += '<div style="height:6px;width:100%;background:rgba(var(--ink-rgb,255,255,255),0.12);border-radius:3px;overflow:hidden;"><div id="eclipse-upd-bar" style="height:100%;width:0%;background:' + (isBlocked ? '#EF4444' : 'var(--md-sys-color-primary,#B69DF8)') + ';transition:width 0.2s ease;"></div></div>';
     html += '</div>';
     html += '<div style="display:flex;justify-content:flex-end;gap:10px;margin-top:6px;">';
     if (!isChangelogOnly && !isBlocked && !isMandatory) {
-      html += '<button type="button" id="eclipse-upd-later" style="padding:11px 20px;border-radius:999px;background:rgba(var(--ink-rgb,255,255,255),0.08);color:var(--md-sys-color-on-surface-variant,#D4D4D8);font-weight:600;font-size:13px;cursor:pointer;border:none;">Later</button>';
+      html += '<button type="button" id="eclipse-upd-later" style="padding:11px 20px;border-radius:999px;background:rgba(var(--ink-rgb,255,255,255),0.08);color:var(--md-sys-color-on-surface-variant,#D4D4D8);font-weight:600;font-size:13px;cursor:pointer;border:none;">' + Th('Later') + '</button>';
     }
     html += '<button type="button" id="eclipse-upd-go" style="padding:11px 22px;border-radius:999px;background:' + (isBlocked ? '#EF4444' : 'var(--md-sys-color-primary,#B69DF8)') + ';color:' + (isBlocked ? '#fff' : 'var(--md-sys-color-on-primary,#121214)') + ';font-weight:700;font-size:13px;cursor:pointer;border:none;">' + actionBtnText + '</button>';
     html += '</div></div>';
@@ -576,14 +586,14 @@
   let nativeSubscribed = false;
 
   function formatNativeFailure(err) {
-    const errMsg = String(err || 'Tải không thành công');
+    const errMsg = String(err || Tf('The download failed'));
     if (errMsg.includes('PERMISSION_NEEDED')) {
-      return 'Vui lòng cho phép "Cài ứng dụng không rõ nguồn", rồi bấm Thử lại.';
+      return Tm('Allow “Install unknown apps”, then press Try again.');
     }
     if (errMsg.includes('PLAYBACK_ACTIVE')) {
-      return 'Vui lòng tạm dừng phát nhạc trước khi cài đặt.';
+      return Tm('Pause the music before installing.');
     }
-    return 'Cập nhật thất bại: ' + errMsg;
+    return Tm('Update failed: {0}', errMsg);
   }
 
   function paintNative(st) {
@@ -591,34 +601,34 @@
     const u = nativeUi;
     if (st && st.state === 'failed') {
       const msg = formatNativeFailure(st.error);
-      u.goBtn.textContent = 'Thử lại';
+      I18N.text(u.goBtn, 'Try again');
       u.goBtn.disabled = false;
       u.goBtn.style.opacity = '1';
       u.goBtn.dataset.step = 'download';
       if (u.laterBtn) {
-        u.laterBtn.textContent = 'Later';
+        I18N.text(u.laterBtn, 'Later');
         u.laterBtn.style.display = 'inline-block';
       }
       if (u.progWrap) u.progWrap.style.display = 'flex';
-      if (u.statusTxt) u.statusTxt.textContent = msg;
+      if (u.statusTxt) I18N.text(u.statusTxt, msg);
       if (u.pctTxt) u.pctTxt.textContent = '';
       if (u.bar) u.bar.style.width = '0%';
-      return { step: 'download', button: 'Thử lại', busy: false, percent: 0, text: msg };
+      return { step: 'download', button: 'Try again', busy: false, percent: 0, text: String(msg) };
     }
     const flow = window.EclipseUpdateFlow;
     if (!flow) return null;
     const v = flow.updateStep(st);
-    u.goBtn.textContent = v.button;
+    I18N.text(u.goBtn, v.button);
     u.goBtn.disabled = v.busy && v.step === 'verifying';
     u.goBtn.style.opacity = u.goBtn.disabled ? '0.5' : '1';
     u.goBtn.dataset.step = v.step;
     if (u.laterBtn) {
-      u.laterBtn.textContent = v.busy ? 'Ẩn' : 'Later';
+      I18N.text(u.laterBtn, v.busy ? 'Hide' : 'Later');
       u.laterBtn.style.display = 'inline-block';
     }
     if (v.text || v.busy) {
       if (u.progWrap) u.progWrap.style.display = 'flex';
-      if (u.statusTxt) u.statusTxt.textContent = v.text;
+      if (u.statusTxt) I18N.text(u.statusTxt, v.text, v.arg || '');
       if (u.pctTxt) u.pctTxt.textContent = (v.busy || v.step === 'install') ? v.percent + '%' : '';
       if (u.bar) u.bar.style.width = v.percent + '%';
     }
@@ -627,7 +637,7 @@
 
   function onNativeState(st) {
     if (st && st.state === 'ready') persistPlaybackState(); // saved (commit) as soon as the file is ready
-    if (st && st.state === 'ready') setStatus('Eclipse v' + (st.version || '') + ' sẵn sàng để cài', current);
+    if (st && st.state === 'ready') setStatus(Tm('Eclipse v{0} is ready to install', st.version || ''), current);
     if (st && st.state === 'failed') setStatus(formatNativeFailure(st.error), current);
     paintNative(st);
   }
@@ -697,22 +707,22 @@
   const statusEl = document.getElementById('update-status');
   const checkBtn = document.getElementById('btn-check-updates');
   const aboutVerEl = document.getElementById('about-version');
-  if (aboutVerEl) aboutVerEl.textContent = 'Version ' + CURRENT_VER;
+  if (aboutVerEl) I18N.text(aboutVerEl, 'Version {0}', CURRENT_VER);
   const creditsVerEl = document.querySelector('.settings-version-tag');
   if (creditsVerEl) creditsVerEl.textContent = 'v' + CURRENT_VER;
 
   const setStatus = (text, update) => {
     if (!statusEl) return;
-    statusEl.textContent = text;
+    I18N.text(statusEl, text);
     statusEl.classList.toggle('has-update', !!update);
-    if (checkBtn) checkBtn.textContent = update ? 'Update Now' : 'Check now';
+    if (checkBtn) I18N.text(checkBtn, update ? Tm('Update Now') : Tm('Check now'));
   };
   let current = null;
 
   async function check(manual) {
     if (manual) setStatus('Checking updates...');
     const env = await resolveAppEnvironment();
-    if (aboutVerEl) aboutVerEl.textContent = 'Version ' + CURRENT_VER;
+    if (aboutVerEl) I18N.text(aboutVerEl, 'Version {0}', CURRENT_VER);
     if (creditsVerEl) creditsVerEl.textContent = 'v' + CURRENT_VER;
 
     const manifest = await fetchManifest();
@@ -724,16 +734,17 @@
     const pkg = selectPackageForEnvironment(manifest, env);
     if (pkg.legacyVivo) {
       current = null;
-      setStatus('Bản Vivo cũ cần chuyển đổi thủ công sang bản Universal');
+      setStatus(Tm('The old vivo build has to be moved to the Universal version by hand'));
       const snooze = store.get('eclipse_update_snooze');
       const snoozed = !manual && snooze && snooze.ver === ('migration-' + manifest.version) && Date.now() < (snooze.until || 0);
       if (!snoozed) {
         showUpdateModal({
           version: manifest.version,
           flavor: 'legacy-vivo',
-          notes: '### Hướng Dẫn Chuyển Đổi Sang Bản Universal\n\n'
-            + (pkg.message || ('Gói cũ `' + LEGACY_VIVO_PACKAGE_ID + '` không thể cập nhật trực tiếp bằng APK Universal `' + UNIVERSAL_PACKAGE_ID + '`.'))
-            + '\n\n- Bước 1: Sao lưu dữ liệu trong ứng dụng\n- Bước 2: Gỡ cài đặt bản Vivo cũ (`' + LEGACY_VIVO_PACKAGE_ID + '`)\n- Bước 3: Cài đặt bản Universal mới (`' + UNIVERSAL_PACKAGE_ID + '`)\n- Bước 4: Khôi phục dữ liệu từ bản sao lưu\n\nHướng dẫn chi tiết:\n'
+          notes: '### ' + Tf('Move to the Universal version') + '\n\n'
+            + Tf('The old build ({0}) cannot be updated with the Universal APK ({1}).', '`' + LEGACY_VIVO_PACKAGE_ID + '`', '`' + UNIVERSAL_PACKAGE_ID + '`')
+            + '\n\n- ' + Tf('Step 1: back up your data in the app') + '\n- ' + Tf('Step 2: uninstall the old build')
+            + '\n- ' + Tf('Step 3: install the Universal version') + '\n- ' + Tf('Step 4: restore the backup') + '\n\n' + Tf('The whole guide:') + '\n'
             + (pkg.migrationUrl || MIGRATION_GUIDE_URL),
           page: pkg.migrationUrl || manifest.page || MIGRATION_GUIDE_URL
         }, { isLegacyVivo: true });
@@ -742,12 +753,12 @@
     }
     if (pkg.unsupportedPackage) {
       current = null;
-      setStatus('Không thể xác minh gói cập nhật tương thích');
+      setStatus(Tm("Couldn't find an update that fits this build"));
       if (manual) {
         showUpdateModal({
           version: manifest.version || CURRENT_VER,
           flavor: env.flavor,
-          notes: '### Cập Nhật Bị Chặn\n\nKhông tìm thấy gói APK Universal hợp lệ cho `' + (env.packageName || 'unknown') + '`. Vui lòng tải bản phát hành chính thức tại:\n' + (manifest.page || ('https://github.com/' + REPO + '/releases')),
+          notes: '### ' + Tf('Update blocked') + '\n\n' + Tf('There is no Universal APK for {0}. Get the official release here:', '`' + (env.packageName || 'unknown') + '`') + '\n' + (manifest.page || ('https://github.com/' + REPO + '/releases')),
           page: manifest.page || ('https://github.com/' + REPO + '/releases')
         }, { isUnsupportedPackage: true });
       }
@@ -762,11 +773,11 @@
 
     // Case: Both current and target versions are blocked -> no safe target
     if (isCurrentBlocked && isTargetBlocked) {
-      setStatus('Bản vá đang được chuẩn bị');
+      setStatus(Tm('A fix is on its way'));
       showUpdateModal({
         version: CURRENT_VER,
         flavor: env.flavor,
-        notes: '### Cảnh Báo Bản Thu Hồi\n\nPhiên bản hiện tại gặp lỗi nghiêm trọng đã bị thu hồi. Bản vá đang được chuẩn bị, vui lòng quay lại sau.',
+        notes: '### ' + Tf('This release was withdrawn') + '\n\n' + Tf('Your version has a serious error. A fix is on its way, please check again later.'),
         page: manifest.page || ('https://github.com/' + REPO + '/releases')
       }, { isNoSafeTarget: true });
       return;
@@ -774,14 +785,14 @@
 
     // Case 1: Current version is revoked/blocked
     if (isCurrentBlocked) {
-      setStatus('Phiên bản v' + CURRENT_VER + ' bị thu hồi');
+      setStatus(Tm('Your version (v{0}) was withdrawn', CURRENT_VER));
       showUpdateModal({
         version: manifest.version,
         flavor: env.flavor,
         assetName: pkg.assetName,
         sha512: pkg.sha512,
         size: pkg.size || 0,
-        notes: '### Cảnh Báo Bản Thu Hồi\nPhiên bản hiện tại gặp lỗi nghiêm trọng đã bị thu hồi. Vui lòng cập nhật bản vá ngay.',
+        notes: '### ' + Tf('This release was withdrawn') + '\n' + Tf('Your version has a serious error. Please install the fix now.'),
         url: targetUrl,
         page: manifest.page
       }, { isBlocked: true });
@@ -791,14 +802,14 @@
     // 2. Check if current version is below minSupportedVersion
     const minSupported = manifest.minSupportedVersion || manifest.minSupported;
     if (minSupported && isNewerVer(minSupported, CURRENT_VER)) {
-      setStatus('Bản v' + CURRENT_VER + ' hết hạn hỗ trợ');
+      setStatus(Tm('Version {0} is no longer supported', CURRENT_VER));
       showUpdateModal({
         version: manifest.version,
         flavor: env.flavor,
         assetName: pkg.assetName,
         sha512: pkg.sha512,
         size: pkg.size || 0,
-        notes: '### Yêu Cầu Cập Nhật\nPhiên bản hiện tại đã ngừng hỗ trợ. Vui lòng nâng cấp lên phiên bản mới nhất.',
+        notes: '### ' + Tf('Update required') + '\n' + Tf('Your version is no longer supported. Please update to the newest one.'),
         url: targetUrl,
         page: manifest.page
       }, { isMandatory: true });
@@ -807,7 +818,7 @@
 
     // 3. Target version in blocked list guard
     if (isTargetBlocked) {
-      setStatus("You're up to date (v" + CURRENT_VER + ')');
+      setStatus(Tm("You're up to date (v{0})", CURRENT_VER));
       return;
     }
 
@@ -826,7 +837,7 @@
         fallbackUrl: pkg.fallbackUrl || targetUrl,
         page: manifest.page || ('https://github.com/' + REPO + '/releases/latest')
       };
-      setStatus('Eclipse v' + current.version + ' is available', current);
+      setStatus(Tm('Eclipse v{0} is available', current.version), current);
 
       // Respect 24h snooze for automatic checks
       if (!manual) {
@@ -837,12 +848,12 @@
       }
       showUpdateModal(current);
     } else {
-      setStatus("You're up to date (v" + CURRENT_VER + ')');
+      setStatus(Tm("You're up to date (v{0})", CURRENT_VER));
     }
   }
 
   if (checkBtn) checkBtn.addEventListener('click', () => (current ? showUpdateModal(current) : check(true)));
-  if (statusEl) setStatus('Eclipse v' + CURRENT_VER + ' • Checks for updates automatically');
+  if (statusEl) setStatus(Tm('Eclipse v{0} • Checks for updates automatically', CURRENT_VER));
 
   // "Just Updated" modal on fresh launch
   const lastSeenVer = store.get('eclipse_last_seen_version');
@@ -850,7 +861,7 @@
     store.set('eclipse_last_seen_version', CURRENT_VER);
     showUpdateModal({
       version: CURRENT_VER,
-      notes: '### Cập nhật thành công v' + CURRENT_VER + '\nChào mừng bạn đến với phiên bản mới nhất của Eclipse!',
+      notes: '### ' + Tf('Updated to v{0}', CURRENT_VER) + '\n' + Tf('Welcome to the newest version of Eclipse!'),
       page: 'https://github.com/' + REPO + '/releases/latest'
     }, { isChangelogOnly: true });
   } else if (!lastSeenVer) {

@@ -47,13 +47,15 @@ function noteRecentAlbum(album, tracks) {
   try { localStorage.setItem(RECENT_COLLECTIONS_KEY, JSON.stringify(pushRecentCollection(readRecentCollections(), { type: 'album', album: slim, tracks: keep }))); } catch (_) {}
 }
 
+const songCountText = (n) => (n === 1 ? Tm('{0} song', n) : Tm('{0} songs', n));
+
 // what the Home row shows: entries whose playlist still exists, with what to draw
 function resolveRecentCollections(list, playlists) {
   const out = [];
   for (const e of Array.isArray(list) ? list : []) {
     if (e.type === 'playlist') {
       const pl = (playlists || []).find((p) => p.id === e.id);
-      if (pl && (pl.tracks || []).length) out.push({ entry: e, pl, name: pl.name || 'Untitled', sub: `${pl.tracks.length} songs` });
+      if (pl && (pl.tracks || []).length) out.push({ entry: e, pl, name: pl.name || 'Untitled', sub: songCountText(pl.tracks.length) });
     } else if (e.type === 'album' && e.album && Array.isArray(e.tracks) && e.tracks.length) {
       out.push({ entry: e, name: e.album.title || 'Album', sub: e.album.artist || e.album.type || 'Album', cover: e.album.cover || '' });
     }
@@ -171,7 +173,7 @@ function renderQuickResume() {
   box.hidden = false;
   const playSvg = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>';
   const shufSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polyline points="16 3 21 3 21 8"></polyline><line x1="4" y1="20" x2="21" y2="3"></line><polyline points="21 16 21 21 16 21"></polyline><line x1="15" y1="15" x2="21" y2="21"></line><line x1="4" y1="4" x2="9" y2="9"></line></svg>';
-  box.innerHTML = `<div class="qr-head"><h3 class="section-title"><span data-i18n>Jump back in</span> <span class="eclipse-new-badge">New</span></h3></div>`
+  box.innerHTML = `<div class="qr-head"><h3 class="section-title"><span data-i18n>Jump back in</span> <span class="eclipse-new-badge" data-i18n>New</span></h3></div>`
     + (cols.length ? '<div class="qr-row qr-cols"></div>' : '')
     + (songs.length ? '<div class="qr-sub" data-i18n>Recently played</div><div class="qr-row qr-songs"></div>' : '');
   const colRow = box.querySelector('.qr-cols');
@@ -180,7 +182,7 @@ function renderQuickResume() {
     card.className = 'qr-card';
     card.innerHTML = `<button type="button" class="qr-cover" aria-label="Open"></button><div class="qr-text"><b></b><span></span></div><div class="qr-actions"><button type="button" class="qr-btn qr-play" aria-label="Play">${playSvg}</button><button type="button" class="qr-btn qr-shuffle" aria-label="Shuffle">${shufSvg}</button></div>`;
     card.querySelector('b').textContent = item.name;
-    card.querySelector('.qr-text span').textContent = item.sub;
+    if (item.sub && item.sub.i18n) I18N.text(card.querySelector('.qr-text span'), item.sub); else card.querySelector('.qr-text span').textContent = item.sub;
     const cover = card.querySelector('.qr-cover');
     if (item.pl) renderPlaylistCover(cover, item.pl, 132);
     if (item.pl) card.querySelector('.qr-text').insertAdjacentHTML('afterbegin', sourceBadgeHtml(item.pl));
@@ -199,7 +201,7 @@ function renderQuickResume() {
     b.className = 'qr-song';
     const thumb = (typeof getTrackThumbUrl === 'function' ? getTrackThumbUrl(t) : '') || t.thumbnail || t.cover || '';
     b.innerHTML = `<span class="qr-song-art">${thumb ? `<img loading="lazy" decoding="async" alt="" src="${escapeHtml(thumb)}">` : ''}</span><span class="qr-song-text"><b></b><span></span></span>`;
-    b.querySelector('b').textContent = t.title || 'Untitled';
+    if (t.title) b.querySelector('b').textContent = t.title; else I18N.text(b.querySelector('b'), 'Untitled');
     b.querySelector('.qr-song-text span').textContent = t.artist || '';
     b.addEventListener('click', () => { state.myWaveActive = false; playTrack(t, songs.slice(), i); });
     songRow.appendChild(b);
@@ -272,7 +274,7 @@ function accountsStatus(key) {
 
 function renderAccountsHome() {
   const sheet = ensureAccountsSheet();
-  sheet.querySelector('.accounts-title').textContent = 'Accounts';
+  I18N.text(sheet.querySelector('.accounts-title'), 'Accounts');
   sheet.querySelector('.accounts-foot').classList.add('hidden');
   const body = sheet.querySelector('.accounts-body');
   body.innerHTML = '<p class="accounts-lead" data-i18n>Sign in, then pick what to bring into your Library. Each service is read on its own; nothing is changed on your account.</p>';
@@ -284,7 +286,7 @@ function renderAccountsHome() {
     card.style.setProperty('--svc', svc.color);
     card.innerHTML = `<div class="accounts-card-main"><span class="accounts-dot"></span><div class="accounts-card-text"><b></b><span class="accounts-who"></span><span class="accounts-note"></span></div></div><div class="accounts-card-btns"></div>`;
     card.querySelector('b').textContent = svc.name;
-    card.querySelector('.accounts-who').textContent = st.connected ? `Connected${st.name ? ` · ${st.name}` : ''}` : 'Not connected';
+    I18N.text(card.querySelector('.accounts-who'), st.connected ? Tm('Connected{0}', st.name ? ` · ${st.name}` : '') : Tm('Not connected'));
     card.querySelector('.accounts-note').textContent = svc.note;
     const btns = card.querySelector('.accounts-card-btns');
     const btn = (label, cls, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.textContent = label; b.addEventListener('click', fn); btns.appendChild(b); return b; };
@@ -312,7 +314,7 @@ function signInWindowTexts(service) {
 }
 
 async function connectAccount(key, button) {
-  if (button) { button.disabled = true; button.textContent = 'Opening…'; }
+  if (button) { button.disabled = true; I18N.text(button, 'Opening…'); }
   try {
     if (key === 'youtube') {
       const api = typeof googleApi === 'function' ? googleApi() : null;
@@ -331,7 +333,7 @@ async function connectAccount(key, button) {
       const token = r.token;
       const res = await accountsApi('/api/sc-account/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, refresh: r.refresh || '' }) });
       if (!res.success) throw new Error(res.error || 'SoundCloud did not accept the sign-in');
-      eclipseShowToast(`SoundCloud connected${res.me && res.me.name ? `: ${res.me.name}` : ''}`, 'success');
+      eclipseShowToast(Tm('SoundCloud connected{0}', res.me && res.me.name ? `: ${res.me.name}` : ''), 'success');
     } else if (key === 'spotify') {
       // sign in on Spotify's own page (Android and iPhone windows); the session cookie goes to the in-app server
       const nat = window.EclipseNative;
@@ -341,7 +343,7 @@ async function connectAccount(key, button) {
       if (!w || !w.success) throw new Error((w && w.error) || (w && w.cancelled ? 'Sign-in cancelled' : 'Sign-in failed'));
       const res = await accountsApi('/api/sp-account/web-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cookie: w.cookie }) });
       if (!res.success) throw new Error(res.error || 'Spotify did not accept the sign-in');
-      eclipseShowToast(`Spotify connected${res.me && res.me.name ? `: ${res.me.name}` : ''}`, 'success');
+      eclipseShowToast(Tm('Spotify connected{0}', res.me && res.me.name ? `: ${res.me.name}` : ''), 'success');
     }
     await refreshAccountsOverview();
     if (accountsStatus(key).connected) openAccountsPicker(key);
@@ -365,8 +367,8 @@ function accountRowsEl(key, saved) {
     const row = document.createElement('div');
     row.className = `accounts-acc ${a.active ? 'is-active' : ''}`;
     row.innerHTML = `<button type="button" class="accounts-acc-main"><span class="accounts-acc-pic">${a.avatar ? `<img onerror="this.remove()" alt="" loading="lazy" decoding="async" src="${escapeHtml(a.avatar)}">` : ''}</span><span class="accounts-acc-name"></span><span class="accounts-acc-state"></span></button><button type="button" class="accounts-acc-x" aria-label="Remove account"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`;
-    row.querySelector('.accounts-acc-name').textContent = a.name || 'Account';
-    row.querySelector('.accounts-acc-state').textContent = a.expired ? 'Sign in again' : (a.active ? 'In use' : 'Switch');
+    if (a.name) row.querySelector('.accounts-acc-name').textContent = a.name; else I18N.text(row.querySelector('.accounts-acc-name'), 'Account');
+    I18N.text(row.querySelector('.accounts-acc-state'), a.expired ? Tm('Sign in again') : a.active ? Tm('In use') : Tm('Switch'));
     if (a.expired) row.querySelector('.accounts-acc-main').addEventListener('click', () => connectAccount(key));
     else if (!a.active) row.querySelector('.accounts-acc-main').addEventListener('click', () => switchAccount(key, a));
     row.querySelector('.accounts-acc-x').addEventListener('click', () => removeAccount(key, a));
@@ -441,12 +443,12 @@ async function switchAccount(key, acc) {
   const r = await accountsApi(ACCOUNT_ROUTES[key].switch, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: acc.id }) }).catch(() => null);
   if (!r || !r.success) { eclipseShowToast((r && r.error) || 'Could not switch account', 'error'); return; }
   if (key === 'youtube') await claimYoutubeAccount(acc.id);
-  eclipseShowToast(`Now using ${acc.name || 'that account'}`, 'success');
+  eclipseShowToast(Tm('Now using {0}', acc.name || 'that account'), 'success');
   await refreshAccountsOverview();
 }
 
 async function removeAccount(key, acc) {
-  if (!window.confirm(`Remove ${acc.name || 'this account'} from this phone? Lists you added stay in your Library.`)) return;
+  if (!window.confirm(Tf('Remove {0} from this phone? Lists you added stay in your Library.', acc.name || T('this account')))) return;
   if (key === 'youtube') {
     // other profiles may use the same Google account: it only leaves this profile
     const left = profileYtIds().filter((x) => x !== String(acc.id));
@@ -455,13 +457,13 @@ async function removeAccount(key, acc) {
     const me = P && P.current ? P.current() : null;
     if (me && String(me.ytAccountId) === String(acc.id)) { try { P.update(P.id, { ytAccountId: left[0] || '' }); window.dispatchEvent(new Event('eclipse:profiles')); } catch (_) {} }
     await tellServerProfile();
-    eclipseShowToast('Account removed from this profile', 'info');
+    eclipseShowToast(Tm('Account removed from this profile'), 'info');
     await refreshAccountsOverview();
     return;
   }
   const r = await accountsApi(ACCOUNT_ROUTES[key].remove, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: acc.id }) }).catch(() => null);
   if (!r || !r.success) { eclipseShowToast((r && r.error) || 'Could not remove account', 'error'); return; }
-  eclipseShowToast('Account removed. Lists you added stay in your Library', 'info');
+  eclipseShowToast(Tm('Account removed. Lists you added stay in your Library'), 'info');
   await refreshAccountsOverview();
 }
 
@@ -503,7 +505,7 @@ async function sourceLibrary(src, ov) {
 function openSourceSlide(src, slide, ov) {
   return openSongList({
     id: `${src}:${slide.chart || 'likes'}`,
-    title: slide.title,
+    title: T(slide.title),
     load: async () => {
       if (slide.likes) {
         const lib = await sourceLibrary(src, ov);
@@ -535,9 +537,9 @@ function renderSourceHome(ov) {
         card.className = 'hero-slide-card src-slide';
         card.style.setProperty('--svc', svc.color);
         card.innerHTML = `<div class="hero-slide-bg src-slide-bg"></div><div class="hero-slide-scrim"></div><div class="hero-slide-content"><span class="hero-tag"></span><h3 class="hero-title"></h3><span class="hero-subtitle"></span></div>`;
-        card.querySelector('.hero-tag').textContent = slide.tag;
-        card.querySelector('.hero-title').textContent = slide.title;
-        card.querySelector('.hero-subtitle').textContent = slide.sub;
+        I18N.text(card.querySelector('.hero-tag'), slide.tag);
+        I18N.text(card.querySelector('.hero-title'), slide.title);
+        I18N.text(card.querySelector('.hero-subtitle'), slide.sub);
         card.addEventListener('click', () => openSourceSlide(src, slide, ov));
         carousel.appendChild(card);
         // the picture: the chart's first cover (the server keeps the chart an hour)
@@ -568,20 +570,20 @@ async function renderSourceLibraryRow(src, ov) {
     trend.parentNode.insertBefore(sec, trend.nextSibling);
   }
   const row = sec.querySelector('.sp-row');
-  sec.querySelector('h2 span').textContent = `From ${ov[src].name || 'your account'}`;
+  I18N.text(sec.querySelector('h2 span'), 'From {0}', ov[src].name || 'your account');
   const lib = await sourceLibrary(src, ov);
   const lists = ((lib && lib.playlists) || []).map((l) => ({ ...l, kind: 'playlist' })).concat(((lib && lib.albums) || []).map((l) => ({ ...l, kind: 'album' }))).filter((l) => l && l.id);
   if (!lists.length && !(lib && lib.likes && lib.likes.length)) { sec.hidden = true; return; }
   sec.hidden = false;
   row.innerHTML = '';
   if (lib.likes && lib.likes.length) {
-    row.appendChild(spCard({ cover: ((t) => t.thumbnail || t.coverUrl || '')(lib.likes.find((t) => t.coverUrl || t.thumbnail) || {}), title: src === 'spotify' ? 'Liked songs' : 'Your likes', sub: `${lib.likes.length} songs`, onClick: () => openSongList({ id: `${src}:likes`, title: src === 'spotify' ? 'Liked songs' : 'Your likes', load: async () => lib.likes }) }));
+    row.appendChild(spCard({ cover: ((t) => t.thumbnail || t.coverUrl || '')(lib.likes.find((t) => t.coverUrl || t.thumbnail) || {}), title: Tm(src === 'spotify' ? 'Liked songs' : 'Your likes'), sub: songCountText(lib.likes.length), onClick: () => openSongList({ id: `${src}:likes`, title: src === 'spotify' ? 'Liked songs' : 'Your likes', load: async () => lib.likes }) }));
   }
   for (const l of lists.slice(0, 30)) {
     row.appendChild(spCard({
       cover: l.cover || '',
       title: l.name || 'Playlist',
-      sub: l.owner || (l.count ? `${l.count} songs` : 'Playlist'),
+      sub: l.owner || (l.count ? songCountText(l.count) : Tm('Playlist')),
       onClick: () => openSongList({
         id: `${src}:${l.kind}:${l.id}`,
         title: l.name || 'Playlist',
@@ -776,12 +778,12 @@ async function syncAccountLists(opts) {
   if (changed) {
     if (typeof savePlaylists === 'function') savePlaylists();
     else localStorage.setItem('devsize_playlists', JSON.stringify(state.playlists));
-    eclipseShowToast(`Updated ${changed} list${changed > 1 ? 's' : ''} from your accounts`, 'success');
+    eclipseShowToast(changed > 1 ? Tm('Updated {0} lists from your accounts', changed) : Tm('Updated {0} list from your accounts', changed), 'success');
     if (typeof renderQuickResume === 'function') renderQuickResume();
   }
   if (expired.size) {
     const names = [...new Set([...expired].map((k) => (ACCOUNT_SERVICES.find((x) => x.key === k.split('|')[0]) || {}).name).filter(Boolean))];
-    eclipseShowToast(`${names.join(', ')}: sign in again to keep lists up to date`, 'info');
+    eclipseShowToast(Tm('{0}: sign in again to keep lists up to date', names.join(', ')), 'info');
   }
   return { changed, expired: [...expired] };
 }
@@ -797,27 +799,27 @@ function scheduleAccountSync() {
 // what each service gives the picker
 function pickerItemsFromSoundcloud(lib) {
   const items = [];
-  if ((lib.likes || []).length) items.push({ key: 'sc:likes', remoteId: 'sc:likes', kind: 'Liked', name: 'Liked songs', sub: `${lib.likes.length} songs`, cover: (lib.likes[0] && lib.likes[0].thumbnail) || '', tracks: lib.likes });
-  if ((lib.history || []).length) items.push({ key: 'sc:history', remoteId: 'sc:history', kind: 'Liked', name: 'Recently played', sub: `${lib.history.length} songs`, cover: (lib.history[0] && lib.history[0].thumbnail) || '', tracks: lib.history });
-  for (const a of lib.albums || []) items.push({ key: a.remoteId, remoteId: a.remoteId, kind: 'Albums', name: a.name, sub: `${a.owner ? `${a.owner} · ` : ''}${a.count} songs`, cover: a.cover, scId: a.id });
-  for (const p of lib.playlists || []) items.push({ key: p.remoteId, remoteId: p.remoteId, kind: 'Playlists', name: p.name, sub: `${p.count} songs`, cover: p.cover, scId: p.id });
+  if ((lib.likes || []).length) items.push({ key: 'sc:likes', remoteId: 'sc:likes', kind: 'Liked', name: 'Liked songs', sub: songCountText(lib.likes.length), cover: (lib.likes[0] && lib.likes[0].thumbnail) || '', tracks: lib.likes });
+  if ((lib.history || []).length) items.push({ key: 'sc:history', remoteId: 'sc:history', kind: 'Liked', name: 'Recently played', sub: songCountText(lib.history.length), cover: (lib.history[0] && lib.history[0].thumbnail) || '', tracks: lib.history });
+  for (const a of lib.albums || []) items.push({ key: a.remoteId, remoteId: a.remoteId, kind: 'Albums', name: a.name, sub: a.owner ? Tm('{0} · {1}', a.owner, songCountText(a.count)) : songCountText(a.count), cover: a.cover, scId: a.id });
+  for (const p of lib.playlists || []) items.push({ key: p.remoteId, remoteId: p.remoteId, kind: 'Playlists', name: p.name, sub: songCountText(p.count), cover: p.cover, scId: p.id });
   return items;
 }
 
 function pickerItemsFromYoutube(lib) {
   const items = [];
-  if ((lib.likes || []).length) items.push({ key: 'yt:likes', remoteId: 'yt:likes', kind: 'Liked', name: 'Liked songs', sub: `${lib.likes.length} songs`, cover: (lib.likes[0] && (lib.likes[0].thumbnail || lib.likes[0].cover)) || '', tracks: lib.likes });
-  for (const a of lib.albums || []) if (a && (a.tracks || []).length) items.push({ key: `yt:al:${a.id}`, remoteId: `yt:al:${a.id}`, kind: 'Albums', name: a.title || a.name || 'Album', sub: `${a.tracks.length} songs`, cover: a.thumbnail || a.cover || '', tracks: a.tracks });
-  for (const p of lib.playlists || []) if (p && (p.tracks || []).length) items.push({ key: `yt:pl:${p.id}`, remoteId: `yt:pl:${p.id}`, kind: 'Playlists', name: p.title || p.name || 'Playlist', sub: `${p.tracks.length} songs`, cover: p.thumbnail || '', tracks: p.tracks });
+  if ((lib.likes || []).length) items.push({ key: 'yt:likes', remoteId: 'yt:likes', kind: 'Liked', name: 'Liked songs', sub: songCountText(lib.likes.length), cover: (lib.likes[0] && (lib.likes[0].thumbnail || lib.likes[0].cover)) || '', tracks: lib.likes });
+  for (const a of lib.albums || []) if (a && (a.tracks || []).length) items.push({ key: `yt:al:${a.id}`, remoteId: `yt:al:${a.id}`, kind: 'Albums', name: a.title || a.name || 'Album', sub: songCountText(a.tracks.length), cover: a.thumbnail || a.cover || '', tracks: a.tracks });
+  for (const p of lib.playlists || []) if (p && (p.tracks || []).length) items.push({ key: `yt:pl:${p.id}`, remoteId: `yt:pl:${p.id}`, kind: 'Playlists', name: p.title || p.name || 'Playlist', sub: songCountText(p.tracks.length), cover: p.thumbnail || '', tracks: p.tracks });
   return items;
 }
 
 function pickerItemsFromSpotify(lib) {
   const items = [];
-  if ((lib.likes || []).length) items.push({ key: 'sp:likes', remoteId: 'sp:likes', kind: 'Liked', name: 'Liked songs', sub: `${lib.likes.length} songs`, cover: (lib.likes[0] && lib.likes[0].thumbnail) || '', tracks: lib.likes });
-  if ((lib.history || []).length) items.push({ key: 'sp:history', remoteId: 'sp:history', kind: 'Liked', name: 'Recently played', sub: `${lib.history.length} songs`, cover: (lib.history[0] && lib.history[0].thumbnail) || '', tracks: lib.history });
-  for (const a of lib.albums || []) items.push({ key: a.remoteId, remoteId: a.remoteId, kind: 'Albums', name: a.name, sub: `${a.owner ? `${a.owner} · ` : ''}${a.count} songs`, cover: a.cover, spId: a.id, spKind: 'album' });
-  for (const p of lib.playlists || []) items.push({ key: p.remoteId, remoteId: p.remoteId, kind: 'Playlists', name: p.name, sub: [p.owner, p.count ? `${p.count} songs` : ''].filter(Boolean).join(' · ') || 'Playlist', cover: p.cover, spId: p.id, spKind: 'playlist' });
+  if ((lib.likes || []).length) items.push({ key: 'sp:likes', remoteId: 'sp:likes', kind: 'Liked', name: 'Liked songs', sub: songCountText(lib.likes.length), cover: (lib.likes[0] && lib.likes[0].thumbnail) || '', tracks: lib.likes });
+  if ((lib.history || []).length) items.push({ key: 'sp:history', remoteId: 'sp:history', kind: 'Liked', name: 'Recently played', sub: songCountText(lib.history.length), cover: (lib.history[0] && lib.history[0].thumbnail) || '', tracks: lib.history });
+  for (const a of lib.albums || []) items.push({ key: a.remoteId, remoteId: a.remoteId, kind: 'Albums', name: a.name, sub: a.owner ? Tm('{0} · {1}', a.owner, songCountText(a.count)) : songCountText(a.count), cover: a.cover, spId: a.id, spKind: 'album' });
+  for (const p of lib.playlists || []) items.push({ key: p.remoteId, remoteId: p.remoteId, kind: 'Playlists', name: p.name, sub: p.owner && p.count ? Tm('{0} · {1}', p.owner, songCountText(p.count)) : p.count ? songCountText(p.count) : p.owner || Tm('Playlist'), cover: p.cover, spId: p.id, spKind: 'playlist' });
   return items;
 }
 
@@ -874,14 +876,14 @@ function renderAccountsPicker() {
     if (!group.length) continue;
     const h = document.createElement('div');
     h.className = 'accounts-group';
-    h.textContent = kind === 'Liked' ? 'Songs' : kind;
+    I18N.text(h, kind === 'Liked' ? Tm('Songs') : Tm(kind));
     body.appendChild(h);
     for (const it of group) {
       const row = document.createElement('label');
       row.className = 'accounts-row';
       row.innerHTML = `<input type="checkbox"><span class="accounts-row-art">${it.cover ? `<img loading="lazy" decoding="async" alt="" src="${escapeHtml(it.cover)}">` : ''}</span><span class="accounts-row-text"><b></b><span></span></span>`;
       row.querySelector('b').textContent = it.name;
-      row.querySelector('.accounts-row-text span').textContent = it.sub + (inLib(it) ? ' · in Library' : '');
+      I18N.text(row.querySelector('.accounts-row-text span'), inLib(it) ? Tm('{0} · in Library', it.sub) : Tm('{0}', it.sub));
       const cb = row.querySelector('input');
       cb.checked = p.picked.has(it.key);
       cb.addEventListener('change', () => { if (cb.checked) p.picked.add(it.key); else p.picked.delete(it.key); syncAccountsFoot(); });
@@ -897,9 +899,9 @@ function syncAccountsFoot() {
   if (!sheet || !accountsPicker || !accountsPicker.items) return;
   const n = accountsPicker.picked.size;
   const add = sheet.querySelector('.accounts-add');
-  add.textContent = n ? `Add ${n} to Library` : 'Pick lists to add';
+  I18N.text(add, n ? Tm('Add {0} to Library', n) : Tm('Pick lists to add'));
   add.disabled = !n;
-  sheet.querySelector('.accounts-selall').textContent = n === accountsPicker.items.length ? 'Select none' : 'Select all';
+  I18N.text(sheet.querySelector('.accounts-selall'), n === accountsPicker.items.length ? Tm('Select none') : Tm('Select all'));
 }
 
 // one list into the Library: replaces the one added from the same remote list before
@@ -934,7 +936,7 @@ async function addPickedAccountLists() {
   if (!p || !p.items || !p.picked.size) return;
   const sheet = document.getElementById('accounts-sheet');
   const add = sheet && sheet.querySelector('.accounts-add');
-  if (add) { add.disabled = true; add.textContent = 'Adding…'; }
+  if (add) { add.disabled = true; I18N.text(add, 'Adding…'); }
   const svcName = p.service.name;
   let done = 0;
   let failed = 0;
@@ -962,14 +964,14 @@ async function addPickedAccountLists() {
     } catch (_) {
       failed++;
     }
-    if (add) add.textContent = `Adding… ${done + failed + empty}/${p.picked.size}`;
+    if (add) I18N.text(add, 'Adding… {0}/{1}', done + failed + empty, p.picked.size);
   }
   if (typeof savePlaylists === 'function') savePlaylists();
   else localStorage.setItem('devsize_playlists', JSON.stringify(state.playlists));
   const notes = [];
   if (empty) notes.push(`${empty} had no songs (podcast episodes are skipped)`);
   if (failed) notes.push(`${failed} could not be read`);
-  eclipseShowToast(notes.length ? `Added ${done}. ${notes.join(', ')}` : `Added ${done} to your Library`, done ? 'success' : 'error');
+  eclipseShowToast(notes.length ? Tm('Added {0}. {1}', done, notes.join(', ')) : Tm('Added {0} to your Library', done), done ? 'success' : 'error');
   renderQuickResume();
   if (first) {
     closeAccountsPage();
@@ -988,7 +990,7 @@ function wireAccountsEntry() {
   if (oldSp && !oldSp.dataset.accounts) {
     const nb = oldSp.cloneNode(false);
     nb.dataset.accounts = '1';
-    nb.textContent = 'Connect';
+    I18N.text(nb, 'Connect');
     nb.setAttribute('data-i18n', '');
     nb.addEventListener('click', () => { openAccountsPage(); connectAccount('spotify', null); });
     oldSp.replaceWith(nb);

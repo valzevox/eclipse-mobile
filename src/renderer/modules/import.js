@@ -55,10 +55,10 @@ async function checkSpotifyAuthStatus() {
     spotifyConnected = !!data.connected;
     if (spLoginStatus) {
       if (spotifyConnected) {
-        spLoginStatus.textContent = data.error ? `Connected · ${data.error}` : 'Connected';
+        I18N.text(spLoginStatus, data.error ? Tm('Connected · {0}', data.error) : Tm('Connected'));
         spLoginStatus.style.color = 'var(--md-sys-color-primary, #6750A4)';
       } else {
-        spLoginStatus.textContent = data.error || 'Not connected';
+        if (data.error) spLoginStatus.textContent = data.error; else I18N.text(spLoginStatus, 'Not connected');
         spLoginStatus.style.color = data.error ? 'var(--md-sys-color-error, #ba1a1a)' : 'var(--md-sys-color-outline)';
       }
     }
@@ -188,7 +188,7 @@ function openSpotifyImportModal() {
   setSpotifyImportMode('link');
   parsedSpotifyExport = { likes: [], playlists: [] };
   if (spFileInput) spFileInput.value = '';
-  if (spFileInfo) spFileInfo.textContent = 'No files selected';
+  if (spFileInfo) I18N.text(spFileInfo, 'No files selected');
   if (spChkLikes) { spChkLikes.checked = true; spChkLikes.disabled = false; }
   if (spChkPlaylists) { spChkPlaylists.checked = true; spChkPlaylists.disabled = false; }
   if (spChkLikes2) { spChkLikes2.checked = true; spChkLikes2.disabled = false; }
@@ -217,13 +217,13 @@ function openSpotifyImportModal() {
   }
   if (spotifyTargetMenu) {
     spotifyTargetMenu.innerHTML = '<button class="m3-dropdown-option selected" data-value="new" type="button">New playlist (Spotify name)</button>';
-    if (spotifyTargetLabel) spotifyTargetLabel.textContent = 'New playlist (Spotify name)';
+    if (spotifyTargetLabel) I18N.text(spotifyTargetLabel, 'New playlist (Spotify name)');
     (state.playlists || []).forEach(p => {
       const opt = document.createElement('button');
       opt.type = 'button';
       opt.className = 'm3-dropdown-option';
       opt.dataset.value = p.id;
-      opt.textContent = p.name || 'untitled';
+      if (p.name) opt.textContent = p.name; else I18N.text(opt, 'untitled');
       spotifyTargetMenu.appendChild(opt);
     });
     spotifyTargetMenu.querySelectorAll('.m3-dropdown-option').forEach(opt => {
@@ -248,7 +248,7 @@ function openSpotifyImportModal() {
   if (btnConfirmSpotifyImport) {
     btnConfirmSpotifyImport.disabled = false;
     if (spotifyBtnIcon) spotifyBtnIcon.classList.remove('hidden');
-    if (spotifyBtnText) spotifyBtnText.textContent = 'Import from Spotify';
+    if (spotifyBtnText) I18N.text(spotifyBtnText, 'Import from Spotify');
     btnConfirmSpotifyImport.dataset.action = 'import';
   }
   if (btnCancelSpotifyImport) btnCancelSpotifyImport.disabled = false;
@@ -437,7 +437,7 @@ function openAppleImportModal() {
   setAppleImportMode('link');
   parsedAppleExport = { likes: [], playlists: [] };
   if (appleFileInput) appleFileInput.value = '';
-  if (appleFileInfo) appleFileInfo.textContent = 'No files selected';
+  if (appleFileInfo) I18N.text(appleFileInfo, 'No files selected');
   if (appleChkContainer) appleChkContainer.classList.add('hidden');
   if (appleChkLikes) { appleChkLikes.checked = true; appleChkLikes.disabled = false; }
   if (appleChkPlaylists) { appleChkPlaylists.checked = true; appleChkPlaylists.disabled = false; }
@@ -462,13 +462,13 @@ function openAppleImportModal() {
   }
   if (appleTargetMenu) {
     appleTargetMenu.innerHTML = '<button class="m3-dropdown-option selected" data-value="new" type="button">New playlist (Apple Music name)</button>';
-    if (appleTargetLabel) appleTargetLabel.textContent = 'New playlist (Apple Music name)';
+    if (appleTargetLabel) I18N.text(appleTargetLabel, 'New playlist (Apple Music name)');
     (state.playlists || []).forEach(p => {
       const opt = document.createElement('button');
       opt.type = 'button';
       opt.className = 'm3-dropdown-option';
       opt.dataset.value = p.id;
-      opt.textContent = p.name || 'untitled';
+      if (p.name) opt.textContent = p.name; else I18N.text(opt, 'untitled');
       appleTargetMenu.appendChild(opt);
     });
     appleTargetMenu.querySelectorAll('.m3-dropdown-option').forEach(opt => {
@@ -493,7 +493,7 @@ function openAppleImportModal() {
   if (btnConfirmAppleImport) {
     btnConfirmAppleImport.disabled = false;
     if (appleBtnIcon) appleBtnIcon.classList.remove('hidden');
-    if (appleBtnText) appleBtnText.textContent = 'Import from Apple Music';
+    if (appleBtnText) I18N.text(appleBtnText, 'Import from Apple Music');
     btnConfirmAppleImport.dataset.action = 'import';
   }
   if (btnCancelAppleImport) btnCancelAppleImport.disabled = false;
@@ -529,7 +529,7 @@ function bindProfileToAccount(acc) {
 
 function setLinkStatus(text, isError) {
   if (!linkImportStatus) return;
-  linkImportStatus.textContent = text || '';
+  I18N.text(linkImportStatus, text || '');
   linkImportStatus.style.color = isError ? 'var(--md-sys-color-error, #ba1a1a)' : 'var(--md-sys-color-primary, #6750A4)';
   linkImportStatus.classList.toggle('hidden', !text);
 }
@@ -603,10 +603,10 @@ function addImportedTracks(targetId, name, tracks, cover, open = true) {
 
 function updateGoogleAuthUI() {
   if (googleLoginStatus) {
-    googleLoginStatus.textContent = googleConnected ? 'Connected' : 'Not connected';
+    I18N.text(googleLoginStatus, googleConnected ? Tm('Connected') : Tm('Not connected'));
     googleLoginStatus.style.color = googleConnected ? 'var(--md-sys-color-primary, #6750A4)' : 'var(--md-sys-color-outline)';
   }
-  if (btnGoogleLogin) btnGoogleLogin.textContent = googleConnected ? 'Switch account' : 'Log in with Google';
+  if (btnGoogleLogin) I18N.text(btnGoogleLogin, googleConnected ? Tm('Switch account') : Tm('Log in with Google'));
   if (btnGoogleLogout) btnGoogleLogout.classList.toggle('hidden', !googleConnected);
   if (currentLinkImportMode === 'login' && btnConfirmLinkImport && btnConfirmLinkImport.dataset.action !== 'done') btnConfirmLinkImport.disabled = !googleConnected;
 }
@@ -624,7 +624,7 @@ function setLinkImportMode(mode) {
   clearImportError(linkImportError);
   setLinkStatus('');
   if (btnConfirmLinkImport && btnConfirmLinkImport.dataset.action !== 'done') {
-    btnConfirmLinkImport.textContent = 'Import';
+    I18N.text(btnConfirmLinkImport, 'Import');
     btnConfirmLinkImport.disabled = currentLinkImportMode === 'login' && !googleConnected;
   }
   if (currentLinkImportMode === 'login') checkGoogleAuthStatus();
@@ -639,26 +639,26 @@ function openLinkImportModal(platform = '') {
   currentLinkImportPlatform = platform || '';
   clearImportError(linkImportError);
   const titles = { youtube: 'Import from YouTube', ytmusic: 'Import from YouTube Music', soundcloud: 'Import from SoundCloud', yandex: 'Import from Yandex Music', tiktok: 'Import from TikTok', facebook: 'Import from Facebook' };
-  if (linkImportTitle) linkImportTitle.textContent = T(titles[platform] || 'Import from link');
+  if (linkImportTitle) I18N.text(linkImportTitle, titles[platform] || 'Import from link');
   // logging in to Google works for YouTube and YouTube Music, and only in the desktop app
   if (linkModesContainer) linkModesContainer.classList.toggle('hidden', !(googleApi() && (platform === 'youtube' || platform === 'ytmusic')));
   if (linkImportUrl) {
     linkImportUrl.value = '';
     linkImportUrl.disabled = false;
     if (platform === 'youtube') {
-      linkImportUrl.placeholder = T('Paste a YouTube playlist or video link');
+      I18N.attr(linkImportUrl, 'placeholder', 'Paste a YouTube playlist or video link');
     } else if (platform === 'ytmusic') {
-      linkImportUrl.placeholder = T('Paste a YouTube Music link');
+      I18N.attr(linkImportUrl, 'placeholder', 'Paste a YouTube Music link');
     } else if (platform === 'soundcloud') {
-      linkImportUrl.placeholder = T('Paste a SoundCloud playlist or track link');
+      I18N.attr(linkImportUrl, 'placeholder', 'Paste a SoundCloud playlist or track link');
     } else if (platform === 'tiktok') {
-      linkImportUrl.placeholder = T('Paste a TikTok video link');
+      I18N.attr(linkImportUrl, 'placeholder', 'Paste a TikTok video link');
     } else if (platform === 'facebook') {
-      linkImportUrl.placeholder = T('Paste a Facebook video or reel link');
+      I18N.attr(linkImportUrl, 'placeholder', 'Paste a Facebook video or reel link');
     } else if (platform === 'yandex') {
-      linkImportUrl.placeholder = T('Paste a Yandex Music playlist, album or song link');
+      I18N.attr(linkImportUrl, 'placeholder', 'Paste a Yandex Music playlist, album or song link');
     } else {
-      linkImportUrl.placeholder = T('Paste a YouTube, YouTube Music, SoundCloud or Yandex Music link');
+      I18N.attr(linkImportUrl, 'placeholder', 'Paste a YouTube, YouTube Music, SoundCloud or Yandex Music link');
     }
   }
   fillImportTarget('link', T('New playlist'));
@@ -745,9 +745,9 @@ async function handleGoogleLoginImport() {
       progress(done, total);
     }
     const parts = [];
-    if (doLikes) parts.push(`${newFavorites} new favorite${newFavorites === 1 ? '' : 's'}`);
-    if (doPlaylists) parts.push(`${playlists.length} playlist${playlists.length === 1 ? '' : 's'} (${added} tracks)`);
-    linkImportDone(`Imported ${parts.join(' and ')}.`);
+    if (doLikes) parts.push(newFavorites === 1 ? Tm('{0} new favorite', newFavorites) : Tm('{0} new favorites', newFavorites));
+    if (doPlaylists) parts.push(playlists.length === 1 ? Tm('{0} playlist ({1} tracks)', playlists.length, added) : Tm('{0} playlists ({1} tracks)', playlists.length, added));
+    linkImportDone(Tm('Imported: {0}', parts.join(', ')));
   } catch (err) {
     if (linkImportProgressWrap) linkImportProgressWrap.classList.add('hidden');
     setLinkImportBusy(false);

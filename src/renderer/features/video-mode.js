@@ -95,7 +95,7 @@
 
   // byHand: the user asked for it now, so a song without a video is told about
   async function begin(byHand) {
-    if (!s.track || !canHave(s.track)) { if (byHand) { s.want = false; toast('No video for this song'); tell(); } return; }
+    if (!s.track || !canHave(s.track)) { if (byHand) { s.want = false; toast(window.EclipseI18n.Tm('No video for this song')); tell(); } return; }
     const mine = turn;
     if (s.asking) await asking; else if (!s.asked && !(await askVersions())) return;
     if (mine !== turn || !s.want) return;
@@ -104,8 +104,8 @@
     if (id) { loadVideo(id); return; }
     if (!byHand) return;
     s.want = false;
-    if (!s.asked) toast('Could not look for a video. Check the connection and try again', 'error');
-    else if (s.list.length) { toast('No music video for this song. Here are its other recordings'); if (api.openPage) api.openPage(); } else toast('No video for this song');
+    if (!s.asked) toast(window.EclipseI18n.Tm('Could not look for a video. Check the connection and try again'), 'error');
+    else if (s.list.length) { toast(window.EclipseI18n.Tm('No music video for this song. Here are its other recordings')); if (api.openPage) api.openPage(); } else toast(window.EclipseI18n.Tm('No video for this song'));
     tell();
   }
 
@@ -160,7 +160,7 @@
     if (!s.want || !s.id) return;
     if (s.tries++ < 1) { loadVideo(s.id, true); return; }
     stop();
-    toast('The video could not be played. The song goes on', 'error');
+    toast(window.EclipseI18n.Tm('The video could not be played. The song goes on'), 'error');
   }
 
   function stop() {

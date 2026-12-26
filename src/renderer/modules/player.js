@@ -341,7 +341,7 @@ function applyDrawerState(triggerBtn) {
       railDrawer.classList.add('open');
       if (sectionPresets) sectionPresets.style.display = isPresets ? 'flex' : 'none';
       if (sectionPlaylists) sectionPlaylists.style.display = isPresets ? 'none' : 'flex';
-      if (drawerTitle) drawerTitle.textContent = isPresets ? 'Presets' : 'Playlists';
+      if (drawerTitle) I18N.text(drawerTitle, isPresets ? Tm('Presets') : Tm('Playlists'));
       if (el.btnSavePresetDialog) el.btnSavePresetDialog.style.display = isPresets ? 'inline-flex' : 'none';
       if (el.btnNewPlaylist) el.btnNewPlaylist.style.display = isPresets ? 'none' : 'inline-flex';
       if (sidebarEl) sidebarEl.classList.add('has-drawer-open');
@@ -362,7 +362,7 @@ function applyDrawerState(triggerBtn) {
           outgoing.style.display = 'none';
           outgoing.classList.remove('section-switching-out');
         }
-        if (drawerTitle) drawerTitle.textContent = isPresets ? 'Presets' : 'Playlists';
+        if (drawerTitle) I18N.text(drawerTitle, isPresets ? Tm('Presets') : Tm('Playlists'));
         railDrawer.classList.toggle('drawer-presets-mode', isPresets);
         if (el.btnSavePresetDialog) el.btnSavePresetDialog.style.display = isPresets ? 'inline-flex' : 'none';
         if (el.btnNewPlaylist) el.btnNewPlaylist.style.display = isPresets ? 'none' : 'inline-flex';
@@ -489,7 +489,7 @@ function isYoutubePlaceholderArt(img) {
 
 function updateNowPlayingUI(track) {
   window.dispatchEvent(new CustomEvent('eclipse:track', { detail: track }));
-  if (el.playbarTitle) el.playbarTitle.textContent = track.title || 'Untitled';
+  if (el.playbarTitle) { if (track.title) el.playbarTitle.textContent = track.title; else I18N.text(el.playbarTitle, 'Untitled'); }
   if (el.playbarTitle) el.playbarTitle.dataset.origTitle = track.title || '';
   if (el.playbarArtist) el.playbarArtist.textContent = track.artist || 'Unknown artist';
 
@@ -548,7 +548,7 @@ function updateNowPlayingUI(track) {
     if (el.rightPanelFallback) el.rightPanelFallback.style.display = 'flex';
   }
 
-  if (el.rightPanelTitle) el.rightPanelTitle.textContent = track.title || 'Untitled';
+  if (el.rightPanelTitle) { if (track.title) el.rightPanelTitle.textContent = track.title; else I18N.text(el.rightPanelTitle, 'Untitled'); }
   if (el.rightPanelArtist) el.rightPanelArtist.textContent = track.artist || 'Unknown artist';
 
   if (el.btnPlaybarMore) el.btnPlaybarMore.style.display = track.platform === 'local' ? 'none' : '';
@@ -691,7 +691,7 @@ async function playTrack(track, queueList = null, startIndex = -1, context = nul
   scrubProgress = 0;
 
   if (el.trackLoadingOverlay) {
-    if (el.trackLoadingTitle) el.trackLoadingTitle.textContent = track.title || T('loading track...');
+    if (el.trackLoadingTitle) { if (track.title) el.trackLoadingTitle.textContent = track.title; else I18N.text(el.trackLoadingTitle, 'loading track...'); }
     if (el.trackLoadingSub) I18N.text(el.trackLoadingSub, track.artist ? '{0} • buffering stream' : 'buffering audio stream', track.artist);
     el.trackLoadingOverlay.classList.remove('hidden');
   }
@@ -1002,7 +1002,7 @@ function openSyncMode() {
   // the banner shipped with placeholder text and was never filled in
   const syncTitle = document.getElementById('sync-track-title');
   const syncArtist = document.getElementById('sync-track-artist');
-  if (syncTitle) syncTitle.textContent = (state.currentTrack && state.currentTrack.title) || 'Untitled';
+  if (syncTitle) { if ((state.currentTrack && state.currentTrack.title)) syncTitle.textContent = (state.currentTrack && state.currentTrack.title); else I18N.text(syncTitle, 'Untitled'); }
   if (syncArtist) syncArtist.textContent = (state.currentTrack && state.currentTrack.artist) || '';
   if (el.syncModeOverlay) eclipseOpenModal(el.syncModeOverlay);
 
@@ -1899,6 +1899,7 @@ function syncDrawerUI() {
   const queue = document.getElementById('drawer-queue');
   if (now) now.classList.toggle('hidden', state.drawerTab !== 'now');
   if (queue) queue.classList.toggle('hidden', state.drawerTab !== 'queue');
+  if (document.body) document.body.classList.toggle('np-queue', open && state.drawerTab === 'queue'); // the list keeps its shade over a clip
   if (el.btnToggleLyricsPanel) el.btnToggleLyricsPanel.classList.toggle('active', open && state.drawerTab === 'now');
   if (btnToggleQueue) btnToggleQueue.classList.toggle('active', open && state.drawerTab === 'queue');
 }
@@ -1937,7 +1938,7 @@ function setPlatform(platform, triggerSearch = true) {
   if (select) select.value = platform;
   const label = document.getElementById('engine-api-label');
   const nameMap = { all: 'All sources', youtube: 'YouTube', ytmusic: 'YouTube Music', soundcloud: 'SoundCloud' };
-  if (label) label.textContent = T(nameMap[platform]);
+  if (label) I18N.text(label, nameMap[platform]);
   const menu = document.getElementById('engine-api-menu');
   if (menu) {
     menu.querySelectorAll('.m3-dropdown-option').forEach(opt => {
@@ -1970,14 +1971,14 @@ function setRepeatMode(mode) {
   if (el.btnRepeat) {
     el.btnRepeat.classList.toggle('active', state.repeatMode !== 'off');
     el.btnRepeat.classList.toggle('repeat-one', state.isRepeat);
-    el.btnRepeat.title = T(REPEAT_TITLES[state.repeatMode]);
-    el.btnRepeat.setAttribute('aria-label', T(REPEAT_TITLES[state.repeatMode]));
+    I18N.attr(el.btnRepeat, 'title', REPEAT_TITLES[state.repeatMode]);
+    I18N.attr(el.btnRepeat, 'aria-label', REPEAT_TITLES[state.repeatMode]);
   }
   if (el.btnTvkRepeat) {
     el.btnTvkRepeat.classList.toggle('active', state.repeatMode !== 'off');
     el.btnTvkRepeat.classList.toggle('repeat-one', state.isRepeat);
-    el.btnTvkRepeat.title = T(REPEAT_TITLES[state.repeatMode]);
-    el.btnTvkRepeat.setAttribute('aria-label', T(REPEAT_TITLES[state.repeatMode]));
+    I18N.attr(el.btnTvkRepeat, 'title', REPEAT_TITLES[state.repeatMode]);
+    I18N.attr(el.btnTvkRepeat, 'aria-label', REPEAT_TITLES[state.repeatMode]);
     el.btnTvkRepeat.setAttribute('aria-pressed', String(state.repeatMode !== 'off'));
   }
   window.dispatchEvent(new Event('eclipse:modes'));
@@ -2309,7 +2310,7 @@ function renderPluginCards() {
   if (!pluginsCache.length) {
     const empty = document.createElement('div');
     empty.className = 'ct-empty';
-    empty.textContent = 'No plugins. Put .js files into the plugins folder or click Add.';
+    I18N.text(empty, 'No plugins. Put .js files into the plugins folder or click Add.');
     empty.dataset.i18n = '';
     list.appendChild(empty);
     return;
@@ -2435,7 +2436,7 @@ function applyWelcomeResult(d) {
 // what the sync saw, readable on the phone (the shared log only goes to Quick Share on some phones)
 function showYoutubeSyncReport(found) {
   if (typeof eclipseShowToast === 'function') {
-    eclipseShowToast(found > 0 ? 'Đồng bộ thành công' : 'Đồng bộ thất bại', found > 0 ? undefined : 'error');
+    eclipseShowToast(found > 0 ? Tm('Synced') : Tm('Sync failed'), found > 0 ? undefined : 'error');
   }
 }
 
@@ -2472,16 +2473,16 @@ async function youtubeProfileBoot() {
     if (!state.serverPort) { await new Promise((r) => setTimeout(r, 500)); continue; }
     try { info = await ytAccounts(); } catch (_) { await new Promise((r) => setTimeout(r, 750)); }
   }
-  if (!info) { report('Không kết nối được tới máy chủ trong app để đồng bộ YouTube'); return; }
+  if (!info) { report(Tm("Couldn't start the YouTube sync. Close Eclipse and open it again")); return; }
   if (me.ytAccountId) {
     if (!info.accounts.some((a) => a.id === me.ytAccountId)) {
       googleConnected = false; updateGoogleAuthUI();
-      report(`Tài khoản YouTube của profile "${me.name}" không còn đăng nhập. Hãy bấm Add profile hoặc đăng nhập lại.`);
+      report(Tm('The YouTube account of the profile "{0}" is signed out. Sign in again', me.name));
       return;
     }
     if (!info.active || info.active.id !== me.ytAccountId) {
       const ok = await ytSwitchAccount(me.ytAccountId).catch(() => false);
-      if (!ok) { report('Không đổi được sang tài khoản YouTube của profile này'); return; }
+      if (!ok) { report(Tm("Couldn't switch to this profile's YouTube account")); return; }
     }
   } else {
     const active = info.active;
@@ -2553,10 +2554,18 @@ async function loadForYou(force) {
   const empty = !data || !data.success || (!(data.genres || []).length && !(data.sections || []).some((x) => (x.items || x.tracks || []).length));
   if (empty) { if (forYouSig === sig) forYouSig = ''; return; }
   box.innerHTML = '';
+  // the server's titles: 'Because you listen to X', 'Top Pop'
+  const forYouTitle = (title) => {
+    const m = /^Because you listen to (.+)$/.exec(title);
+    if (m) return Tm('Because you listen to {0}', m[1]);
+    const g = /^Top (.+)$/.exec(title);
+    return g ? Tm('Top {0}', Tm(g[1])) : Tm(title);
+  };
   const section = (title) => {
     const block = document.createElement('div');
     block.className = 'section-block fy-section';
-    block.innerHTML = `<div class="section-header-inline"><h3 class="section-title">${escapeHtml(title)}</h3></div>`;
+    block.innerHTML = `<div class="section-header-inline"><h3 class="section-title"></h3></div>`;
+    I18N.text(block.querySelector('.section-title'), forYouTitle(String(title)));
     box.appendChild(block);
     return block;
   };
@@ -2566,7 +2575,7 @@ async function loadForYou(force) {
     data.genres.slice(0, 6).forEach((g) => {
       const c = document.createElement('button');
       c.className = 'chip-btn';
-      c.textContent = g;
+      I18N.text(c, g);
       c.addEventListener('click', () => { if (el.searchInput) el.searchInput.value = `${g} music`; performSearch(`${g} music`); });
       chips.appendChild(c);
     });
@@ -2616,14 +2625,15 @@ function renderQuickAccess() {
     t.type = 'button';
     t.className = `sp-tile ${cls}`;
     t.innerHTML = `<span class="sp-tile-art"></span><span class="sp-tile-text"><span class="sp-tile-title sp-fade"></span><span class="sp-tile-sub sp-fade"></span></span>`;
-    t.querySelector('.sp-tile-title').textContent = title;
-    t.querySelector('.sp-tile-sub').textContent = sub || '';
+    const put = (n, v) => { if (v && v.i18n) I18N.text(n, v); else n.textContent = v || ''; };
+    put(t.querySelector('.sp-tile-title'), title);
+    put(t.querySelector('.sp-tile-sub'), sub);
     t.addEventListener('click', onClick);
     box.appendChild(t);
     return t.querySelector('.sp-tile-art');
   };
   const favs = (state.favorites || []).length;
-  tile('sp-tile-liked', 'Liked songs', `${favs} song${favs === 1 ? '' : 's'}`, () => switchView('favorites'))
+  tile('sp-tile-liked', Tm('Liked songs'), favs === 1 ? Tm('{0} song', favs) : Tm('{0} songs', favs), () => switchView('favorites'))
     .innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>';
   const seen = new Set();
   const recent = [];
@@ -2635,12 +2645,12 @@ function renderQuickAccess() {
     if (recent.length >= 5) break;
   }
   recent.forEach((t, i) => {
-    const art = tile('', t.title || 'Untitled', t.artist || '', () => { state.myWaveActive = false; playTrack(t, [...recent], i); });
+    const art = tile('', t.title || Tm('Untitled'), t.artist || '', () => { state.myWaveActive = false; playTrack(t, [...recent], i); });
     art.innerHTML = `<img loading="lazy" decoding="async" alt="" src="${escapeHtml(listThumb(spThumb(t)) || spThumb(t))}">`;
   });
   (state.playlists || []).slice(0, Math.max(0, 5 - recent.length)).forEach((pl) => {
     const n = (pl.tracks || []).length;
-    const art = tile('', pl.name || 'Untitled', `${n} song${n === 1 ? '' : 's'}`, () => openPlaylistDetail(pl.id));
+    const art = tile('', pl.name || Tm('Untitled'), n === 1 ? Tm('{0} song', n) : Tm('{0} songs', n), () => openPlaylistDetail(pl.id));
     renderPlaylistCover(art, pl, 64);
   });
 }

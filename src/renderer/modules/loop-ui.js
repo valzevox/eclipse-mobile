@@ -127,7 +127,7 @@ function updateLoopUI() {
       el.nativeAudio.currentTime = m.time;
     });
     const del = row.querySelector('.bookmark-del');
-    del.setAttribute('aria-label', T('Remove bookmark'));
+    I18N.attr(del, 'aria-label', 'Remove bookmark');
     del.addEventListener('click', () => L.removeBookmark(getTrackCanonicalId(state.currentTrack), m.time));
     list.appendChild(row);
   }

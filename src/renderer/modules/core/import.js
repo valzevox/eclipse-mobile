@@ -432,14 +432,14 @@ function wireSpModesContainer() {
       const clientId = spClientIdInput ? spClientIdInput.value.trim() : '';
       if (!/^[a-f0-9]{32}$/i.test(clientId)) {
         if (spLoginStatus) {
-          spLoginStatus.textContent = 'Invalid Client ID';
+          I18N.text(spLoginStatus, 'Invalid Client ID');
           spLoginStatus.style.color = 'var(--md-sys-color-error, #ba1a1a)';
         }
         return;
       }
 
       if (spLoginStatus) {
-        spLoginStatus.textContent = 'Starting login...';
+        I18N.text(spLoginStatus, 'Starting login...');
         spLoginStatus.style.color = 'var(--md-sys-color-on-surface-variant)';
       }
 
@@ -448,7 +448,7 @@ function wireSpModesContainer() {
         const data = await res.json();
         if (!data.success) {
           if (spLoginStatus) {
-            spLoginStatus.textContent = data.error || 'Failed to start auth';
+            if (data.error) spLoginStatus.textContent = data.error; else I18N.text(spLoginStatus, 'Failed to start auth');
             spLoginStatus.style.color = 'var(--md-sys-color-error, #ba1a1a)';
           }
           return;
@@ -465,7 +465,7 @@ function wireSpModesContainer() {
         }
 
         if (spLoginStatus) {
-          spLoginStatus.textContent = 'Waiting for login in browser...';
+          I18N.text(spLoginStatus, 'Waiting for login in browser...');
           spLoginStatus.style.color = 'var(--md-sys-color-on-surface-variant)';
         }
 
@@ -477,7 +477,7 @@ function wireSpModesContainer() {
             clearInterval(spLoginPollTimer);
             spLoginPollTimer = null;
             if (spLoginStatus) {
-              spLoginStatus.textContent = 'Login timed out';
+              I18N.text(spLoginStatus, 'Login timed out');
               spLoginStatus.style.color = 'var(--md-sys-color-error, #ba1a1a)';
             }
             return;
@@ -509,7 +509,7 @@ function wireSpModesContainer() {
         }, 2000);
       } catch (err) {
         if (spLoginStatus) {
-          spLoginStatus.textContent = err.message || 'Error connecting to server';
+          if (err.message) spLoginStatus.textContent = err.message; else I18N.text(spLoginStatus, 'Error connecting to server');
           spLoginStatus.style.color = 'var(--md-sys-color-error, #ba1a1a)';
         }
       }
@@ -522,7 +522,7 @@ function wireSpModesContainer() {
       parsedSpotifyExport = { likes: [], playlists: [] };
       const files = Array.from(spFileInput.files || []);
       if (!files.length) {
-        if (spFileInfo) spFileInfo.textContent = 'No files selected';
+        if (spFileInfo) I18N.text(spFileInfo, 'No files selected');
         return;
       }
       const names = [];
@@ -601,7 +601,7 @@ async function runSpotifyImport({ likes = [], playlists = [], skippedPlaylists =
 
   if (totalItemsCount === 0) {
     if (spotifyStatus) {
-      spotifyStatus.textContent = 'No tracks found to import';
+      I18N.text(spotifyStatus, 'No tracks found to import');
       spotifyStatus.style.color = 'var(--md-sys-color-error, #ba1a1a)';
       spotifyStatus.classList.remove('hidden');
     }
@@ -624,7 +624,7 @@ async function runSpotifyImport({ likes = [], playlists = [], skippedPlaylists =
   wavy.set(0);
 
   if (totalItemsCount > 2000 && spotifyStatus) {
-    spotifyStatus.textContent = `This will take a while (${totalItemsCount} tracks)`;
+    I18N.text(spotifyStatus, 'This will take a while ({0} tracks)', totalItemsCount);
     spotifyStatus.style.color = 'var(--md-sys-color-primary, #6750A4)';
     spotifyStatus.classList.remove('hidden');
   }
@@ -670,11 +670,12 @@ async function runSpotifyImport({ likes = [], playlists = [], skippedPlaylists =
 
     const notFound = totalItemsCount - totalFoundCount;
     if (spotifyProgressWrap) spotifyProgressWrap.classList.add('hidden');
-    const finishMsg = (notFound > 0
-      ? `Imported ${totalFoundCount} tracks (${notFound} skipped)`
-      : `Imported ${totalFoundCount} tracks`) + (skippedPlaylists.length ? `; ${skippedPlaylists.length} Spotify playlists unavailable` : '');
+    let finishMsg = notFound > 0
+      ? Tm('Imported {0} tracks ({1} skipped)', totalFoundCount, notFound)
+      : Tm('Imported {0} tracks', totalFoundCount);
+    if (skippedPlaylists.length) finishMsg = Tm('{0}; {1}', finishMsg, Tm('{0} Spotify playlists unavailable', skippedPlaylists.length));
     if (spotifyStatus) {
-      spotifyStatus.textContent = finishMsg;
+      I18N.text(spotifyStatus, finishMsg);
       spotifyStatus.style.color = 'var(--md-sys-color-primary, #6750A4)';
       spotifyStatus.classList.remove('hidden');
     }
@@ -683,7 +684,7 @@ async function runSpotifyImport({ likes = [], playlists = [], skippedPlaylists =
     if (btnConfirmSpotifyImport) {
       btnConfirmSpotifyImport.disabled = false;
       if (spotifyBtnIcon) spotifyBtnIcon.classList.add('hidden');
-      if (spotifyBtnText) spotifyBtnText.textContent = 'Done';
+      if (spotifyBtnText) I18N.text(spotifyBtnText, 'Done');
       btnConfirmSpotifyImport.dataset.action = 'done';
     }
     if (btnCancelSpotifyImport) btnCancelSpotifyImport.disabled = false;
@@ -713,7 +714,7 @@ async function handleSpotifyFileImport() {
 
   if (!doLikes && !doPlaylists) {
     if (spotifyStatus) {
-      spotifyStatus.textContent = 'Select at least Liked songs or Playlists';
+      I18N.text(spotifyStatus, 'Select at least Liked songs or Playlists');
       spotifyStatus.style.color = 'var(--md-sys-color-error, #ba1a1a)';
       spotifyStatus.classList.remove('hidden');
     }
@@ -724,7 +725,7 @@ async function handleSpotifyFileImport() {
   const playlistsToImport = doPlaylists ? (parsedSpotifyExport.playlists || []) : [];
   if (!likesToImport.length && !playlistsToImport.length) {
     if (spotifyStatus) {
-      spotifyStatus.textContent = 'No tracks found in the selected files';
+      I18N.text(spotifyStatus, 'No tracks found in the selected files');
       spotifyStatus.style.color = 'var(--md-sys-color-error, #ba1a1a)';
       spotifyStatus.classList.remove('hidden');
     }
@@ -739,7 +740,7 @@ async function handleSpotifyLoginImport() {
 
   if (!doLikes && !doPlaylists) {
     if (spotifyStatus) {
-      spotifyStatus.textContent = 'Select at least Liked songs or Playlists';
+      I18N.text(spotifyStatus, 'Select at least Liked songs or Playlists');
       spotifyStatus.style.color = 'var(--md-sys-color-error, #ba1a1a)';
       spotifyStatus.classList.remove('hidden');
     }
@@ -747,7 +748,7 @@ async function handleSpotifyLoginImport() {
   }
 
   if (spotifyStatus) {
-    spotifyStatus.textContent = 'Fetching Spotify library...';
+    I18N.text(spotifyStatus, 'Fetching Spotify library...');
     spotifyStatus.style.color = 'var(--md-sys-color-primary, #6750A4)';
     spotifyStatus.classList.remove('hidden');
   }
@@ -759,7 +760,7 @@ async function handleSpotifyLoginImport() {
     const data = await res.json();
     if (!data.success) {
       if (spotifyStatus) {
-        spotifyStatus.textContent = data.error || 'Failed to fetch Spotify library';
+        if (data.error) spotifyStatus.textContent = data.error; else I18N.text(spotifyStatus, 'Failed to fetch Spotify library');
         spotifyStatus.style.color = 'var(--md-sys-color-error, #ba1a1a)';
         spotifyStatus.classList.remove('hidden');
       }
@@ -770,9 +771,7 @@ async function handleSpotifyLoginImport() {
 
     if (!(data.likes?.length || data.playlists?.some(pl => pl.tracks?.length))) {
       if (spotifyStatus) {
-        spotifyStatus.textContent = data.partial
-          ? `No available tracks to import. ${(data.skippedPlaylists || []).map(pl => `${pl.name}: ${pl.error}`).join('; ')}`
-          : 'No tracks found in your Spotify library';
+        I18N.text(spotifyStatus, data.partial ? Tm('No available tracks to import. {0}', (data.skippedPlaylists || []).map(pl => `${pl.name}: ${pl.error}`).join('; ')) : Tm('No tracks found in your Spotify library'));
         spotifyStatus.style.color = 'var(--md-sys-color-error, #ba1a1a)';
         spotifyStatus.classList.remove('hidden');
       }
@@ -783,9 +782,9 @@ async function handleSpotifyLoginImport() {
     if (data.partial) {
       const skipped = data.skippedPlaylists || [];
       const details = skipped.map(pl => `• ${pl.name}: ${pl.error}`).join('\n');
-      if (!window.confirm(`${skipped.length} Spotify playlist(s) could not be read:\n${details}\n\nImport the available tracks only?`)) {
+      if (!window.confirm(`${Tf('{0} Spotify playlists could not be read:', skipped.length)}\n${details}\n\n${T('Import the available tracks only?')}`)) {
         if (spotifyStatus) {
-          spotifyStatus.textContent = 'Partial import cancelled';
+          I18N.text(spotifyStatus, 'Partial import cancelled');
           spotifyStatus.classList.remove('hidden');
         }
         if (btnConfirmSpotifyImport) btnConfirmSpotifyImport.disabled = false;
@@ -796,7 +795,7 @@ async function handleSpotifyLoginImport() {
     await runSpotifyImport({ likes: data.likes || [], playlists: data.playlists || [], skippedPlaylists: data.skippedPlaylists || [] });
   } catch (err) {
     if (spotifyStatus) {
-      spotifyStatus.textContent = err.message || 'Failed to fetch Spotify library';
+      if (err.message) spotifyStatus.textContent = err.message; else I18N.text(spotifyStatus, 'Failed to fetch Spotify library');
       spotifyStatus.style.color = 'var(--md-sys-color-error, #ba1a1a)';
       spotifyStatus.classList.remove('hidden');
     }
@@ -901,17 +900,17 @@ async function handleSpotifyImportAction() {
     }
 
     if (spotifyProgressWrap) spotifyProgressWrap.classList.add('hidden');
-    let finishMsg = `Imported ${foundTracks.length} tracks.`;
+    let finishMsg = Tm('Imported {0} tracks.', foundTracks.length);
     if (notFound > 0) {
-      finishMsg = `Imported ${foundTracks.length} tracks. ${notFound} not found.`;
+      finishMsg = Tm('Imported {0} tracks. {1} not found.', foundTracks.length, notFound);
       const fs = foundTracks.failStats || {};
       if (fs.errors > notFound / 2 && fs.commonError) {
-        finishMsg += ` Search errors: ${fs.commonError}`;
+        finishMsg = Tm('{0} {1}', finishMsg, Tm('Search errors: {0}', fs.commonError));
       }
     }
     if (window.__eclipseLogError) window.__eclipseLogError('INFO', 'Import summary: ' + finishMsg);
     if (spotifyStatus) {
-      spotifyStatus.textContent = finishMsg;
+      I18N.text(spotifyStatus, finishMsg);
       spotifyStatus.style.color = 'var(--md-sys-color-primary, #6750A4)';
       spotifyStatus.classList.remove('hidden');
     }
@@ -920,7 +919,7 @@ async function handleSpotifyImportAction() {
     if (btnConfirmSpotifyImport) {
       btnConfirmSpotifyImport.disabled = false;
       if (spotifyBtnIcon) spotifyBtnIcon.classList.add('hidden');
-      if (spotifyBtnText) spotifyBtnText.textContent = 'Done';
+      if (spotifyBtnText) I18N.text(spotifyBtnText, 'Done');
       btnConfirmSpotifyImport.dataset.action = 'done';
     }
     if (btnCancelSpotifyImport) btnCancelSpotifyImport.disabled = false;
@@ -997,7 +996,7 @@ function wireAppleModesContainer() {
         if (appleChkPlaylists) { appleChkPlaylists.checked = true; appleChkPlaylists.disabled = false; }
         if (appleFileSummary) {
           appleFileSummary.classList.remove('hidden');
-          appleFileSummary.textContent = `Found ${parsedAppleExport.likes.length} liked songs and ${parsedAppleExport.playlists.length} playlists`;
+          I18N.text(appleFileSummary, 'Found {0} liked songs and {1} playlists', parsedAppleExport.likes.length, parsedAppleExport.playlists.length);
         }
       } else {
         if (appleChkContainer) appleChkContainer.classList.add('hidden');
@@ -1005,11 +1004,11 @@ function wireAppleModesContainer() {
           appleFileSummary.classList.remove('hidden');
           if (hasPlaylists) {
             const totalTracks = parsedAppleExport.playlists.reduce((acc, p) => acc + (p.tracks ? p.tracks.length : 0), 0);
-            appleFileSummary.textContent = `Found ${parsedAppleExport.playlists.length} playlists (${totalTracks} tracks)`;
+            I18N.text(appleFileSummary, 'Found {0} playlists ({1} tracks)', parsedAppleExport.playlists.length, totalTracks);
           } else if (hasLikes) {
-            appleFileSummary.textContent = `Found ${parsedAppleExport.likes.length} liked tracks`;
+            I18N.text(appleFileSummary, 'Found {0} liked tracks', parsedAppleExport.likes.length);
           } else {
-            appleFileSummary.textContent = 'No tracks found in selected files';
+            I18N.text(appleFileSummary, 'No tracks found in selected files');
           }
         }
       }
@@ -1051,7 +1050,7 @@ async function handleAppleImportAction() {
     const totalItemsCount = likesToImport.length + playlistsToImport.reduce((acc, p) => acc + (p.tracks ? p.tracks.length : 0), 0);
     if (totalItemsCount === 0) {
       if (appleStatus) {
-        appleStatus.textContent = 'No tracks selected or found to import';
+        I18N.text(appleStatus, 'No tracks selected or found to import');
         appleStatus.style.color = 'var(--md-sys-color-error, #ba1a1a)';
         appleStatus.classList.remove('hidden');
       }
@@ -1111,10 +1110,10 @@ async function handleAppleImportAction() {
       const notFound = totalItemsCount - totalFoundCount;
       if (appleProgressWrap) appleProgressWrap.classList.add('hidden');
       const finishMsg = notFound > 0
-        ? `Imported ${totalFoundCount} tracks (${notFound} skipped)`
-        : `Imported ${totalFoundCount} tracks`;
+        ? Tm('Imported {0} tracks ({1} skipped)', totalFoundCount, notFound)
+        : Tm('Imported {0} tracks', totalFoundCount);
       if (appleStatus) {
-        appleStatus.textContent = finishMsg;
+        I18N.text(appleStatus, finishMsg);
         appleStatus.style.color = 'var(--md-sys-color-primary, #6750A4)';
         appleStatus.classList.remove('hidden');
       }
@@ -1123,7 +1122,7 @@ async function handleAppleImportAction() {
       if (btnConfirmAppleImport) {
         btnConfirmAppleImport.disabled = false;
         if (appleBtnIcon) appleBtnIcon.classList.add('hidden');
-        if (appleBtnText) appleBtnText.textContent = 'Done';
+        if (appleBtnText) I18N.text(appleBtnText, 'Done');
         btnConfirmAppleImport.dataset.action = 'done';
       }
       if (btnCancelAppleImport) btnCancelAppleImport.disabled = false;
@@ -1210,13 +1209,13 @@ async function handleAppleImportAction() {
 
     if (appleProgressWrap) appleProgressWrap.classList.add('hidden');
     let finishMsg = notFound > 0
-      ? `Imported ${foundTracks.length} tracks (${notFound} skipped)`
-      : `Imported ${foundTracks.length} tracks`;
+      ? Tm('Imported {0} tracks ({1} skipped)', foundTracks.length, notFound)
+      : Tm('Imported {0} tracks', foundTracks.length);
     if (data.hasMore) {
-      finishMsg += `. Imported the first ${tracks.length} tracks. Use Export files to import everything.`;
+      finishMsg = Tm('{0}. {1}', finishMsg, Tm('Imported the first {0} tracks. Use Export files to import everything.', tracks.length));
     }
     if (appleStatus) {
-      appleStatus.textContent = finishMsg;
+      I18N.text(appleStatus, finishMsg);
       appleStatus.style.color = 'var(--md-sys-color-primary, #6750A4)';
       appleStatus.classList.remove('hidden');
     }
@@ -1225,7 +1224,7 @@ async function handleAppleImportAction() {
     if (btnConfirmAppleImport) {
       btnConfirmAppleImport.disabled = false;
       if (appleBtnIcon) appleBtnIcon.classList.add('hidden');
-      if (appleBtnText) appleBtnText.textContent = 'Done';
+      if (appleBtnText) I18N.text(appleBtnText, 'Done');
       btnConfirmAppleImport.dataset.action = 'done';
     }
     if (btnCancelAppleImport) btnCancelAppleImport.disabled = false;
@@ -1320,7 +1319,7 @@ function wireElectronAPI13() {
             const lib = data.library;
             // ytm-auth answers { success: false, error } inside library: that error used to be dropped,
             // which showed up as "0 playlists" with no reason
-            if (lib.success === false) return { success: false, error: lib.error || 'Không lấy được thư viện YouTube', debug: lib.debug || [] };
+            if (lib.success === false) return { success: false, error: lib.error || T("Couldn't read the YouTube library"), debug: lib.debug || [] };
             return {
               success: true,
               likes: opts.doLikes ? (lib.likes || []) : [],
@@ -1364,13 +1363,13 @@ function wireEclipseQuickYoutubeLoginAndImport() {
     btnGoogleLogin.addEventListener('click', async () => {
       const api = googleApi();
       if (!api) return;
-      if (googleLoginStatus) { googleLoginStatus.textContent = 'Logging in…'; googleLoginStatus.style.color = 'var(--md-sys-color-on-surface-variant)'; }
+      if (googleLoginStatus) { I18N.text(googleLoginStatus, 'Logging in…'); googleLoginStatus.style.color = 'var(--md-sys-color-on-surface-variant)'; }
       try { googleConnected = !!(await api.googleLogin(googleProfile())).loggedIn; } catch (e) {}
       updateGoogleAuthUI();
       // Google often refuses sign-ins inside an app window ("This browser or app may not be secure", #10):
       // say so, and point to what still works without a login
       if (!googleConnected && googleLoginStatus) {
-        googleLoginStatus.textContent = T('Not connected. If Google said this browser or app may not be secure, it blocks sign-ins inside apps: import your public playlists with their link instead.');
+        I18N.text(googleLoginStatus, 'Not connected. If Google said this browser or app may not be secure, it blocks sign-ins inside apps: import your public playlists with their link instead.');
       }
     });
   }
@@ -1408,7 +1407,7 @@ async function handleYandexLinkImport(url) {
   const target = document.getElementById('link-import-target');
   const added = addImportedTracks(target ? target.value : 'new', data.name || 'Yandex Music playlist', found, data.cover || '');
   const missing = data.tracks.length - found.length;
-  linkImportDone(missing > 0 ? `Imported ${added} tracks. ${missing} not found on YouTube.` : `Imported ${added} tracks.`);
+  linkImportDone(missing > 0 ? Tm('Imported {0} tracks. {1} not found on YouTube.', added, missing) : Tm('Imported {0} tracks.', added));
 }
 
 async function handleLinkImportAction() {
@@ -1507,7 +1506,7 @@ async function handleLinkImportAction() {
     const target = document.getElementById('link-import-target');
     const targetId = target ? target.value : 'new';
     const added = addImportedTracks(targetId, data.name, data.tracks, data.cover || '');
-    eclipseShowToast(`Imported ${added} tracks`, 'success');
+    eclipseShowToast(Tm('Imported {0} tracks', added), 'success');
     closeLinkImportModal();
   } catch (err) {
     if (linkImportProgressWrap) linkImportProgressWrap.classList.add('hidden');
@@ -1583,8 +1582,8 @@ function wireAddEventListener16() {
       bar.to = 0;
       bar.dur = 0;
     });
-    if (cacheAudioSize) { cacheAudioSize.textContent = 'calculating...'; cacheAudioSize.dataset.val = '0'; }
-    if (cacheWebSize) { cacheWebSize.textContent = 'calculating...'; cacheWebSize.dataset.val = '0'; }
+    if (cacheAudioSize) { I18N.text(cacheAudioSize, 'calculating...'); cacheAudioSize.dataset.val = '0'; }
+    if (cacheWebSize) { I18N.text(cacheWebSize, 'calculating...'); cacheWebSize.dataset.val = '0'; }
 
     cacheModal.classList.remove('hidden');
     requestAnimationFrame(() => cacheModal.classList.add('visible'));

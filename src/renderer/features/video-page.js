@@ -27,7 +27,7 @@
   let hideTimer = 0;
   let drawn = '';
 
-  const pillHtml = `<div class="mv-pill" role="group"><button type="button" data-mv="song">${esc('Song')}</button><button type="button" data-mv="video">MV</button></div>`;
+  const pillHtml = `<div class="mv-pill" role="group"><button type="button" data-mv="song" data-i18n>${esc('Song')}</button><button type="button" data-mv="video">MV</button></div>`;
   function addPill(host, before) {
     if (!host) return;
     host.insertAdjacentHTML('beforeend', pillHtml);
@@ -189,7 +189,6 @@
         const on = (b.dataset.mv === 'video') === want;
         b.classList.toggle('on', on);
         b.setAttribute('aria-pressed', String(on));
-        if (b.dataset.mv === 'song') b.textContent = T('Song');
       });
     });
     for (const id of ['btn-mv-size', 'btn-mv-size-tv']) if ($(id)) $(id).textContent = s.height ? `${s.height}p` : '';

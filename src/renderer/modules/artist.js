@@ -89,7 +89,7 @@ async function loadArtistAlbums(artistQuery, run) {
     if (!data || !data.success || !Array.isArray(data.albums) || data.albums.length === 0) return;
     const albums = data.albums;
     renderAlbumCards(grid, albums, (a) => a.year || '');
-    if (countEl) countEl.textContent = `${albums.length} album${albums.length === 1 ? '' : 's'}`;
+    if (countEl) I18N.text(countEl, albums.length === 1 ? Tm('{0} album', albums.length) : Tm('{0} albums', albums.length));
     // the tabs only show once there is something besides songs
     if (tabs) tabs.style.display = '';
   } catch (e) {}
@@ -193,7 +193,7 @@ function renderArtistTracks() {
   const btn = document.getElementById('btn-artist-tracks-toggle');
   if (btn) {
     btn.classList.toggle('hidden', all.length <= ARTIST_TOP_SONGS);
-    btn.textContent = artistTracksExpanded ? 'Show less' : 'Show all';
+    I18N.text(btn, artistTracksExpanded ? Tm('Show less') : Tm('Show all'));
   }
   if (el.artistTracksList) renderTracks(el.artistTracksList, artistTracksExpanded ? all : all.slice(0, ARTIST_TOP_SONGS), 'artist');
 }
@@ -302,12 +302,12 @@ async function openArtistProfile(artistName, { id = '', video = '' } = {}) {
     setArtistHero(artist.banner || '', artist.avatar || '', run);
 
     const tracks = artist.tracks || [];
-    if (el.artistTracksCount) el.artistTracksCount.textContent = tracks.length ? `${tracks.length} songs` : '';
+    if (el.artistTracksCount) I18N.text(el.artistTracksCount, tracks.length ? Tm('{0} songs', tracks.length) : Tm(''));
     if (el.btnPlayArtistTracks) el.btnPlayArtistTracks.disabled = tracks.length === 0;
     requestAnimationFrame(() => {
       if (run !== artistRunId) return;
       if (tracks.length) renderArtistTracks();
-      else if (el.artistTracksList) el.artistTracksList.innerHTML = '<div class="empty-hint">No tracks found for this artist.</div>';
+      else if (el.artistTracksList) el.artistTracksList.innerHTML = '<div class="empty-hint" data-i18n>No tracks found for this artist.</div>';
     });
   } catch (e) {
     clearTimeout(bioTimeout);
@@ -344,11 +344,11 @@ async function playFollowedArtist(a) {
     const res = await fetch(`http://127.0.0.1:${state.serverPort}/api/artist?${q}`);
     const data = await res.json();
     const tracks = (data && data.success && data.artist && data.artist.tracks) || [];
-    if (!tracks.length) { eclipseShowToast(`No songs found for ${a.name}`, 'warning'); return; }
+    if (!tracks.length) { eclipseShowToast(Tm('No songs found for {0}', a.name), 'warning'); return; }
     state.myWaveActive = false;
     playTrack(tracks[0], [...tracks], 0);
   } catch (e) {
-    eclipseShowToast(`Couldn't play ${a.name}`, 'error');
+    eclipseShowToast(Tm("Couldn't play {0}", a.name), 'error');
   }
 }
 
@@ -429,7 +429,7 @@ function updateArtistsCount() {
   const badge = document.getElementById('artists-count');
   if (badge) badge.textContent = n;
   const sub = document.getElementById('artists-subtitle');
-  if (sub) sub.textContent = n === 1 ? T('1 artist followed') : Tf('{0} artists followed', n);
+  if (sub) I18N.text(sub, n === 1 ? '1 artist followed' : '{0} artists followed', n);
 }
 
 function renderArtistsTab() {
@@ -439,7 +439,7 @@ function renderArtistsTab() {
   updateArtistsCount();
   grid.innerHTML = '';
   if (!list.length) {
-    grid.innerHTML = `<div class="empty-hint">${escapeHtml(T('No artists yet. Open an artist and tap Follow to see them here.'))}</div>`;
+    grid.innerHTML = '<div class="empty-hint" data-i18n>No artists yet. Open an artist and tap Follow to see them here.</div>';
     return;
   }
   sortedLibrary('artists', list).forEach((a) => grid.appendChild(followedArtistCard(a)));

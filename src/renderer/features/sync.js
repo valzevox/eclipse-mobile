@@ -77,7 +77,7 @@
     'eclipse_mesh_brightness', 'eclipse_mesh_cfg', 'eclipse_font', 'eclipse_corner_radius', 'eclipse_glass_blur', 'eclipse_ui_alpha', 'eclipse_text_alpha',
     'eclipse_cover_bg_brightness', 'devsize_vfx', 'eclipse_lyrics_word_style', 'eclipse_lyrics_ease', 'eclipse_lyrics_speed',
     'eclipse_lyrics_gradient_tightness', 'eclipse_gradient_tight', 'eclipse_wavy_progress', 'eclipse_progress_knob', 'eclipse_progress_bg',
-    'eclipse_highlight_buttons', 'eclipse_track_art', 'eclipse_ui_lang', 'eclipse_ui_lang', 'eclipse_tr_enabled', 'eclipse_tr_lang', 'eclipse_tr_auto', 'eclipse_crossfade', 'eclipse_automix', 'eclipse_automix_mode', 'eclipse_automix_auto', 'eclipse_automix_skip_album', 'eclipse_sleep_fade', 'eclipse_shuffle_style',
+    'eclipse_highlight_buttons', 'eclipse_track_art', 'eclipse_ui_lang', 'eclipse_lang_mode', 'eclipse_tr_enabled', 'eclipse_tr_lang', 'eclipse_tr_auto', 'eclipse_crossfade', 'eclipse_automix', 'eclipse_automix_mode', 'eclipse_automix_auto', 'eclipse_automix_skip_album', 'eclipse_sleep_fade', 'eclipse_shuffle_style',
     'eclipse_icon_pack', 'eclipse_adv_intensity_bg', 'eclipse_lyrics_source', 'eclipse_word_source', 'eclipse_track_trims', 'eclipse_bookmarks',
     'eclipse_blocked_artists', 'eclipse_blocked_tracks'];
   const LISTENS_KEY = 'eclipse_listens_v1';
@@ -676,7 +676,7 @@
   setInterval(() => {
     if (!linking) return;
     const left = Math.max(0, Math.round((linking.until - Date.now()) / 1000));
-    document.querySelectorAll('[data-countdown]').forEach((c) => { c.textContent = `Works for ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`; });
+    document.querySelectorAll('[data-countdown]').forEach((c) => { window.EclipseI18n.text(c, 'Works for {0}:{1}', Math.floor(left / 60), String(left % 60).padStart(2, '0')); });
   }, 1000);
 
   function hook() {

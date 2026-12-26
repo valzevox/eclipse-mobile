@@ -101,7 +101,7 @@ function wireFavoritesTracksList() {
       state.favorites.splice(toIdx, 0, moved);
       localStorage.setItem('devsize_favorites', JSON.stringify(state.favorites));
       if (el.favoritesSubtitle) {
-        el.favoritesSubtitle.textContent = `${state.favorites.length} tracks saved`;
+        I18N.text(el.favoritesSubtitle, '{0} tracks saved', state.favorites.length);
       }
     }
   });
@@ -485,7 +485,7 @@ function wireTracks() {
       const tracks = [...multiSel.tracks.values()];
       if (!tracks.length) return;
       openDownloadAllModal({ name: multiSel.context === 'favorites' ? 'Favorites' : ((state.playlists || []).find(p => p.id === state.currentPlaylistId) || {}).name || 'Songs', tracks },
-        `Download ${tracks.length} song${tracks.length === 1 ? '' : 's'}`);
+        tracks.length === 1 ? Tm('Download {0} song', 1) : Tm('Download {0} songs', tracks.length));
     });
   }
 }
@@ -695,7 +695,7 @@ function wireNativeAudio2() {
       saveTrackTrim(trackToDownload, trim);
       if (btnReset) btnReset.classList.toggle('hidden', !trim);
       const T = window.EclipseTrim;
-      eclipseShowToast(trim ? `Trim saved: ${T.formatPreciseTime(trim.start)} – ${T.formatPreciseTime(trim.end)}` : 'That keeps the whole song, so there is no trim', trim ? 'success' : 'info');
+      eclipseShowToast(trim ? Tm('Trim saved: {0} – {1}', T.formatPreciseTime(trim.start), T.formatPreciseTime(trim.end)) : Tm('That keeps the whole song, so there is no trim'), trim ? 'success' : 'info');
       if (trim) {
         const s = document.getElementById('trim-start');
         const e = document.getElementById('trim-end');
@@ -714,7 +714,7 @@ function wireNativeAudio2() {
       trimDraft.end = trimDraft.dur;
       updateTrimmerUI();
       btnReset.classList.add('hidden');
-      eclipseShowToast('Trim removed', 'info');
+      eclipseShowToast(Tm('Trim removed'), 'info');
     });
     if (el.nativeAudio) el.nativeAudio.addEventListener('timeupdate', () => {
       const pane = document.getElementById('dl-pane-trim');

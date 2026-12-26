@@ -16,10 +16,12 @@
   function permRows(st) {
     const s = st || {};
     return [
-      { key: 'notify', title: 'Thông báo', reason: 'Hiện nút điều khiển nhạc và tiến độ tải bản cập nhật.', allowed: s.notify },
-      { key: 'install', title: 'Cài ứng dụng không rõ nguồn', reason: 'Để Eclipse tự cài bản cập nhật mới trong app.', allowed: s.install },
-      { key: 'background', title: 'Phát nhạc nền', reason: 'Để máy không tắt nhạc khi bạn tắt màn hình hoặc mở app khác.', allowed: s.background },
-    ];
+      { key: 'notify', title: 'Notifications', reason: 'Shows the music controls and the progress of app updates.', allowed: s.notify },
+      { key: 'install', title: 'Install unknown apps', reason: 'Lets Eclipse install its own updates.', allowed: s.install },
+      { key: 'background', title: 'Play in the background', reason: 'Keeps the music on when the screen is off or another app is open.', allowed: s.background },
+      // only on phones whose own island does not take Eclipse (mobile/own-island.js); null elsewhere
+      { key: 'island', title: 'Display over other apps', reason: 'Shows the song in an island at the top of the screen while you use other apps.', allowed: s.island },
+    ].filter((r) => r.key !== 'island' || typeof s.island === 'boolean');
   }
 
   if (typeof module !== 'undefined' && module.exports) {
@@ -30,10 +32,11 @@
   const platform = () => (root.Capacitor && root.Capacitor.getPlatform ? root.Capacitor.getPlatform() : 'web');
 
   async function readStatus() {
-    const out = { notify: null, install: null, background: null };
+    const out = { notify: null, install: null, background: null, island: null };
     try { const s = root.EclipseIsland && await root.EclipseIsland.status(); if (s && typeof s.notifications === 'boolean') out.notify = s.notifications; } catch (_) {}
     try { const u = root.EclipseNative && root.EclipseNative.updater && await root.EclipseNative.updater.status(); if (u) out.install = !!u.canInstall; } catch (_) {}
     try { if (root.EclipseBackground) out.background = await root.EclipseBackground.allowed(); } catch (_) {}
+    try { if (root.EclipseIsland && root.EclipseIsland.wantsOwn && await root.EclipseIsland.wantsOwn()) out.island = await root.EclipseIsland.overlay.allowed(); } catch (_) {}
     return out;
   }
 
@@ -46,6 +49,10 @@
     } else if (key === 'background' && root.EclipseBackground) {
       localStorage.setItem('eclipse_bg_asked', '1');
       await root.EclipseBackground.allow();
+    } else if (key === 'island' && root.EclipseIsland) {
+      root.EclipseIsland.overlay.setEnabled(true);
+      root.dispatchEvent(new Event('eclipse:overlay'));
+      await root.EclipseIsland.overlay.allow();
     }
   }
 
@@ -72,11 +79,11 @@
     const st = await readStatus();
     const rows = permRows(st).filter((r) => r.allowed !== null);
     const list = box.querySelector('.pi-list');
-    list.innerHTML = rows.map((r) => `<div class="pi-row" data-key="${r.key}"><div class="pi-txt"><div class="pi-t">${r.title}</div><div class="pi-r">${r.reason}</div></div>${
-      r.allowed ? '<button type="button" class="pi-ok" tabindex="-1">Đã cho phép</button>' : '<button type="button" class="pi-allow">Cho phép</button>'}</div>`).join('');
+    list.innerHTML = rows.map((r) => `<div class="pi-row" data-key="${r.key}"><div class="pi-txt"><div class="pi-t" data-i18n>${r.title}</div><div class="pi-r" data-i18n>${r.reason}</div></div>${
+      r.allowed ? '<button type="button" class="pi-ok" tabindex="-1" data-i18n>Allowed</button>' : '<button type="button" class="pi-allow" data-i18n>Allow</button>'}</div>`).join('');
     const allOk = rows.every((r) => r.allowed);
     box.querySelector('.pi-done').style.display = allOk ? '' : 'none';
-    box.querySelector('.pi-skip').textContent = allOk ? 'Đóng' : 'Bỏ qua';
+    box.querySelector('.pi-skip').textContent = allOk ? 'Close' : 'Skip';
   }
 
   function close() {
@@ -98,7 +105,7 @@
     }
     box = document.createElement('div');
     box.id = 'eclipse-perm-intro';
-    box.innerHTML = '<div class="pi-card"><h3>Cho phép vài quyền</h3><p class="pi-sub">Để Eclipse chạy tốt nhất. Bạn có thể đổi lại trong Cài đặt bất cứ lúc nào.</p><div class="pi-list"></div><div class="pi-foot"><button type="button" class="pi-skip">Bỏ qua</button><button type="button" class="pi-done" style="display:none">Xong</button></div></div>';
+    box.innerHTML = '<div class="pi-card"><h3 data-i18n>Allow a few things</h3><p class="pi-sub" data-i18n>So Eclipse works at its best. You can change this in Settings at any time.</p><div class="pi-list"></div><div class="pi-foot"><button type="button" class="pi-skip" data-i18n>Skip</button><button type="button" class="pi-done" style="display:none" data-i18n>Done</button></div></div>';
     document.body.appendChild(box);
     box.addEventListener('click', async (e) => {
       const b = e.target.closest('button');

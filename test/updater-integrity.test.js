@@ -146,7 +146,7 @@ test('mobile/media-controls.js passes { url, sha512, version, size } intact and 
   }
 });
 
-test('src/renderer/ui/update-notifier.js preserves Vietnamese localization, propagates size, reads minSupportedVersion || minSupported, avoids &bull; in textContent, and shows inline Retry without openExternal fallback', () => {
+test('src/renderer/ui/update-notifier.js is written in English with Vietnamese in the i18n table, propagates size, reads minSupportedVersion || minSupported, avoids &bull; in textContent, and shows inline Retry without openExternal fallback', () => {
   const src = read('src/renderer/ui/update-notifier.js');
 
   // Every Universal packages branch in selectPackageForEnvironment propagates size: ... and never selects pkgs.vivo
@@ -159,19 +159,14 @@ test('src/renderer/ui/update-notifier.js preserves Vietnamese localization, prop
   // minSupportedVersion || minSupported check
   assert.match(src, /const minSupported = manifest\.minSupportedVersion \|\| manifest\.minSupported;/);
 
-  // Original Vietnamese strings preserved (P2-A) and Unicode bullet used instead of &bull;
-  assert.ok(src.includes('Cảnh Báo Thu Hồi Bản Phát Hành'));
-  assert.ok(src.includes('Cảnh Báo Phiên Bản Lỗi'));
-  assert.ok(src.includes('Cập Nhật Bản Vá Ngay'));
-  assert.ok(src.includes('Bắt Buộc Cập Nhật'));
-  assert.ok(src.includes('Cập Nhật Ngay'));
-  assert.ok(src.includes('Đã Hiểu'));
-  assert.ok(src.includes("v.busy ? 'Ẩn' : 'Later'"));
-  assert.ok(src.includes("sẵn sàng để cài"));
-  assert.ok(src.includes('Bản vá đang được chuẩn bị'));
-  assert.ok(src.includes('bị thu hồi'));
-  assert.ok(src.includes('hết hạn hỗ trợ'));
-  assert.ok(src.includes('Cập nhật thành công v'));
+  // English in the code (every language is translated from it), Vietnamese written by hand in ui/i18n.js: the dialog
+  // used to be half Vietnamese and half English whatever the language. Unicode bullet instead of &bull;
+  const { fixedFor } = require('../src/renderer/ui/i18n.js');
+  for (const words of ['This release was withdrawn', 'Your version has a serious problem', 'Install the fix now', 'Update required', 'Update now', 'Got it',
+    'Hide', 'Later', 'Eclipse v{0} is ready to install', 'A fix is on its way', 'Your version (v{0}) was withdrawn', 'Version {0} is no longer supported', 'Updated to v{0}']) {
+    assert.ok(src.includes(`'${words}'`), words);
+    assert.ok(fixedFor('vi', words), words);
+  }
   assert.ok(src.includes("• Checks for updates automatically"));
 
   // No HTML entity &bull; passed via setStatus/textContent
@@ -188,14 +183,14 @@ test('src/renderer/ui/update-notifier.js preserves Vietnamese localization, prop
   assert.match(checkBody, /if \(isCurrentBlocked\)[\s\S]*?sha512:\s*pkg\.sha512[\s\S]*?size:\s*pkg\.size \|\| 0[\s\S]*?isBlocked:\s*true/);
   assert.match(checkBody, /if \(minSupported && isNewerVer\(minSupported, CURRENT_VER\)\)[\s\S]*?sha512:\s*pkg\.sha512[\s\S]*?size:\s*pkg\.size \|\| 0[\s\S]*?isMandatory:\s*true/);
 
-  // Inline error + localized Retry button ('Thử lại') on failed state; no openExternal fallback inside native update flow
+  // Inline error + translated Retry button on failed state; no openExternal fallback inside native update flow
   const nativeSection = src.slice(src.indexOf('// ---- Android native update flow'), src.indexOf("const statusEl = document.getElementById('update-status')"));
-  assert.match(nativeSection, /st\.state === 'failed'[\s\S]*?u\.goBtn\.textContent = 'Thử lại'/);
+  assert.match(nativeSection, /st\.state === 'failed'[\s\S]*?I18N\.text\(u\.goBtn, 'Try again'\)/);
   assert.match(nativeSection, /u\.goBtn\.disabled = false;/);
-  assert.match(nativeSection, /if \(u\.statusTxt\) u\.statusTxt\.textContent = msg;/);
-  assert.match(nativeSection, /PERMISSION_NEEDED[\s\S]*?Cài ứng dụng không rõ nguồn/);
-  assert.match(nativeSection, /PLAYBACK_ACTIVE[\s\S]*?tạm dừng phát nhạc/);
-  assert.match(nativeSection, /Cập nhật thất bại: /);
+  assert.match(nativeSection, /if \(u\.statusTxt\) I18N\.text\(u\.statusTxt, msg\);/);
+  assert.match(nativeSection, /PERMISSION_NEEDED[\s\S]*?Install unknown apps/);
+  assert.match(nativeSection, /PLAYBACK_ACTIVE[\s\S]*?Pause the music before installing/);
+  assert.match(nativeSection, /Update failed: /);
   assert.doesNotMatch(nativeSection, /openExternal/, 'Native APK update failures must never fall back to openExternal');
 });
 
@@ -497,7 +492,7 @@ test('Universal package selection supports packages.standard compatibility alias
   assert.equal(badIosPkg.reason, 'package_name_mismatch');
 });
 
-test('Legacy com.spotify.music refuses Universal APK (even when blocked/mandatory) and shows Vietnamese migration notice', async () => {
+test('Legacy com.spotify.music refuses Universal APK (even when blocked/mandatory) and shows the migration notice', async () => {
   const sha = 'E'.repeat(86) + '==';
   const manifest = {
     version: '1.3.0',
@@ -541,10 +536,10 @@ test('Legacy com.spotify.music refuses Universal APK (even when blocked/mandator
 
   await api.check();
   assert.equal(startCalls.length, 0, 'legacy Vivo package must never start Universal APK download');
-  assert.match(statusEl.textContent, /Vivo cũ/);
+  assert.match(statusEl.textContent, /old vivo build/);
   assert.equal(modals.length, 1);
-  assert.match(modals[0].innerHTML, /Cần Chuyển Đổi Sang Bản Universal/);
-  assert.match(modals[0].innerHTML, /Đã Hiểu/);
+  assert.match(modals[0].innerHTML, /Move to the Universal version/);
+  assert.match(modals[0].innerHTML, /Got it/);
   assert.match(modals[0].innerHTML, /com\.spotify\.music/);
   assert.match(modals[0].innerHTML, /com\.valzevox\.eclipsemobile/);
 });
@@ -579,9 +574,9 @@ test('Unknown or missing Android package ID fails closed and never starts update
 
     await api.check();
     assert.equal(startCalls.length, 0);
-    assert.match(statusEl.textContent, /Không thể xác minh/);
+    assert.match(statusEl.textContent, /find an update that fits this build/);
     assert.equal(modals.length, 1);
-    assert.match(modals[0].innerHTML, /Cập Nhật Bị Chặn/);
+    assert.match(modals[0].innerHTML, /Update blocked/);
   }
 });
 
@@ -640,7 +635,7 @@ test('Vivo/iQOO runtime hardware integrations remain intact in Universal APK bui
   const mcJs = read('mobile/media-controls.js');
   const uiJs = read('mobile/mobile-ui.js');
 
-  assert.match(pluginSrc, /who\.contains\("vivo"\) \|\| who\.contains\("iqoo"\)\) return "vivo";/);
+  assert.match(read(`${JAVA_DIR}/PhoneInfo.java`), /who\.contains\("vivo"\) \|\| who\.contains\("iqoo"\)\) return "vivo";/);
   assert.match(pluginSrc, /private void postVivo\(/);
   assert.match(pluginSrc, /private void readVivoAnswer\(/);
   assert.match(pluginSrc, /nm\.cancel\(VivoIsland\.TAG, ISLAND_ID\);/);

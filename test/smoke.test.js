@@ -184,6 +184,7 @@ test('renderer requires consent before importing a partial Spotify library', asy
   let imported = null;
   let prompt = '';
   const context = {
+    ...require('./helpers/i18n-stub'),
     spChkLikes2: { checked: true }, spChkPlaylists2: { checked: true },
     spotifyStatus: { textContent: '', style: {}, classList: { remove() {} } },
     btnConfirmSpotifyImport: { disabled: false }, btnCancelSpotifyImport: { disabled: false },

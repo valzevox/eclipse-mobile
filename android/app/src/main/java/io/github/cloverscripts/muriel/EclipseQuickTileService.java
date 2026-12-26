@@ -18,7 +18,7 @@ public class EclipseQuickTileService extends TileService {
         MediaControlsPlugin plugin = MediaControlsPlugin.instance;
         boolean playing = plugin != null && plugin.nowPlaying;
         tile.setState(playing ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
-        tile.setLabel(playing ? "Pause" : "Play");
+        tile.setLabel(Words.get(this, playing ? "Pause" : "Play"));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.setSubtitle("Eclipse");
         }

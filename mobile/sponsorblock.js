@@ -72,7 +72,7 @@ module.exports = function sponsorblock() {
     skipped.add(hit.uuid);
     if (typeof c.seek === 'function') c.seek(hit.end);
     else a.currentTime = hit.end;
-    if (typeof c.toast === 'function') c.toast('Skipped sponsor segment');
+    if (typeof c.toast === 'function') c.toast(window.EclipseI18n ? window.EclipseI18n.Tm('Skipped sponsor segment') : 'Skipped sponsor segment');
   }
 
   window.addEventListener('eclipse:track', onTrack);
