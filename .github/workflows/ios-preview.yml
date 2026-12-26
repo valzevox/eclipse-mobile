@@ -1,0 +1,309 @@
+name: Eclipse iOS Preview
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eclipse-ios-preview-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-ios-preview:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - name: Validate Dispatch Event & Branch Ref
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          SAFE_EVENT="$(printf '%s' "${EVENT_NAME}" | tr '\r\n' '  ')"
+          SAFE_REF="$(printf '%s' "${REF}" | tr '\r\n' '  ')"
+          if [ "${EVENT_NAME}" != "workflow_dispatch" ]; then
+            echo "::error::Unsupported event for iOS preview workflow: expected workflow_dispatch, got ${SAFE_EVENT}"
+            exit 1
+          fi
+          case "${REF}" in
+            refs/heads/main|refs/heads/dev)
+              echo "Validated dispatch event=${EVENT_NAME} ref=${REF}"
+              ;;
+            *)
+              echo "::error::Only refs/heads/main and refs/heads/dev are allowed for iOS preview builds (got: ${SAFE_REF})"
+              exit 1
+              ;;
+          esac
+
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Record Build Environment
+        id: env_info
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          MACOS_VER="$(sw_vers -productName) $(sw_vers -productVersion) ($(sw_vers -buildVersion))"
+          XCODE_VER="$(xcodebuild -version | tr '\n' ' ' | sed 's/  */ /g; s/ $//')"
+          ARCH="$(uname -m)"
+          NODE_VER="$(node -v)"
+          NPM_VER="$(npm -v)"
+          echo "macOS: ${MACOS_VER}"
+          echo "Xcode: ${XCODE_VER}"
+          echo "Arch: ${ARCH}"
+          echo "Node: ${NODE_VER}"
+          echo "npm: ${NPM_VER}"
+          printf 'macos_version=%s\n' "${MACOS_VER}" >> "${GITHUB_OUTPUT}"
+          printf 'xcode_version=%s\n' "${XCODE_VER}" >> "${GITHUB_OUTPUT}"
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "### Eclipse iOS Preview Environment"
+              echo ""
+              echo "| Field | Value |"
+              echo "| --- | --- |"
+              echo "| Branch | \`${REF_NAME}\` |"
+              echo "| Commit | \`${COMMIT_SHA}\` |"
+              echo "| Run Number | \`${RUN_NUMBER}\` |"
+              echo "| macOS | \`${MACOS_VER}\` |"
+              echo "| Xcode | \`${XCODE_VER}\` |"
+              echo "| Runner Arch | \`${ARCH}\` |"
+              echo "| Node / npm | \`${NODE_VER}\` / \`${NPM_VER}\` |"
+              echo ""
+            } >> "${GITHUB_STEP_SUMMARY}"
+          fi
+
+      - name: Install Dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Build Mobile Web Bundle & Stamp Build Info
+        run: |
+          set -euo pipefail
+          node mobile/build.mjs
+          node tools/build-info.mjs www/build-info.js ios
+
+      - name: Sync Capacitor iOS
+        run: npx cap sync ios
+
+      - name: Clean Output & Derive iOS Metadata
+        id: meta
+        run: |
+          set -euo pipefail
+          rm -rf build Payload build-artifacts
+          mkdir -p build-artifacts
+
+          IOS_VERSION="$(node -p "require('./.github/validate-release-tag.js').parseSemver(require('./package.json').version).version")"
+          IOS_BUILD="$(node -p "require('./.github/validate-release-tag.js').parseSemver(require('./package.json').version).versionCode")"
+          EXPECTED_BUNDLE_ID="$(node -p "const id = require('./capacitor.config.json').appId; if (typeof id !== 'string' || !/^[A-Za-z0-9.-]+$/.test(id) || id.includes('..')) process.exit(1); id")"
+          IPA_NAME="Eclipse-iOS-preview-${IOS_VERSION}.ipa"
+
+          if ! printf '%s\n' "${IOS_VERSION}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Invalid IOS_VERSION derived: ${IOS_VERSION}"
+            exit 1
+          fi
+          if ! printf '%s\n' "${IOS_BUILD}" | grep -Eq '^[0-9]+$'; then
+            echo "::error::Invalid IOS_BUILD derived: ${IOS_BUILD}"
+            exit 1
+          fi
+          if ! printf '%s\n' "${IPA_NAME}" | grep -Eq '^Eclipse-iOS-preview-[0-9]+\.[0-9]+\.[0-9]+\.ipa$'; then
+            echo "::error::Invalid IPA_NAME derived: ${IPA_NAME}"
+            exit 1
+          fi
+
+          echo "Derived iOS metadata: bundleId=${EXPECTED_BUNDLE_ID} version=${IOS_VERSION} build=${IOS_BUILD} ipa=${IPA_NAME}"
+          printf 'ios_version=%s\n' "${IOS_VERSION}" >> "${GITHUB_OUTPUT}"
+          printf 'ios_build=%s\n' "${IOS_BUILD}" >> "${GITHUB_OUTPUT}"
+          printf 'bundle_id=%s\n' "${EXPECTED_BUNDLE_ID}" >> "${GITHUB_OUTPUT}"
+          printf 'ipa_name=%s\n' "${IPA_NAME}" >> "${GITHUB_OUTPUT}"
+
+      - name: Compile iOS App (Unsigned)
+        env:
+          IOS_VERSION: ${{ steps.meta.outputs.ios_version }}
+          IOS_BUILD: ${{ steps.meta.outputs.ios_build }}
+        run: |
+          set -euo pipefail
+          xcodebuild -quiet \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            MARKETING_VERSION="${IOS_VERSION}" \
+            CURRENT_PROJECT_VERSION="${IOS_BUILD}" \
+            build
+
+      - name: Package & Verify Unsigned IPA
+        env:
+          IOS_VERSION: ${{ steps.meta.outputs.ios_version }}
+          IOS_BUILD: ${{ steps.meta.outputs.ios_build }}
+          EXPECTED_BUNDLE_ID: ${{ steps.meta.outputs.bundle_id }}
+          IPA_NAME: ${{ steps.meta.outputs.ipa_name }}
+          REF_NAME: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
+          RUN_NUMBER: ${{ github.run_number }}
+          MACOS_VERSION: ${{ steps.env_info.outputs.macos_version }}
+          XCODE_VERSION: ${{ steps.env_info.outputs.xcode_version }}
+        run: |
+          set -euo pipefail
+          APP_BUNDLE="build/Build/Products/Release-iphoneos/App.app"
+          if [ ! -d "${APP_BUNDLE}" ]; then
+            echo "::error::Missing compiled app bundle at ${APP_BUNDLE}"
+            exit 1
+          fi
+
+          if [ -e "${APP_BUNDLE}/_CodeSignature" ]; then
+            echo "::error::Unexpected _CodeSignature found in ${APP_BUNDLE}; preview build must be unsigned"
+            exit 1
+          fi
+          if [ -e "${APP_BUNDLE}/embedded.mobileprovision" ]; then
+            echo "::error::Unexpected embedded.mobileprovision found in ${APP_BUNDLE}; preview build must be unsigned"
+            exit 1
+          fi
+          if find "${APP_BUNDLE}" \( -name '*.mobileprovision' -o -name '*.p12' -o -name '*.xcarchive' \) | grep -q .; then
+            echo "::error::Forbidden signing or archive material found inside ${APP_BUNDLE}"
+            find "${APP_BUNDLE}" \( -name '*.mobileprovision' -o -name '*.p12' -o -name '*.xcarchive' \)
+            exit 1
+          fi
+
+          echo "Code-signing inspection for ${APP_BUNDLE}:"
+          codesign -dv --verbose=2 "${APP_BUNDLE}" 2>&1 || true
+          if codesign --verify --strict "${APP_BUNDLE}" >/dev/null 2>&1; then
+            echo "::error::Expected unsigned App.app, but codesign --verify --strict succeeded"
+            exit 1
+          fi
+
+          rm -rf Payload
+          mkdir -p Payload build-artifacts
+          cp -R "${APP_BUNDLE}" Payload/
+
+          IPA_PATH="build-artifacts/${IPA_NAME}"
+          zip -qry "${IPA_PATH}" Payload
+
+          IPA_LIST="$(find build-artifacts -type f -name '*.ipa' | sort)"
+          IPA_COUNT="$(printf '%s\n' "${IPA_LIST}" | grep -c . || true)"
+          if [ "${IPA_COUNT}" -ne 1 ]; then
+            echo "::error::Expected exactly 1 .ipa in build-artifacts/, found ${IPA_COUNT}"
+            printf '%s\n' "${IPA_LIST}"
+            exit 1
+          fi
+          if [ "${IPA_LIST}" != "${IPA_PATH}" ]; then
+            echo "::error::Expected IPA at ${IPA_PATH}, found ${IPA_LIST}"
+            exit 1
+          fi
+          if [ ! -s "${IPA_PATH}" ]; then
+            echo "::error::Built IPA is empty: ${IPA_PATH}"
+            exit 1
+          fi
+
+          unzip -t "${IPA_PATH}" >/dev/null
+          ZIP_ENTRIES="$(zipinfo -1 "${IPA_PATH}")"
+          if ! printf '%s\n' "${ZIP_ENTRIES}" | grep -Fxq 'Payload/App.app/Info.plist'; then
+            echo "::error::Missing Payload/App.app/Info.plist inside ${IPA_PATH}"
+            exit 1
+          fi
+          if printf '%s\n' "${ZIP_ENTRIES}" | grep -Eiq '\.(xcarchive|p12|mobileprovision)(/|$)'; then
+            echo "::error::Forbidden .xcarchive, .p12, or .mobileprovision entry found inside ${IPA_PATH}"
+            exit 1
+          fi
+          if printf '%s\n' "${ZIP_ENTRIES}" | grep -Eq '^Payload/App\.app/_CodeSignature(/|$)'; then
+            echo "::error::Unexpected Payload/App.app/_CodeSignature entry found inside ${IPA_PATH}"
+            exit 1
+          fi
+
+          TMP_PLIST="$(mktemp)"
+          TMP_JSON="$(mktemp)"
+          trap 'rm -f "${TMP_PLIST}" "${TMP_JSON}"' EXIT
+          unzip -p "${IPA_PATH}" 'Payload/App.app/Info.plist' > "${TMP_PLIST}"
+          plutil -convert json -o "${TMP_JSON}" "${TMP_PLIST}"
+
+          node - "${TMP_JSON}" <<'EOF'
+          const fs = require('node:fs');
+          const plist = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+          const expectedId = process.env.EXPECTED_BUNDLE_ID;
+          const expectedVer = process.env.IOS_VERSION;
+          const expectedBuild = process.env.IOS_BUILD;
+          const actualId = String(plist.CFBundleIdentifier ?? '');
+          const actualVer = String(plist.CFBundleShortVersionString ?? '');
+          const actualBuild = String(plist.CFBundleVersion ?? '');
+
+          console.log(
+            'Verified IPA Info.plist:',
+            JSON.stringify({
+              CFBundleIdentifier: actualId,
+              CFBundleShortVersionString: actualVer,
+              CFBundleVersion: actualBuild,
+            })
+          );
+
+          if (actualId !== expectedId) {
+            throw new Error(`CFBundleIdentifier mismatch: expected ${expectedId}, got ${actualId}`);
+          }
+          if (actualVer !== expectedVer) {
+            throw new Error(`CFBundleShortVersionString mismatch: expected ${expectedVer}, got ${actualVer}`);
+          }
+          if (actualBuild !== expectedBuild) {
+            throw new Error(`CFBundleVersion mismatch: expected ${expectedBuild}, got ${actualBuild}`);
+          }
+          EOF
+
+          IPA_BYTES="$(wc -c < "${IPA_PATH}" | tr -d ' ')"
+          IPA_HUMAN="$(ls -lh "${IPA_PATH}" | awk '{print $5}')"
+          IPA_SHA256="$(shasum -a 256 "${IPA_PATH}" | awk '{print $1}')"
+
+          echo "IPA file: ${IPA_PATH}"
+          echo "IPA size: ${IPA_BYTES} bytes (${IPA_HUMAN})"
+          echo "IPA SHA-256: ${IPA_SHA256}"
+          echo "Signing status: unsigned (CODE_SIGNING_ALLOWED=NO, no _CodeSignature, no embedded.mobileprovision)"
+          echo "Branch: ${REF_NAME}"
+          echo "Commit: ${COMMIT_SHA}"
+          echo "Run number: ${RUN_NUMBER}"
+          echo "macOS: ${MACOS_VERSION}"
+          echo "Xcode: ${XCODE_VERSION}"
+
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "### Unsigned iOS Preview IPA"
+              echo ""
+              echo "| Field | Value |"
+              echo "| --- | --- |"
+              echo "| Artifact | \`${IPA_NAME}\` |"
+              echo "| Bundle ID | \`${EXPECTED_BUNDLE_ID}\` |"
+              echo "| Version | \`${IOS_VERSION}\` (build \`${IOS_BUILD}\`) |"
+              echo "| Signing | Unsigned (\`CODE_SIGNING_ALLOWED=NO\`, no \`_CodeSignature\`, no \`embedded.mobileprovision\`) |"
+              echo "| Size | \`${IPA_BYTES}\` bytes (\`${IPA_HUMAN}\`) |"
+              echo "| SHA-256 | \`${IPA_SHA256}\` |"
+              echo "| Branch | \`${REF_NAME}\` |"
+              echo "| Commit | \`${COMMIT_SHA}\` |"
+              echo "| Run Number | \`${RUN_NUMBER}\` |"
+              echo "| macOS | \`${MACOS_VERSION}\` |"
+              echo "| Xcode | \`${XCODE_VERSION}\` |"
+              echo ""
+            } >> "${GITHUB_STEP_SUMMARY}"
+          fi
+
+      - name: Upload Unsigned iOS Preview IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: eclipse-ios-preview
+          path: build-artifacts/${{ steps.meta.outputs.ipa_name }}
+          if-no-files-found: error
+          retention-days: 7
