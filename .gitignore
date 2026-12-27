@@ -43,6 +43,7 @@ opencode.json
 # Release binaries, keystores & local build artifacts (NEVER commit to source tree)
 release-*/
 release-notes-*.md
+*.7z
 *.apk
 *.aab
 *.ipa

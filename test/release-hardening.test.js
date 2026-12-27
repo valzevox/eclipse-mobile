@@ -190,7 +190,9 @@ test('release.yml derives Android and iOS build numbers from semver and keeps ta
   assert.match(releaseYml, /MARKETING_VERSION="\$IOS_VERSION"/);
 
   // latest.json versionCode derived from semver via validateReleaseSource().
-  assert.match(validatorJs, /versionCode:\s*major \* 10000 \+ minor \* 100 \+ patch/);
+  assert.match(validatorJs, /const versionCode = major \* 10000 \+ minor \* 100 \+ patch;/);
+  assert.match(validatorJs, /const MAX_ANDROID_VERSION_CODE = 2147483647;/);
+  assert.match(validatorJs, /versionCode > MAX_ANDROID_VERSION_CODE/);
   assert.match(releaseYml, /const\s+\{\s*tag,\s*version,\s*versionCode\s*\}\s*=\s*validateReleaseSource\(/);
   assert.doesNotMatch(releaseYml, /GITHUB_RUN_NUMBER/);
 
@@ -365,7 +367,7 @@ test('P0-B: release.yml is strictly tag-push-only (v*), draft-only, with preflig
   const pubJob = jobs['publish-release'] || '';
   const pubSteps = extractSteps(pubJob);
   const ghReleaseStep = pubSteps.find((s) => getStepName(s) === 'Upload or Replace GitHub Release Asset');
-  assert.ok(ghReleaseStep, 'publish-release must use softprops/action-gh-release@v2');
+  assert.ok(ghReleaseStep, 'publish-release must use SHA-pinned softprops/action-gh-release');
   assert.match(ghReleaseStep, /^\s+draft:\s*true\s*$/m);
   assert.match(ghReleaseStep, /^\s+prerelease:\s*false\s*$/m);
   assert.match(ghReleaseStep, /^\s+make_latest:\s*['"]false['"]\s*$/m);
@@ -994,21 +996,24 @@ test('release.yml build-ipa validates unsigned IPA integrity, codesign presence/
     'CFBundleShortVersionString',
     'CFBundleVersion',
     'MinimumOSVersion',
+    'PlugIns/EclipseWidgets.appex/Info.plist',
   ]) {
     assert.ok(pkgStep.includes(required), `build-ipa package/verify step missing: ${required}`);
   }
 
   const block = extractRunBlocks(pkgStep)[0].text;
-  const heredoc = block.match(/node - "\$\{TMP_JSON\}" <<'EOF'\n([\s\S]*?)\n[ ]*EOF/);
-  assert.ok(heredoc, 'build-ipa must include Info.plist Node validation script');
+  const heredoc = block.match(/node - "\$\{TMP_JSON\}" "\$\{TMP_WIDGET_JSON\}" <<'EOF'\n([\s\S]*?)\n[ ]*EOF/);
+  assert.ok(heredoc, 'build-ipa must include Info.plist and widget Info.plist Node validation script');
   const plistScript = heredoc[1].replace(/^          /gm, '');
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'eclipse-rel-plist-'));
   try {
     const plistPath = path.join(tmp, 'Info.plist.json');
-    const runPlist = (payload) => {
+    const widgetPlistPath = path.join(tmp, 'WidgetInfo.plist.json');
+    const runPlist = (payload, widgetPayload = { CFBundleShortVersionString: '1.3.0', CFBundleVersion: '10300' }) => {
       fs.writeFileSync(plistPath, JSON.stringify(payload), 'utf8');
-      return spawnSync(process.execPath, ['-', plistPath], {
+      fs.writeFileSync(widgetPlistPath, JSON.stringify(widgetPayload), 'utf8');
+      return spawnSync(process.execPath, ['-', plistPath, widgetPlistPath], {
         input: plistScript,
         env: {
           ...process.env,
@@ -1028,13 +1033,15 @@ test('release.yml build-ipa validates unsigned IPA integrity, codesign presence/
       MinimumOSVersion: '16.2',
     }).status, 0);
 
-    for (const [label, bad] of [
+    for (const [label, bad, widgetBad] of [
       ['wrong bundle ID', { CFBundleIdentifier: 'com.example.bad', CFBundleShortVersionString: '1.3.0', CFBundleVersion: '10300', MinimumOSVersion: '16.2' }],
       ['wrong version', { CFBundleIdentifier: 'com.valzevox.eclipsemobile', CFBundleShortVersionString: '1.2.0', CFBundleVersion: '10300', MinimumOSVersion: '16.2' }],
       ['wrong build', { CFBundleIdentifier: 'com.valzevox.eclipsemobile', CFBundleShortVersionString: '1.3.0', CFBundleVersion: '99', MinimumOSVersion: '16.2' }],
       ['wrong minOS', { CFBundleIdentifier: 'com.valzevox.eclipsemobile', CFBundleShortVersionString: '1.3.0', CFBundleVersion: '10300', MinimumOSVersion: '15.0' }],
+      ['mismatched widget short version', { CFBundleIdentifier: 'com.valzevox.eclipsemobile', CFBundleShortVersionString: '1.3.0', CFBundleVersion: '10300', MinimumOSVersion: '16.2' }, { CFBundleShortVersionString: '1.2.9', CFBundleVersion: '10300' }],
+      ['mismatched widget build version', { CFBundleIdentifier: 'com.valzevox.eclipsemobile', CFBundleShortVersionString: '1.3.0', CFBundleVersion: '10300', MinimumOSVersion: '16.2' }, { CFBundleShortVersionString: '1.3.0', CFBundleVersion: '10299' }],
     ]) {
-      assert.notEqual(runPlist(bad).status, 0, `must reject ${label}`);
+      assert.notEqual(runPlist(bad, widgetBad).status, 0, `must reject ${label}`);
     }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
@@ -1278,9 +1285,12 @@ test('release.yml Generate Auto-Updater latest.json Manifest enforces universal-
     const assetsDir = path.join(tmp, 'release-assets');
     fs.mkdirSync(assetsDir, { recursive: true });
     const apkBytes = Buffer.from('PK\x03\x04universal-release-apk-test-bytes');
+    const ipaBytes = Buffer.from('PK\x03\x04unsigned-release-ipa-test-bytes');
     const expectedSha512 = crypto.createHash('sha512').update(apkBytes).digest('base64');
     fs.writeFileSync(path.join(assetsDir, 'Eclipse.apk'), apkBytes);
     fs.writeFileSync(path.join(assetsDir, 'Eclipse-v1.3.0.apk'), apkBytes);
+    fs.writeFileSync(path.join(assetsDir, 'Eclipse.ipa'), ipaBytes);
+    fs.writeFileSync(path.join(assetsDir, 'Eclipse-v1.3.0.ipa'), ipaBytes);
 
     const run = (overrides = {}) => spawnSync(process.execPath, ['-e', inlineScript], {
       cwd: assetsDir,
@@ -1330,6 +1340,27 @@ test('release.yml Generate Auto-Updater latest.json Manifest enforces universal-
     assert.match(mismatchRes.stderr, /Universal APK mismatch/);
     fs.writeFileSync(path.join(assetsDir, 'Eclipse-v1.3.0.apk'), apkBytes);
 
+    // Reject missing, empty, extra, and mismatched IPA pair
+    fs.unlinkSync(path.join(assetsDir, 'Eclipse-v1.3.0.ipa'));
+    const missingIpaRes = run();
+    assert.notEqual(missingIpaRes.status, 0);
+    assert.match(missingIpaRes.stderr, /Unexpected IPA asset set/);
+    fs.writeFileSync(path.join(assetsDir, 'Eclipse-v1.3.0.ipa'), Buffer.alloc(0));
+    const emptyIpaRes = run();
+    assert.notEqual(emptyIpaRes.status, 0);
+    assert.match(emptyIpaRes.stderr, /Missing or empty required release asset: Eclipse-v1\.3\.0\.ipa/);
+    fs.writeFileSync(path.join(assetsDir, 'Eclipse-v1.3.0.ipa'), Buffer.from('tampered-ipa'));
+    const mismatchIpaRes = run();
+    assert.notEqual(mismatchIpaRes.status, 0);
+    assert.match(mismatchIpaRes.stderr, /IPA mismatch/);
+    fs.writeFileSync(path.join(assetsDir, 'Eclipse-v1.3.0.ipa'), ipaBytes);
+    const extraIpaPath = path.join(assetsDir, 'Eclipse-extra.ipa');
+    fs.writeFileSync(extraIpaPath, ipaBytes);
+    const extraIpaRes = run();
+    assert.notEqual(extraIpaRes.status, 0);
+    assert.match(extraIpaRes.stderr, /Unexpected IPA asset set/);
+    fs.unlinkSync(extraIpaPath);
+
     // Valid universal manifest
     const okRes = run();
     assert.equal(okRes.status, 0, `expected valid latest.json generation: ${okRes.stderr}`);
@@ -1364,4 +1395,70 @@ test('Vivo/iQOO runtime hardware support stays intact in Android Java sources', 
   assert.match(plugin, /private void postVivo\(/);
   assert.match(plugin, /private void readVivoAnswer\(/);
   assert.match(plugin, /"vivo"\.equals\(VENDOR\)/);
+});
+
+test('supply-chain hardening: SHA-pinned actions, persist-credentials: false, retention-days: 7, unified :app:assembleRelease, and *.7z ignore', () => {
+  const workflows = [
+    '.github/workflows/ci.yml',
+    '.github/workflows/dev-build.yml',
+    '.github/workflows/integration.yml',
+    '.github/workflows/ios-preview.yml',
+    '.github/workflows/release.yml',
+  ];
+  const pinnedUsesRe = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+@[0-9a-f]{40}(?:\s+#\s+v[0-9]+\.[0-9]+\.[0-9]+)?$/;
+
+  for (const rel of workflows) {
+    const yml = read(rel);
+    const usesMatches = [...yml.matchAll(/^\s+uses:\s*(.+?)\s*$/gm)];
+    assert.ok(usesMatches.length > 0, `${rel} must contain uses: action references`);
+    for (const m of usesMatches) {
+      assert.match(m[1], pinnedUsesRe, `${rel} action must be pinned to a 40-char commit SHA: ${m[1]}`);
+    }
+    assert.doesNotMatch(yml, /uses:\s*[^@\s]+@v\d+(?:\.\d+)*\b/, `${rel} must not use mutable version tags`);
+
+    // Every checkout step must disable persisted git credentials
+    for (const [, body] of Object.entries(sliceJobs(yml))) {
+      for (const step of extractSteps(body)) {
+        if (/uses:\s*actions\/checkout@/.test(step)) {
+          assert.match(step, /^\s+persist-credentials:\s*false\s*$/m, `${rel} checkout must set persist-credentials: false`);
+        }
+      }
+      if (/runs-on:\s*macos-/.test(body.split('\n    steps:\n')[0])) {
+        assert.doesNotMatch(body, /\b(?:mapfile|readarray)\b/, `${rel} macOS job must not use mapfile/readarray`);
+      }
+    }
+
+    // Zero direct ${{ }} interpolation in run: blocks across all 5 workflows
+    for (const block of extractRunBlocks(yml)) {
+      assert.doesNotMatch(block.text, /\$\{\{/, `${rel}:${block.line} must not interpolate \${{ }} directly inside run:`);
+    }
+  }
+
+  // release.yml uses unified :app:assembleRelease and 7-day retention on both artifact uploads
+  const releaseYml = read('.github/workflows/release.yml');
+  const relJobs = sliceJobs(releaseYml);
+  assert.match(relJobs['build-apk'], /\.\/gradlew :app:assembleRelease --no-daemon/);
+  for (const [jobName, stepName] of [
+    ['build-apk', 'Upload APK Artifact'],
+    ['build-ipa', 'Upload IPA Artifact'],
+  ]) {
+    const uploadStep = extractSteps(relJobs[jobName]).find((s) => getStepName(s) === stepName);
+    assert.ok(uploadStep, `release.yml ${jobName} must contain ${stepName}`);
+    assert.match(uploadStep, /^\s+retention-days:\s*7\s*$/m, `${stepName} must set retention-days: 7`);
+  }
+
+  // .gitignore must exclude *.7z handover archives
+  const gitignore = read('.gitignore');
+  assert.match(gitignore, /^\*\.7z$/m, '.gitignore must ignore *.7z archives');
+});
+
+test('parseSemver and android/app/build.gradle guard against Android INT32_MAX versionCode overflow', () => {
+  assert.equal(parseSemver('214748.36.47').versionCode, 2147483647);
+  for (const overflowVer of ['214748.36.48', '214749.0.0', '9999999999999999.0.0']) {
+    assert.throws(() => parseSemver(overflowVer), /INT32_MAX/, `must reject overflow version ${overflowVer}`);
+  }
+  const gradle = read('android/app/build.gradle');
+  assert.match(gradle, /new BigInteger\(semverMatch\.group\(1\)\)/);
+  assert.match(gradle, /BigInteger\.valueOf\(2147483647L\)/);
+  assert.match(gradle, /exceeds INT32_MAX \(2147483647\)/);
 });

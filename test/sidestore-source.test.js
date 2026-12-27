@@ -369,6 +369,7 @@ test('deriveDevIosBuildVersion produces distinct Apple-compliant dev IDs strictl
 
   // Invalid inputs fail closed
   assert.throws(() => deriveDevIosBuildVersion('0.0.0', 1, 1), /versionCode < 1/);
+  assert.throws(() => deriveDevIosBuildVersion('214748.36.48', 1, 1), /INT32_MAX/);
   for (const bad of ['', '0', '-1', '01', '1.2', 'abc', '1 ']) {
     assert.throws(() => deriveDevIosBuildVersion('1.3.0', bad, 1), /runNumber/);
     assert.throws(() => deriveDevIosBuildVersion('1.3.0', 1, bad), /runAttempt/);
