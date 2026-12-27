@@ -129,7 +129,11 @@
     const data = B.makeBackup(ownEntries(), { profileName: me.name, appVersion: await appVersion(), isDevice });
     const day = new Date().toISOString().slice(0, 10);
     try {
-      if ((await saveFile(B.fileName(`eclipse-backup-${me.name || 'profile'}-${day}`, 'json'), JSON.stringify(data), 'backup')) === 'saved') toast(window.EclipseI18n.Tm('Backup saved'), 'success');
+      if ((await saveFile(B.fileName(`eclipse-backup-${me.name || 'profile'}-${day}`, 'json'), JSON.stringify(data), 'backup')) === 'saved') {
+        // one file holds one profile: someone about to take the app off must not lose the others
+        const more = P() && P().list().length > 1;
+        toast(more ? window.EclipseI18n.Tm('Backup of "{0}" saved. Switch to your other profiles and back them up too', me.name) : window.EclipseI18n.Tm('Backup saved'), 'success');
+      }
     } catch (e) { toast(e.message || "Couldn't save the backup", 'error'); }
   }
 
@@ -172,6 +176,7 @@
     if (short.length) { toast(window.EclipseI18n.Tm("The storage is full: part of the backup couldn't be restored"), 'error'); }
     else toast(window.EclipseI18n.Tm('Backup restored. Restarting…'), 'success');
     // Encore and the queue save on the way out; this runs after them (added last), so the backup wins
+    if (window.EclipseSavedSongs) window.EclipseSavedSongs.restored();
     window.addEventListener('pagehide', apply);
     setTimeout(() => location.reload(), 700);
   }
