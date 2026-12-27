@@ -393,9 +393,9 @@ Play a song first|Hãy phát một bài trước
 This song plays {0} times|Bài này sẽ phát {0} lần
 {0} times|{0} lần
 Live streams can't be looped|Không lặp được buổi phát trực tiếp
-Word|Từng từ
+Into the language of the app|Sang ngôn ngữ của ứng dụng
+These lyrics are already in your language|Lời bài này đã đúng ngôn ngữ bạn đang dùng
 Words|Từ
-Line|Từng dòng
 Lyrics removed|Đã xóa lời bài hát
 {0} / {1} lines synced|Đã khớp {0} / {1} dòng
 Press play, then click or tap each line when you hear it|Bấm phát, rồi chạm vào từng dòng khi nghe tới
@@ -429,7 +429,6 @@ Your own lyrics|Lời của bạn
 Visualizer video|Video visualizer
 Romanization|Phiên âm Latinh
 Romanization (Romaji/Pinyin/Romaja)|Phiên âm Latinh (Romaji/Pinyin/Romaja)
-Toggle line mode|Đổi kiểu hiện lời
 Aa|Aa
 YouTube Music is unavailable|YouTube Music hiện không dùng được
 This background video is larger than {0}p and may stutter. A {1}p file plays smoother.|Video nền này lớn hơn {0}p và có thể bị giật. Tệp {1}p sẽ mượt hơn.
@@ -913,10 +912,8 @@ Space|空格键|空白鍵|スペースキー|스페이스바
 Seek|调整进度|調整進度|シーク|탐색
 Seek ±{0}s|快进/快退 {0} 秒|快轉/倒轉 {0} 秒|{0} 秒進む/戻る|{0}초 앞/뒤로
 Volume ±{0}%|音量 ±{0}%|音量 ±{0}%|音量 ±{0}%|볼륨 ±{0}%
-Word|逐字|逐字|単語|단어
+These lyrics are already in your language|歌词已经是你当前使用的语言|歌詞已經是你目前使用的語言|この歌詞はすでに使用中の言語です|이 가사는 이미 사용 중인 언어입니다
 Words|字词|字詞|単語|단어
-Line|逐行|逐行|行|줄
-Toggle line mode|切换歌词模式|切換歌詞模式|歌詞の表示を切り替え|가사 표시 방식 전환
 Pitch|音高|音高|ピッチ|음높이
 Speed & Pitch|速度与音高|速度與音高|速度とピッチ|속도와 음높이
 Speed (pitch)|速度（变调）|速度（變調）|速度（ピッチも変化）|속도(음높이 포함)
@@ -1076,8 +1073,6 @@ Round|Rounded corners
 Large|Large size
 Small|Small size
 Compact|Compact size
-Word|Word by word
-Line|Line by line
 Pitch|Musical pitch
 Sleep|Sleep timer
 Block|Block this user

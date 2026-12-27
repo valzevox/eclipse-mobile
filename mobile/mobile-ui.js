@@ -111,15 +111,7 @@
   };
   if (window.EclipseCore) fixPickedMedia(); else window.addEventListener('eclipse:ready', fixPickedMedia, { once: true });
 
-  // phones default to word-by-word karaoke (the Line/Word button still switches)
-  const preferWordLyrics = () => {
-    const st = window.EclipseCore && window.EclipseCore.state;
-    const btn = document.getElementById('btn-lyrics-mode');
-    if (st && btn && st.lyricsMode === 'line' && localStorage.getItem('eclipse_adv_karaoke_words') !== 'false') btn.click();
-  };
-  if (window.EclipseCore) preferWordLyrics(); else window.addEventListener('eclipse:ready', preferWordLyrics, { once: true });
-
-  // lyrics tools (edit / sync / translate / fullscreen) move up next to the Line/Word button,
+  // lyrics tools (edit / sync / translate / fullscreen) move up to the top row,
   // so the lyrics get that row back; same buttons, so their handlers keep working
   const tools = panel.querySelector('.lyrics-header-actions');
   const topRow = panel.querySelector('.right-panel-header-actions');

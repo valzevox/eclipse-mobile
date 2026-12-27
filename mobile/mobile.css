@@ -1399,7 +1399,7 @@ body.theme-light .auto-hub-icon-wrap.icon-top { color: #7e3f9b; }
 body.theme-light .auto-hub-icon-wrap.icon-fav { color: #d81b4c; }
 /* the Home tab icon is a white mark on nothing: it gets its dark disc back */
 body.theme-light .nav-home-app-icon { background: #1c1b1f; }
-body.theme-light #btn-close-right-panel, body.theme-light #btn-lyrics-mode.lyrics-mode-btn { opacity: 0.8 !important; }
+body.theme-light #btn-close-right-panel { opacity: 0.8 !important; }
 /* dark text faded over a light page needs more of itself than white over a dark one */
 html.is-mobile body.theme-light #right-panel .lyric-line:not(.active) { opacity: max(.5, calc(.66 - var(--dist, 0) * .04)) !important; }
 html.is-mobile body.theme-light #right-panel .lyric-line.active .lyric-word:not(.past-word):not(.active-word) { color: rgba(var(--ink-rgb), .55); }
@@ -1503,10 +1503,10 @@ html.is-mobile :is(#right-panel, #tv-karaoke) > .np-canvas.has-video .canvas-vid
 html.is-mobile body:not(.np-queue) #right-panel > .np-canvas.has-video::after { content: none; }
 html.is-mobile body.canvas-video.np-open:not(.np-queue) .playbar { background: transparent !important; }
 html.is-mobile body.canvas-video #right-panel .lyric-line { filter: drop-shadow(0 0 1px rgba(0, 0, 0, .7)) drop-shadow(0 1px 5px rgba(0, 0, 0, .8)) !important; }
-html.is-mobile body.canvas-video #right-panel :is(.drawer-tab, #btn-close-right-panel, .right-panel-title-row, .right-panel-artist, .np-votes, .lyrics-mode-btn, .lyrics-action-btn) { filter: drop-shadow(0 0 1px rgba(0, 0, 0, .7)) drop-shadow(0 1px 5px rgba(0, 0, 0, .75)); }
+html.is-mobile body.canvas-video #right-panel :is(.drawer-tab, #btn-close-right-panel, .right-panel-title-row, .right-panel-artist, .np-votes, .lyrics-action-btn) { filter: drop-shadow(0 0 1px rgba(0, 0, 0, .7)) drop-shadow(0 1px 5px rgba(0, 0, 0, .75)); }
 html.is-mobile body.canvas-video.np-open .playbar :is(.control-btn svg, .time-label, .playbar-right svg) { filter: drop-shadow(0 0 1px rgba(0, 0, 0, .7)) drop-shadow(0 1px 5px rgba(0, 0, 0, .75)); }
 html.is-mobile body.canvas-video.np-open .playbar .time-label { color: #fff; }
-html.is-mobile body.canvas-video:not(.np-queue) #right-panel :is(.drawer-tab, #btn-close-right-panel, #np-like, .right-panel-artist, .np-votes, .lyrics-mode-btn, .lyrics-mode-btn span) { color: #fff !important; opacity: 1 !important; }
+html.is-mobile body.canvas-video:not(.np-queue) #right-panel :is(.drawer-tab, #btn-close-right-panel, #np-like, .right-panel-artist, .np-votes) { color: #fff !important; opacity: 1 !important; }
 html.is-mobile body.canvas-video.np-open .playbar .btn-play-pause svg { filter: none; }
 html.is-mobile body.canvas-video #right-panel .lyric-line:not(.active) { opacity: max(.26, calc(.54 - var(--dist, 0) * .08)) !important; }
 html.is-mobile body.canvas-video #right-panel .lyric-line:not(.active) .lyric-fill { --lyric-unsung: #fff; --lyric-unsung-fb: #fff; }

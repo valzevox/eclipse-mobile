@@ -29,7 +29,7 @@ function wireState() {
     _skipRecordedFor: null,
     isRightPanelOpen: false,
     drawerTab: 'now',
-    lyricsMode: 'line',
+    lyricsMode: 'word', // word by word, unless Settings turns it off (karaoke_words)
     uiScale: savedScale,
     activePresetId: soundPersistenceEnabled ? (localStorage.getItem('eclipse_active_preset') || 'p_default') : 'p_default',
     themeMode: localStorage.getItem('eclipse_theme_mode') || 'dark',
@@ -39,7 +39,6 @@ function wireState() {
     themeIntensity: parseInt(localStorage.getItem('eclipse_theme_intensity') || '0'),
     themeBrightness: parseInt(localStorage.getItem('eclipse_theme_brightness') || '50'),
     trEnabled: localStorage.getItem('eclipse_tr_enabled') === 'true',
-    trLang: localStorage.getItem('eclipse_tr_lang') || (window.EclipseI18n && window.EclipseI18n.lang) || 'en',
     trAuto: localStorage.getItem('eclipse_tr_auto') === 'true',
     trActive: false,
     currentTranslations: null,

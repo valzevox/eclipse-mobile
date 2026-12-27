@@ -1652,36 +1652,11 @@
                   </div>
             <div class="setting-item">
               <div class="setting-item-top" style="align-items: center;">
-                <span class="setting-name">Lyrics translation</span>
-                <button class="effect-switch-btn" id="btn-tr-enabled"><span class="thumb"></span></button>
-              </div>
-            </div>
-            <div class="setting-item" id="setting-tr-lang-row">
-              <div class="setting-item-top">
-                <span class="setting-name">Translation language</span>
-              </div>
-              <select class="pill-select" id="select-tr-lang" style="display:none" data-no-i18n>
-                <option value="en">English (en)</option>
-                <option value="ru">Russian (ru)</option>
-                <option value="es">Spanish (es)</option>
-                <option value="de">German (de)</option>
-                <option value="fr">French (fr)</option>
-                <option value="pt">Portuguese (pt)</option>
-                <option value="ja">Japanese (ja)</option>
-                <option value="ko">Korean (ko)</option>
-                <option value="zh-CN">Chinese (zh-CN)</option>
-              </select>
-              <div class="m3-dropdown" id="tr-lang-dropdown">
-                <button class="m3-dropdown-trigger" id="tr-lang-trigger" type="button">
-                  <span id="tr-lang-label" data-no-i18n>🇺🇸 English (en)</span>
-                  <svg class="m3-dropdown-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                </button>
-                <div class="m3-dropdown-menu" id="tr-lang-menu">
-                  <div class="m3-dropdown-search-wrap">
-                    <input type="text" class="m3-dropdown-search" id="tr-lang-search" placeholder="Search language..." autocomplete="off">
-                  </div>
-                  <div class="m3-dropdown-list" id="tr-lang-list" data-no-i18n></div>
+                <div style="display: flex; flex-direction: column; gap: 2px;">
+                  <span class="setting-name">Lyrics translation</span>
+                  <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);">Into the language of the app</span>
                 </div>
+                <button class="effect-switch-btn" id="btn-tr-enabled"><span class="thumb"></span></button>
               </div>
             </div>
             <div class="setting-item" id="setting-tr-auto-row">
@@ -2245,9 +2220,6 @@
       <div class="drawer-pane" id="drawer-now">
       <div class="right-panel-header">
         <div class="right-panel-header-actions">
-          <button class="lyrics-mode-btn" id="btn-lyrics-mode" title="Toggle line mode">
-            <span data-i18n>Word</span>
-          </button>
         </div>
       </div>
 
