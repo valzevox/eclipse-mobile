@@ -632,104 +632,14 @@ function wireBtnMiniPlayer() {
   }
 }
 
-function wireCreateDocumentFragment() {
-  if (trLangDropdown && trLangTrigger && trLangMenu) {
-    const curLang = state.trLang || 'en';
-    // lyrics are translated into the app's language until another one is picked for them
-    window.addEventListener('eclipse:i18n', followUiLangForLyrics);
-    if (trLangList) {
-      trLangList.innerHTML = '';
-      const frag = document.createDocumentFragment();
-      TRANSLATION_LANGUAGES.forEach(item => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'm3-dropdown-option';
-        btn.dataset.value = item.code;
-        const text = `${item.flag} ${item.name} (${item.code})`;
-        btn.textContent = text;
-        if (item.code === curLang) {
-          btn.classList.add('selected');
-          if (trLangLabel) trLangLabel.textContent = text;
-        }
-        btn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          state.trLang = item.code;
-          localStorage.setItem('eclipse_tr_lang', state.trLang);
-          if (trLangLabel) trLangLabel.textContent = text;
-          trLangMenu.querySelectorAll('.m3-dropdown-option').forEach(o => o.classList.remove('selected'));
-          btn.classList.add('selected');
-          if (el.selectTrLang) el.selectTrLang.value = item.code;
-          trLangDropdown.classList.remove('open');
-          if (state.trActive) {
-            fetchAndApplyTranslation();
-          }
-        });
-        frag.appendChild(btn);
-      });
-      trLangList.appendChild(frag);
-
-      if (el.selectTrLang) {
-        el.selectTrLang.innerHTML = '';
-        TRANSLATION_LANGUAGES.forEach(item => {
-          const opt = document.createElement('option');
-          opt.value = item.code;
-          opt.textContent = `${item.flag} ${item.name} (${item.code})`;
-          el.selectTrLang.appendChild(opt);
-        });
-        el.selectTrLang.value = curLang;
-      }
-    }
-
-    if (trLangSearch) {
-      trLangSearch.addEventListener('click', (e) => e.stopPropagation());
-      trLangSearch.addEventListener('input', (e) => {
-        const q = e.target.value.toLowerCase().trim();
-        if (!trLangList) return;
-        trLangList.querySelectorAll('.m3-dropdown-option').forEach(opt => {
-          const text = (opt.textContent || '').toLowerCase();
-          const code = (opt.dataset.value || '').toLowerCase();
-          opt.style.display = (!q || text.includes(q) || code.includes(q)) ? '' : 'none';
-        });
-      });
-      trLangSearch.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') {
-          e.stopPropagation();
-          trLangDropdown.classList.remove('open');
-        } else if (e.key === 'Enter') {
-          e.preventDefault();
-          const firstVisible = trLangList ? trLangList.querySelector('.m3-dropdown-option:not([style*="display: none"])') : null;
-          if (firstVisible) firstVisible.click();
-        }
-      });
-    }
-
-    trLangTrigger.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const isOpen = trLangDropdown.classList.toggle('open');
-      if (isOpen && trLangSearch) {
-        trLangSearch.value = '';
-        if (trLangList) {
-          trLangList.querySelectorAll('.m3-dropdown-option').forEach(opt => opt.style.display = '');
-        }
-        setTimeout(() => trLangSearch.focus(), 50);
-      }
-    });
-
-    document.addEventListener('click', () => {
-      trLangDropdown.classList.remove('open');
-    });
-  }
-}
-
+// a translation on screen changes with the language of the app
+let lyricsShownIn = '';
 function followUiLangForLyrics() {
-  if (localStorage.getItem('eclipse_tr_lang') || state.trLang === I18N.lang) return;
-  state.trLang = I18N.lang;
-  const opts = trLangMenu ? [...trLangMenu.querySelectorAll('.m3-dropdown-option')] : [];
-  opts.forEach((o) => o.classList.toggle('selected', o.dataset.value === state.trLang));
-  const sel = opts.find((o) => o.dataset.value === state.trLang);
-  if (sel && trLangLabel) trLangLabel.textContent = sel.textContent;
-  if (el.selectTrLang) el.selectTrLang.value = state.trLang;
-  if (state.trActive) fetchAndApplyTranslation();
+  if (lyricsShownIn === I18N.lang) return;
+  lyricsShownIn = I18N.lang;
+  if (!state.trActive) return;
+  state.currentTranslations = null;
+  fetchAndApplyTranslation();
 }
 
 const uiLangText = (item) => `${item.flag} ${item.name} (${item.code})`;

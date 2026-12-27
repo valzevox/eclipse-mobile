@@ -33,24 +33,7 @@ function wireAddEventListener6() {
   if (el.lyricsContainer) ['wheel', 'touchstart', 'pointerdown'].forEach((ev) => el.lyricsContainer.addEventListener(ev, () => cancelAnimationFrame(lyricsScrollRaf), { passive: true }));
 }
 
-function wireBtnLyricsMode() {
-  if (el.btnLyricsMode) {
-    updateLyricsModeButton();
-    el.btnLyricsMode.addEventListener('click', () => {
-      if (!getAdv('karaoke_words', true)) {
-        state.lyricsMode = 'line';
-        updateLyricsModeButton();
-        return;
-      }
-      state.lyricsMode = state.lyricsMode === 'line' ? 'word' : 'line';
-      updateLyricsModeButton();
-      renderLyricsView();
-      // word timings are only looked up for word-by-word karaoke
-      if (state.lyricsMode === 'word' && state.currentTrack && !state.isCustomLyrics) fetchAndUpgradeWords(state.currentTrack.title, state.currentTrack.artist, state.loadToken);
-      if (el.nativeAudio) updateSyncedLyricsHighlight(el.nativeAudio.currentTime || 0);
-    });
-  }
-
+function wireLyricsTools() {
   if (el.btnRomanizeLyrics) {
     el.btnRomanizeLyrics.addEventListener('click', () => {
       if (!state.syncedLyrics || state.syncedLyrics.length === 0) {
@@ -79,7 +62,7 @@ function wireBtnLyricsMode() {
       state.trActive = !state.trActive;
       updateLyricsTranslationUI();
       if (state.trActive) {
-        fetchAndApplyTranslation();
+        fetchAndApplyTranslation(true);
       } else {
         state.currentTranslations = null;
         renderLyricsView();
