@@ -112,6 +112,12 @@ test('dev-build.yml restricts all 4 jobs to refs/heads/dev and scopes mobile-sig
     assert.ok(declaredOutputs.has(key), `jobs.preflight.outputs missing referenced key: ${key}`);
   }
   assert.ok(declaredOutputs.has('ios_build_version'), 'preflight must declare ios_build_version output');
+  for (const jobName of ['build-apk', 'build-ipa']) {
+    const header = jobs[jobName].split('\n    steps:\n')[0];
+    assert.doesNotMatch(header, /^\s+outputs:\s*$/m, `${jobName} must not declare dead outputs:`);
+    assert.doesNotMatch(header, /steps\.meta\.outputs\./, `${jobName} must not reference nonexistent steps.meta.outputs.*`);
+  }
+  assert.match(jobs['preflight'], /\[ "\$\{#DEV_IOS_BUILD\}" -gt 18 \]/, 'preflight must enforce Apple 18-char CFBundleVersion limit');
   assert.match(jobs['build-apk'], /ECLIPSE_VERSION_CODE:\s*\$\{\{\s*needs\.preflight\.outputs\.version_code\s*\}\}/);
   assert.match(jobs['build-ipa'], /IOS_BUILD:\s*\$\{\{\s*needs\.preflight\.outputs\.ios_build_version\s*\}\}/);
   assert.doesNotMatch(jobs['build-ipa'], /needs\.preflight\.outputs\.version_code/, 'build-ipa must use ios_build_version, not Android version_code');
@@ -146,8 +152,49 @@ test('dev-build.yml validates unsigned IPA and never publishes stable tags or ov
     'CFBundleShortVersionString',
     'CFBundleVersion',
     'MinimumOSVersion',
+    'PlugIns/EclipseWidgets.appex/Info.plist',
   ]) {
     assert.ok(ipa.includes(required), `build-ipa missing ${required}`);
+  }
+
+  // Exercise the embedded dev-build Info.plist + widget Info.plist validator
+  const heredoc = ipa.match(/node - "\$\{TMP_JSON\}" "\$\{TMP_WIDGET_JSON\}" <<'EOF'\n([\s\S]*?)\n[ ]*EOF/);
+  assert.ok(heredoc, 'build-ipa must include Info.plist and widget Info.plist Node validation heredoc');
+  const plistScript = heredoc[1].replace(/^          /gm, '');
+  const tmpPlistDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eclipse-dev-plist-'));
+  try {
+    const appPath = path.join(tmpPlistDir, 'App.json');
+    const widgetPath = path.join(tmpPlistDir, 'Widget.json');
+    const runPlist = (app, widget) => {
+      fs.writeFileSync(appPath, JSON.stringify(app));
+      fs.writeFileSync(widgetPath, JSON.stringify(widget));
+      return spawnSync(process.execPath, ['-', appPath, widgetPath], {
+        input: plistScript,
+        env: {
+          ...process.env,
+          EXPECTED_BUNDLE_ID: 'com.valzevox.eclipsemobile',
+          IOS_VERSION: '1.3.0',
+          IOS_BUILD: '10299.1.1',
+          EXPECTED_MIN_OS: '16.2',
+        },
+        encoding: 'utf8',
+      });
+    };
+    const okApp = {
+      CFBundleIdentifier: 'com.valzevox.eclipsemobile',
+      CFBundleShortVersionString: '1.3.0',
+      CFBundleVersion: '10299.1.1',
+      MinimumOSVersion: '16.2',
+    };
+    assert.equal(runPlist(okApp, { CFBundleShortVersionString: '1.3.0', CFBundleVersion: '10299.1.1' }).status, 0);
+    assert.notEqual(runPlist(okApp, { CFBundleShortVersionString: '1.2.9', CFBundleVersion: '10299.1.1' }).status, 0);
+    assert.notEqual(runPlist(okApp, { CFBundleShortVersionString: '1.3.0', CFBundleVersion: '10300' }).status, 0);
+  } finally {
+    fs.rmSync(tmpPlistDir, { recursive: true, force: true });
+  }
+
+  for (const m of wf.matchAll(/^\s+uses:\s*(.+?)\s*$/gm)) {
+    assert.match(m[1], /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+@[0-9a-f]{40}(?:\s+#\s+v[0-9]+\.[0-9]+\.[0-9]+)?$/);
   }
 
   const pub = jobs['publish-dev-release'];

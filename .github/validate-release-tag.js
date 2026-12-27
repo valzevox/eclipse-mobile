@@ -6,6 +6,7 @@ const path = require('path');
 
 const STABLE_TAG_RE = /^v[0-9]+\.[0-9]+\.[0-9]+$/;
 const SEMVER_RE = /^([0-9]+)\.([0-9]+)\.([0-9]+)$/;
+const MAX_ANDROID_VERSION_CODE = 2147483647;
 const DEV_BUILD_TAG = 'dev-build';
 const FORBIDDEN_CHARS_RE = /[\x00-\x1f\x7f\s/\\]/;
 const COMMIT_SHA_RE = /^[0-9a-fA-F]{7,64}$/;
@@ -40,10 +41,14 @@ function parseSemver(pkgVersion) {
   if (minor >= 100 || patch >= 100) {
     throw new Error(`Invalid version components for semver versionCode (minor and patch must be < 100): ${JSON.stringify(version)}`);
   }
+  const versionCode = major * 10000 + minor * 100 + patch;
+  if (!Number.isSafeInteger(versionCode) || versionCode > MAX_ANDROID_VERSION_CODE) {
+    throw new Error(`Invalid versionCode for ${JSON.stringify(version)} (exceeds INT32_MAX ${MAX_ANDROID_VERSION_CODE}): ${versionCode}`);
+  }
   return {
     version,
     tag: `v${version}`,
-    versionCode: major * 10000 + minor * 100 + patch,
+    versionCode,
   };
 }
 
