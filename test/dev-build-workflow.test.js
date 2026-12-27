@@ -135,6 +135,77 @@ test('dev-build.yml has zero ${{ }} interpolation inside run blocks and pins exa
   assert.match(jobs['build-apk'], /"\$\{APKSIGNER_TOOL\}" verify --verbose --print-certs/);
 });
 
+test('dev-build.yml verifies decoded JKS SHA-256 before Gradle signing and fails closed', () => {
+  const crypto = require('node:crypto');
+  const jobs = sliceJobs(wf);
+  const apk = jobs['build-apk'];
+  const expectedPin = '7c5d59ce66b0b5956a6a9104b29de60ce7b987cb4226b4c00d0997748d8bc707';
+  const decodeIdx = apk.indexOf('- name: Decode Signing Keystore');
+  const buildIdx = apk.indexOf('- name: Build Universal Signed Dev APK');
+  assert.ok(decodeIdx >= 0 && buildIdx > decodeIdx, 'Decode Signing Keystore must run before Build Universal Signed Dev APK');
+
+  const decodeBlock = apk.slice(decodeIdx, buildIdx);
+  assert.match(decodeBlock, new RegExp(`EXPECTED_KEYSTORE_SHA256:\\s*'${expectedPin}'`));
+  assert.match(decodeBlock, /sha256sum android\/eclipse-release\.jks/);
+  assert.match(decodeBlock, /rm -f android\/eclipse-release\.jks/);
+  assert.match(decodeBlock, /umask 077/);
+  assert.doesNotMatch(decodeBlock, /echo.*\$\{?(?:RELEASE_KEYSTORE_BASE64|ECLIPSE_KEY)/);
+
+  // Execute the actual bash decode step against dummy data when bash + sha256sum are available.
+  const runMatch = decodeBlock.match(/run:\s*\|\n([\s\S]*)$/);
+  assert.ok(runMatch, 'Decode Signing Keystore must use a block run script');
+  const bashScript = runMatch[1].replace(/^          /gm, '');
+  const probe = spawnSync('bash', ['-c', 'command -v base64 >/dev/null && command -v sha256sum >/dev/null'], { encoding: 'utf8' });
+  if (probe.status !== 0) return;
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'eclipse-dev-jks-check-'));
+  try {
+    fs.mkdirSync(path.join(tmp, 'android'), { recursive: true });
+    const dummy = Buffer.from('DISPOSABLE-DUMMY-KEYSTORE-BYTES-DEV');
+    const dummySha = crypto.createHash('sha256').update(dummy).digest('hex');
+    const dummyB64 = dummy.toString('base64');
+    const jksPath = path.join(tmp, 'android', 'eclipse-release.jks');
+    const runDecode = (envOverrides) =>
+      spawnSync('bash', ['-c', bashScript], {
+        cwd: tmp,
+        env: { ...process.env, RELEASE_KEYSTORE_BASE64: dummyB64, EXPECTED_KEYSTORE_SHA256: dummySha, ...envOverrides },
+        encoding: 'utf8',
+      });
+
+    // Match (also case-insensitive uppercase pin)
+    const ok = runDecode({ EXPECTED_KEYSTORE_SHA256: dummySha.toUpperCase() });
+    assert.equal(ok.status, 0, `expected exit 0 on matching hash: ${ok.stderr}`);
+    assert.match(ok.stdout, new RegExp(dummySha));
+    assert.ok(!ok.stdout.includes(dummyB64) && !ok.stderr.includes(dummyB64));
+    assert.ok(fs.existsSync(jksPath));
+
+    // Mismatch deletes decoded file and exits non-zero without leaking base64
+    fs.rmSync(jksPath, { force: true });
+    const badHash = runDecode({ EXPECTED_KEYSTORE_SHA256: '0'.repeat(64) });
+    assert.notEqual(badHash.status, 0);
+    assert.match(badHash.stdout + badHash.stderr, /SHA-256 mismatch/);
+    assert.ok(!badHash.stdout.includes(dummyB64) && !badHash.stderr.includes(dummyB64));
+    assert.ok(!fs.existsSync(jksPath), 'mismatched keystore must be deleted');
+
+    // Empty secret fails closed
+    const empty = runDecode({ RELEASE_KEYSTORE_BASE64: '' });
+    assert.notEqual(empty.status, 0);
+    assert.ok(!fs.existsSync(jksPath));
+
+    // Corrupt base64 fails closed and leaves no partial file
+    const corrupt = runDecode({ RELEASE_KEYSTORE_BASE64: '!!!not-valid-base64!!!' });
+    assert.notEqual(corrupt.status, 0);
+    assert.ok(!fs.existsSync(jksPath));
+
+    // Invalid pin format fails closed
+    const badPin = runDecode({ EXPECTED_KEYSTORE_SHA256: 'not-a-sha256' });
+    assert.notEqual(badPin.status, 0);
+    assert.ok(!fs.existsSync(jksPath));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test('dev-build.yml validates unsigned IPA and never publishes stable tags or overwrites latest.json', () => {
   const jobs = sliceJobs(wf);
   const ipa = jobs['build-ipa'];

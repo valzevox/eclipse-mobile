@@ -1462,3 +1462,73 @@ test('parseSemver and android/app/build.gradle guard against Android INT32_MAX v
   assert.match(gradle, /BigInteger\.valueOf\(2147483647L\)/);
   assert.match(gradle, /exceeds INT32_MAX \(2147483647\)/);
 });
+
+test('release.yml verifies decoded JKS SHA-256 before Gradle signing and preserves cert pin', () => {
+  const crypto = require('node:crypto');
+  const releaseYml = read('.github/workflows/release.yml');
+  const relJobs = sliceJobs(releaseYml);
+  const apkSteps = extractSteps(relJobs['build-apk']);
+  const decodeIdx = apkSteps.findIndex((s) => s.includes('Decode Release Keystore'));
+  const buildIdx = apkSteps.findIndex((s) => s.includes('Build Android Release APK'));
+  assert.ok(decodeIdx >= 0 && buildIdx > decodeIdx, 'Decode Release Keystore must precede Build Android Release APK');
+
+  const decodeStep = apkSteps[decodeIdx];
+  const expectedPin = '7c5d59ce66b0b5956a6a9104b29de60ce7b987cb4226b4c00d0997748d8bc707';
+  assert.match(decodeStep, new RegExp(`EXPECTED_KEYSTORE_SHA256:\\s*'${expectedPin}'`));
+  assert.match(decodeStep, /sha256sum android\/eclipse-release\.jks/);
+  assert.match(decodeStep, /rm -f android\/eclipse-release\.jks/);
+  assert.match(decodeStep, /set -euo pipefail/);
+  assert.doesNotMatch(decodeStep, /echo.*\$\{?(?:RELEASE_KEYSTORE_BASE64|ECLIPSE_KEY)/);
+
+  // Certificate pin remains unchanged.
+  assert.match(releaseYml, /EXPECTED_CERT_SHA256:\s*'37ea7fbe348fc87a44c3e00b604cbd5927457880abe28b76a6a3ccb91d076358'/);
+
+  // Execute the actual bash decode step against dummy data when bash + sha256sum are available.
+  const runMatch = decodeStep.match(/run:\s*\|\n([\s\S]*)$/);
+  assert.ok(runMatch, 'Decode Release Keystore must use a block run script');
+  const bashScript = runMatch[1].replace(/^          /gm, '');
+  const probe = spawnSync('bash', ['-c', 'command -v base64 >/dev/null && command -v sha256sum >/dev/null'], { encoding: 'utf8' });
+  if (probe.status !== 0) return;
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'eclipse-rel-jks-check-'));
+  try {
+    fs.mkdirSync(path.join(tmp, 'android'), { recursive: true });
+    const dummy = Buffer.from('DISPOSABLE-DUMMY-KEYSTORE-BYTES-REL');
+    const dummySha = crypto.createHash('sha256').update(dummy).digest('hex');
+    const dummyB64 = dummy.toString('base64');
+    const jksPath = path.join(tmp, 'android', 'eclipse-release.jks');
+    const runDecode = (envOverrides) =>
+      spawnSync('bash', ['-c', bashScript], {
+        cwd: tmp,
+        env: { ...process.env, RELEASE_KEYSTORE_BASE64: dummyB64, EXPECTED_KEYSTORE_SHA256: dummySha, ...envOverrides },
+        encoding: 'utf8',
+      });
+
+    const ok = runDecode({ EXPECTED_KEYSTORE_SHA256: dummySha.toUpperCase() });
+    assert.equal(ok.status, 0, `expected exit 0 on matching hash: ${ok.stderr}`);
+    assert.match(ok.stdout, new RegExp(dummySha));
+    assert.ok(!ok.stdout.includes(dummyB64) && !ok.stderr.includes(dummyB64));
+    assert.ok(fs.existsSync(jksPath));
+
+    fs.rmSync(jksPath, { force: true });
+    const badHash = runDecode({ EXPECTED_KEYSTORE_SHA256: 'f'.repeat(64) });
+    assert.notEqual(badHash.status, 0);
+    assert.match(badHash.stdout + badHash.stderr, /SHA-256 mismatch/);
+    assert.ok(!badHash.stdout.includes(dummyB64) && !badHash.stderr.includes(dummyB64));
+    assert.ok(!fs.existsSync(jksPath), 'mismatched keystore must be deleted');
+
+    const empty = runDecode({ RELEASE_KEYSTORE_BASE64: '' });
+    assert.notEqual(empty.status, 0);
+    assert.ok(!fs.existsSync(jksPath));
+
+    const corrupt = runDecode({ RELEASE_KEYSTORE_BASE64: '!!!not-valid-base64!!!' });
+    assert.notEqual(corrupt.status, 0);
+    assert.ok(!fs.existsSync(jksPath));
+
+    const badPin = runDecode({ EXPECTED_KEYSTORE_SHA256: 'short' });
+    assert.notEqual(badPin.status, 0);
+    assert.ok(!fs.existsSync(jksPath));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

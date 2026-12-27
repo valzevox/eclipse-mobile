@@ -167,18 +167,36 @@ jobs:
       - name: Decode Signing Keystore
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          EXPECTED_KEYSTORE_SHA256: '7c5d59ce66b0b5956a6a9104b29de60ce7b987cb4226b4c00d0997748d8bc707'
         run: |
           set -euo pipefail
           if [ -z "${RELEASE_KEYSTORE_BASE64}" ]; then
             echo "::error::Missing RELEASE_KEYSTORE_BASE64 in mobile-signing environment"
             exit 1
           fi
-          umask 077
-          printf '%s' "${RELEASE_KEYSTORE_BASE64}" | base64 -d > android/eclipse-release.jks
-          if [ ! -s android/eclipse-release.jks ]; then
-            echo "::error::Decoded android/eclipse-release.jks is empty"
+          EXPECTED_NORM="$(printf '%s' "${EXPECTED_KEYSTORE_SHA256}" | tr '[:upper:]' '[:lower:]')"
+          if ! printf '%s' "${EXPECTED_NORM}" | grep -Eq '^[0-9a-f]{64}$'; then
+            echo "::error::Invalid EXPECTED_KEYSTORE_SHA256 pin format"
             exit 1
           fi
+          umask 077
+          if ! printf '%s' "${RELEASE_KEYSTORE_BASE64}" | base64 -d > android/eclipse-release.jks; then
+            rm -f android/eclipse-release.jks
+            echo "::error::Failed to base64-decode android/eclipse-release.jks"
+            exit 1
+          fi
+          if [ ! -f android/eclipse-release.jks ] || [ ! -s android/eclipse-release.jks ]; then
+            rm -f android/eclipse-release.jks
+            echo "::error::Decoded android/eclipse-release.jks is missing or empty"
+            exit 1
+          fi
+          ACTUAL_KEYSTORE_SHA256="$(sha256sum android/eclipse-release.jks | awk '{print $1}' | tr '[:upper:]' '[:lower:]')"
+          if [ "${ACTUAL_KEYSTORE_SHA256}" != "${EXPECTED_NORM}" ]; then
+            rm -f android/eclipse-release.jks
+            echo "::error::Decoded android/eclipse-release.jks SHA-256 mismatch (expected ${EXPECTED_NORM}, got ${ACTUAL_KEYSTORE_SHA256})"
+            exit 1
+          fi
+          echo "Verified decoded android/eclipse-release.jks SHA-256: ${ACTUAL_KEYSTORE_SHA256}"
 
       - name: Build Universal Signed Dev APK
         env:
