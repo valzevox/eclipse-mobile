@@ -379,12 +379,13 @@ test('ios-preview.yml verifies unsigned IPA integrity, Info.plist fields, and up
   assert.match(uploadStep, /retention-days:\s*7/);
 });
 
-test('release.yml runs on stable tags, and by hand only from dev', () => {
+test('release.yml is strictly tag-push-only (zero workflow_dispatch or dev-build access)', () => {
   const releaseYml = read(RELEASE_PATH);
   const onSection = sliceTopSection(releaseYml, 'on');
   assert.ok(onSection, 'release.yml on: section must exist');
   assert.match(onSection, /^  push:\s*$/m);
   assert.match(onSection, /^    tags:\s*$/m);
   assert.match(onSection, /^      - 'v\*'\s*$/m);
-  assert.equal((releaseYml.match(/github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/dev'/g) || []).length, 3, 'all 3 jobs accept a manual run from dev only');
+  assert.doesNotMatch(onSection, /workflow_dispatch|workflow_call|schedule|pull_request|branches:/);
+  assert.doesNotMatch(releaseYml, /dev-build/);
 });

@@ -1,0 +1,764 @@
+name: Eclipse Mobile Dev Build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eclipse-mobile-dev-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      version_code: ${{ steps.meta.outputs.version_code }}
+      ios_build_version: ${{ steps.meta.outputs.ios_build_version }}
+      expected_min_os: ${{ steps.meta.outputs.expected_min_os }}
+      bundle_id: ${{ steps.meta.outputs.bundle_id }}
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - name: Validate Dev Dispatch Source
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          SAFE_EVENT="$(printf '%s' "${EVENT_NAME}" | tr '\r\n' '  ')"
+          SAFE_REF="$(printf '%s' "${REF}" | tr '\r\n' '  ')"
+          if [ "${EVENT_NAME}" != "workflow_dispatch" ]; then
+            echo "::error::Dev build workflow accepts workflow_dispatch only (got: ${SAFE_EVENT})"
+            exit 1
+          fi
+          if [ "${REF}" != "refs/heads/dev" ]; then
+            echo "::error::Dev build workflow may run ONLY from refs/heads/dev (got: ${SAFE_REF})"
+            exit 1
+          fi
+          if ! printf '%s\n' "${COMMIT_SHA}" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::Invalid commit SHA"
+            exit 1
+          fi
+          echo "Validated dev dispatch: ref=${REF} sha=${COMMIT_SHA}"
+
+      - name: Checkout Exact Dev Commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Derive Dev Build Metadata
+        id: meta
+        env:
+          COMMIT_SHA: ${{ github.sha }}
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          ACTUAL_SHA="$(git rev-parse HEAD)"
+          if [ "${ACTUAL_SHA}" != "${COMMIT_SHA}" ]; then
+            echo "::error::Checked-out SHA (${ACTUAL_SHA}) does not match dispatched dev SHA (${COMMIT_SHA})"
+            exit 1
+          fi
+          DEV_VERSION="$(node -p "require('./.github/validate-release-tag.js').parseSemver(require('./package.json').version).version")"
+          DEV_CODE="$(node -p "require('./.github/validate-release-tag.js').parseSemver(require('./package.json').version).versionCode")"
+          DEV_IOS_BUILD="$(node -e "const s = require('./.github/sidestore-source.js'); process.stdout.write(s.deriveDevIosBuildVersion(process.argv[1], process.argv[2], process.argv[3]));" "${DEV_VERSION}" "${RUN_NUMBER}" "${RUN_ATTEMPT}")"
+          EXPECTED_MIN_OS="$(node -p "require('./.github/sidestore-source.js').resolveIosMinOsVersion()")"
+          EXPECTED_BUNDLE_ID="$(node -p "const id = require('./capacitor.config.json').appId; if (typeof id !== 'string' || !/^[A-Za-z0-9.-]+$/.test(id) || id.includes('..')) process.exit(1); id")"
+          if ! printf '%s\n' "${DEV_VERSION}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Invalid DEV_VERSION: ${DEV_VERSION}"
+            exit 1
+          fi
+          if ! printf '%s\n' "${DEV_CODE}" | grep -Eq '^[0-9]+$'; then
+            echo "::error::Invalid DEV_CODE: ${DEV_CODE}"
+            exit 1
+          fi
+          if ! printf '%s\n' "${DEV_IOS_BUILD}" | grep -Eq '^[0-9]+(\.[0-9]+){0,2}$'; then
+            echo "::error::Invalid DEV_IOS_BUILD: ${DEV_IOS_BUILD}"
+            exit 1
+          fi
+          printf 'version=%s\n' "${DEV_VERSION}" >> "${GITHUB_OUTPUT}"
+          printf 'version_code=%s\n' "${DEV_CODE}" >> "${GITHUB_OUTPUT}"
+          printf 'ios_build_version=%s\n' "${DEV_IOS_BUILD}" >> "${GITHUB_OUTPUT}"
+          printf 'expected_min_os=%s\n' "${EXPECTED_MIN_OS}" >> "${GITHUB_OUTPUT}"
+          printf 'bundle_id=%s\n' "${EXPECTED_BUNDLE_ID}" >> "${GITHUB_OUTPUT}"
+          echo "Dev metadata: pkg=${EXPECTED_BUNDLE_ID} version=${DEV_VERSION} androidVersionCode=${DEV_CODE} iosCFBundleVersion=${DEV_IOS_BUILD} minOS=${EXPECTED_MIN_OS}"
+
+      - name: Install Dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Build Mobile Web Bundle
+        run: node mobile/build.mjs
+
+      - name: Run Unit Test Suite
+        run: npm test
+
+  build-apk:
+    needs: [preflight]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    environment: mobile-signing
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      version_code: ${{ steps.meta.outputs.version_code }}
+      ios_build_version: ${{ steps.meta.outputs.ios_build_version }}
+      expected_min_os: ${{ steps.meta.outputs.expected_min_os }}
+      bundle_id: ${{ steps.meta.outputs.bundle_id }}
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - name: Validate Dev Dispatch Source
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          if [ "${EVENT_NAME}" != "workflow_dispatch" ] || [ "${REF}" != "refs/heads/dev" ]; then
+            echo "::error::Dev APK build requires workflow_dispatch on refs/heads/dev"
+            exit 1
+          fi
+
+      - name: Checkout Exact Dev Commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Setup Java JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+
+      - name: Install Dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Build Mobile Web Bundle
+        run: node mobile/build.mjs
+
+      - name: Stamp Dev Build Info
+        run: node tools/build-info.mjs www/build-info.js android
+
+      - name: Sync Capacitor Android
+        run: npx cap sync android
+
+      - name: Decode Signing Keystore
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${RELEASE_KEYSTORE_BASE64}" ]; then
+            echo "::error::Missing RELEASE_KEYSTORE_BASE64 in mobile-signing environment"
+            exit 1
+          fi
+          umask 077
+          printf '%s' "${RELEASE_KEYSTORE_BASE64}" | base64 -d > android/eclipse-release.jks
+          if [ ! -s android/eclipse-release.jks ]; then
+            echo "::error::Decoded android/eclipse-release.jks is empty"
+            exit 1
+          fi
+
+      - name: Build Universal Signed Dev APK
+        env:
+          ECLIPSE_KEYSTORE: ${{ github.workspace }}/android/eclipse-release.jks
+          ECLIPSE_KEYSTORE_PASSWORD: ${{ secrets.ECLIPSE_KEYSTORE_PASSWORD }}
+          ECLIPSE_KEY_PASSWORD: ${{ secrets.ECLIPSE_KEY_PASSWORD }}
+          ECLIPSE_KEY_ALIAS: ${{ secrets.ECLIPSE_KEY_ALIAS }}
+          ECLIPSE_VERSION_NAME: ${{ needs.preflight.outputs.version }}
+          ECLIPSE_VERSION_CODE: ${{ needs.preflight.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          for var in ECLIPSE_KEYSTORE_PASSWORD ECLIPSE_KEY_PASSWORD ECLIPSE_KEY_ALIAS; do
+            if [ -z "${!var:-}" ]; then
+              echo "::error::Missing required signing secret ${var} in mobile-signing environment"
+              exit 1
+            fi
+          done
+          cd android
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease --no-daemon
+
+      - name: Verify Single Universal APK & Pinned Certificate
+        env:
+          EXPECTED_PKG: 'com.valzevox.eclipsemobile'
+          EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
+          EXPECTED_CODE: ${{ needs.preflight.outputs.version_code }}
+          EXPECTED_CERT_SHA256: '37ea7fbe348fc87a44c3e00b604cbd5927457880abe28b76a6a3ccb91d076358'
+          COMPROMISED_CERT_SHA256: '52780b5b45e7d663a74ca1ee31e4cffa1e2444fe6fd9448818a49a88f9c6f2a8'
+        run: |
+          set -euo pipefail
+          APK_LIST="$(find android/app/build/outputs/apk -type f -name '*.apk' ! -path '*androidTest*' | sort)"
+          APK_COUNT="$(printf '%s\n' "${APK_LIST}" | sed '/^$/d' | wc -l | tr -d ' ')"
+          if [ "${APK_COUNT}" -ne 1 ]; then
+            echo "::error::Expected exactly 1 Universal APK, found ${APK_COUNT}"
+            printf '%s\n' "${APK_LIST}"
+            exit 1
+          fi
+          APK="${APK_LIST}"
+          LOWER_APK="$(printf '%s' "${APK}" | tr '[:upper:]' '[:lower:]')"
+          case "${LOWER_APK}" in
+            *vivo*|*standard*|*unsigned*|*debug*)
+              echo "::error::Forbidden APK variant produced: ${APK}"
+              exit 1
+              ;;
+          esac
+          case "${LOWER_APK}" in
+            *release*.apk) ;;
+            *)
+              echo "::error::Expected a signed release APK, got: ${APK}"
+              exit 1
+              ;;
+          esac
+
+          AAPT_TOOL=""
+          for sdk in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}"; do
+            if [ -n "${sdk}" ] && [ -d "${sdk}/build-tools" ]; then
+              for name in aapt2 aapt; do
+                FOUND="$(find "${sdk}/build-tools" -mindepth 2 -maxdepth 2 -type f -name "${name}" -executable 2>/dev/null | sort -V | tail -n 1)"
+                if [ -n "${FOUND}" ]; then
+                  AAPT_TOOL="${FOUND}"
+                  break 2
+                fi
+              done
+            fi
+          done
+          if [ -z "${AAPT_TOOL}" ]; then
+            for name in aapt2 aapt; do
+              if command -v "${name}" >/dev/null 2>&1; then
+                AAPT_TOOL="$(command -v "${name}")"
+                break
+              fi
+            done
+          fi
+          if [ -n "${AAPT_TOOL}" ]; then
+            BADGING="$("${AAPT_TOOL}" dump badging "${APK}")"
+            PKG_LINE="$(printf '%s\n' "${BADGING}" | grep -m1 '^package:' || true)"
+            if [ -z "${PKG_LINE}" ]; then
+              echo "::error::Failed to read package metadata from ${AAPT_TOOL} dump badging"
+              exit 1
+            fi
+            printf '%s\n' "${PKG_LINE}"
+            ACTUAL_PKG="$(PKG_LINE="${PKG_LINE}" node -e "const m=(process.env.PKG_LINE||'').match(/(?:^|\s)name='([^']*)'/); process.stdout.write(m?m[1]:'')")"
+            ACTUAL_CODE="$(PKG_LINE="${PKG_LINE}" node -e "const m=(process.env.PKG_LINE||'').match(/(?:^|\s)versionCode='([^']*)'/); process.stdout.write(m?m[1]:'')")"
+            ACTUAL_VERSION="$(PKG_LINE="${PKG_LINE}" node -e "const m=(process.env.PKG_LINE||'').match(/(?:^|\s)versionName='([^']*)'/); process.stdout.write(m?m[1]:'')")"
+          else
+            APKANALYZER_TOOL=""
+            for sdk in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}"; do
+              if [ -n "${sdk}" ] && [ -d "${sdk}/cmdline-tools" ]; then
+                FOUND="$(find "${sdk}/cmdline-tools" -maxdepth 3 -type f -name apkanalyzer -executable 2>/dev/null | sort -V | tail -n 1)"
+                if [ -n "${FOUND}" ]; then
+                  APKANALYZER_TOOL="${FOUND}"
+                  break
+                fi
+              fi
+            done
+            if [ -z "${APKANALYZER_TOOL}" ] && command -v apkanalyzer >/dev/null 2>&1; then
+              APKANALYZER_TOOL="$(command -v apkanalyzer)"
+            fi
+            if [ -z "${APKANALYZER_TOOL}" ]; then
+              echo "::error::Could not locate aapt2, aapt, or apkanalyzer to inspect ${APK}"
+              exit 1
+            fi
+            ACTUAL_PKG="$("${APKANALYZER_TOOL}" manifest application-id "${APK}" | tr -d '\r\n')"
+            ACTUAL_CODE="$("${APKANALYZER_TOOL}" manifest version-code "${APK}" | tr -d '\r\n')"
+            ACTUAL_VERSION="$("${APKANALYZER_TOOL}" manifest version-name "${APK}" | tr -d '\r\n')"
+          fi
+          if [ "${ACTUAL_PKG}" != "${EXPECTED_PKG}" ] || [ "${ACTUAL_CODE}" != "${EXPECTED_CODE}" ] || [ "${ACTUAL_VERSION}" != "${EXPECTED_VERSION}" ]; then
+            echo "::error::Dev APK metadata mismatch: got pkg=${ACTUAL_PKG} code=${ACTUAL_CODE} ver=${ACTUAL_VERSION}"
+            exit 1
+          fi
+
+          APKSIGNER_TOOL=""
+          for sdk in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}"; do
+            if [ -n "${sdk}" ] && [ -d "${sdk}/build-tools" ]; then
+              FOUND="$(find "${sdk}/build-tools" -mindepth 2 -maxdepth 2 -type f -name apksigner -executable 2>/dev/null | sort -V | tail -n 1)"
+              if [ -n "${FOUND}" ]; then
+                APKSIGNER_TOOL="${FOUND}"
+                break
+              fi
+            fi
+          done
+          if [ -z "${APKSIGNER_TOOL}" ] && command -v apksigner >/dev/null 2>&1; then
+            APKSIGNER_TOOL="$(command -v apksigner)"
+          fi
+          if [ -z "${APKSIGNER_TOOL}" ]; then
+            echo "::error::Could not locate apksigner to verify ${APK}"
+            exit 1
+          fi
+          "${APKSIGNER_TOOL}" verify --verbose "${APK}"
+          CERT_INFO="$("${APKSIGNER_TOOL}" verify --verbose --print-certs "${APK}")"
+          CERT_INFO="${CERT_INFO}" node - <<'EOF'
+          const info = String(process.env.CERT_INFO || '');
+          const expected = String(process.env.EXPECTED_CERT_SHA256 || '').replace(/[:\s]/g, '').toLowerCase();
+          const compromised = String(process.env.COMPROMISED_CERT_SHA256 || '').replace(/[:\s]/g, '').toLowerCase();
+          const hex64 = /^[0-9a-f]{64}$/;
+          if (!hex64.test(expected) || !hex64.test(compromised)) {
+            console.error('Invalid certificate pin configuration');
+            process.exit(1);
+          }
+          if (/CN=Android Debug/i.test(info)) {
+            console.error('Dev pre-release APK must not be signed with the Android Debug certificate');
+            process.exit(1);
+          }
+          const digests = [];
+          for (const line of info.split(/\r?\n/)) {
+            const m = line.match(/certificate SHA-256 digest:\s*(.+)$/i);
+            if (m) digests.push(m[1].replace(/[:\s]/g, '').toLowerCase());
+          }
+          if (digests.length !== 1 || !hex64.test(digests[0])) {
+            console.error(`Expected exactly 1 valid signer SHA-256 digest, found ${digests.length}`);
+            process.exit(1);
+          }
+          if (digests[0] === compromised) {
+            console.error('FATAL: APK is signed with the compromised historical certificate');
+            process.exit(1);
+          }
+          if (digests[0] !== expected) {
+            console.error(`APK signer SHA-256 mismatch: expected ${expected}, got ${digests[0]}`);
+            process.exit(1);
+          }
+          console.log(`Verified pinned signing certificate SHA-256: ${digests[0]}`);
+          EOF
+
+          rm -rf dev-apk-artifacts
+          mkdir -p dev-apk-artifacts
+          cp "${APK}" dev-apk-artifacts/Eclipse-dev-build.apk
+          cp "${APK}" dev-apk-artifacts/Eclipse.apk
+          node -e '
+            const fs = require("fs");
+            const crypto = require("crypto");
+            const a = fs.readFileSync("dev-apk-artifacts/Eclipse-dev-build.apk");
+            const b = fs.readFileSync("dev-apk-artifacts/Eclipse.apk");
+            if (a.length === 0 || !a.equals(b)) throw new Error("Dev APK copy verification failed");
+            const sha256 = crypto.createHash("sha256").update(a).digest("hex");
+            const sha512 = crypto.createHash("sha512").update(a).digest("base64");
+            console.log(`Universal Dev APK size=${a.length} sha256=${sha256} sha512=${sha512}`);
+          '
+
+      - name: Cleanup Keystore
+        if: always()
+        run: rm -f android/eclipse-release.jks
+
+      - name: Upload Dev APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: eclipse-dev-apk
+          path: dev-apk-artifacts/*
+          if-no-files-found: error
+          retention-days: 7
+
+  build-ipa:
+    needs: [preflight]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      version_code: ${{ steps.meta.outputs.version_code }}
+      ios_build_version: ${{ steps.meta.outputs.ios_build_version }}
+      expected_min_os: ${{ steps.meta.outputs.expected_min_os }}
+      bundle_id: ${{ steps.meta.outputs.bundle_id }}
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - name: Validate Dev Dispatch Source
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          if [ "${EVENT_NAME}" != "workflow_dispatch" ] || [ "${REF}" != "refs/heads/dev" ]; then
+            echo "::error::Dev iOS build requires workflow_dispatch on refs/heads/dev"
+            exit 1
+          fi
+
+      - name: Checkout Exact Dev Commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install Dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Build Mobile Web Bundle & Stamp Build Info
+        run: |
+          set -euo pipefail
+          node mobile/build.mjs
+          node tools/build-info.mjs www/build-info.js ios
+
+      - name: Sync Capacitor iOS
+        run: npx cap sync ios
+
+      - name: Clean Output & Compile Unsigned iOS Preview
+        env:
+          IOS_VERSION: ${{ needs.preflight.outputs.version }}
+          IOS_BUILD: ${{ needs.preflight.outputs.ios_build_version }}
+        run: |
+          set -euo pipefail
+          if [ -z "${IOS_VERSION}" ] || [ -z "${IOS_BUILD}" ]; then
+            echo "::error::Missing preflight outputs IOS_VERSION or IOS_BUILD"
+            exit 1
+          fi
+          rm -rf build Payload dev-ipa-artifacts
+          mkdir -p dev-ipa-artifacts
+          xcodebuild -quiet \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            MARKETING_VERSION="${IOS_VERSION}" \
+            CURRENT_PROJECT_VERSION="${IOS_BUILD}" \
+            build
+
+      - name: Package & Verify Unsigned Dev IPA
+        env:
+          EXPECTED_BUNDLE_ID: ${{ needs.preflight.outputs.bundle_id }}
+          IOS_VERSION: ${{ needs.preflight.outputs.version }}
+          IOS_BUILD: ${{ needs.preflight.outputs.ios_build_version }}
+          EXPECTED_MIN_OS: ${{ needs.preflight.outputs.expected_min_os }}
+        run: |
+          set -euo pipefail
+          APP_BUNDLE="build/Build/Products/Release-iphoneos/App.app"
+          if [ ! -d "${APP_BUNDLE}" ]; then
+            echo "::error::Missing compiled app bundle at ${APP_BUNDLE}"
+            exit 1
+          fi
+          if [ -e "${APP_BUNDLE}/_CodeSignature" ] || [ -e "${APP_BUNDLE}/embedded.mobileprovision" ]; then
+            echo "::error::Unexpected signing or provisioning material inside ${APP_BUNDLE}"
+            exit 1
+          fi
+          if find "${APP_BUNDLE}" \( -name '*.mobileprovision' -o -name '*.p12' -o -name '*.xcarchive' \) | grep -q .; then
+            echo "::error::Forbidden signing or archive material found inside ${APP_BUNDLE}"
+            exit 1
+          fi
+          if ! command -v codesign >/dev/null 2>&1; then
+            echo "::error::codesign tool is required to verify unsigned IPA status"
+            exit 1
+          fi
+          if codesign --verify --strict "${APP_BUNDLE}" >/dev/null 2>&1; then
+            echo "::error::Expected unsigned App.app, but codesign --verify --strict succeeded"
+            exit 1
+          fi
+
+          rm -rf Payload
+          mkdir -p Payload dev-ipa-artifacts
+          cp -R "${APP_BUNDLE}" Payload/
+          TAGGED_IPA="dev-ipa-artifacts/Eclipse-dev-build.ipa"
+          CANON_IPA="dev-ipa-artifacts/Eclipse.ipa"
+          zip -qry "${TAGGED_IPA}" Payload
+          cp "${TAGGED_IPA}" "${CANON_IPA}"
+          if [ ! -s "${TAGGED_IPA}" ] || [ ! -s "${CANON_IPA}" ]; then
+            echo "::error::Missing or empty dev IPA artifact"
+            exit 1
+          fi
+          unzip -t "${TAGGED_IPA}" >/dev/null
+          unzip -t "${CANON_IPA}" >/dev/null
+          ZIP_LIST="$(zipinfo -1 "${TAGGED_IPA}")"
+          APP_DIRS="$(printf '%s\n' "${ZIP_LIST}" | sed -n 's|^\(Payload/[^/]*\.app\)/.*$|\1|p' | sort -u)"
+          APP_DIR_COUNT="$(printf '%s\n' "${APP_DIRS}" | sed '/^$/d' | wc -l | tr -d ' ')"
+          if [ "${APP_DIR_COUNT}" -ne 1 ]; then
+            echo "::error::Expected exactly 1 .app bundle under Payload/, found ${APP_DIR_COUNT}"
+            exit 1
+          fi
+          if printf '%s\n' "${ZIP_LIST}" | grep -qiE '_CodeSignature/|\.mobileprovision$|\.p12$|\.xcarchive/'; then
+            echo "::error::Forbidden signature, provisioning, or archive entry found inside ${TAGGED_IPA}"
+            exit 1
+          fi
+          TMP_JSON="$(mktemp)"
+          trap 'rm -f "${TMP_JSON}"' EXIT
+          unzip -p "${TAGGED_IPA}" "${APP_DIRS}/Info.plist" | plutil -convert json -o "${TMP_JSON}" -
+          node - "${TMP_JSON}" <<'EOF'
+          const fs = require('fs');
+          const plist = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+          if (!process.env.EXPECTED_BUNDLE_ID || !process.env.IOS_VERSION || !process.env.IOS_BUILD || !process.env.EXPECTED_MIN_OS) process.exit(1);
+          if (String(plist.CFBundleIdentifier || '') !== process.env.EXPECTED_BUNDLE_ID) process.exit(1);
+          if (String(plist.CFBundleShortVersionString || '') !== process.env.IOS_VERSION) process.exit(1);
+          if (String(plist.CFBundleVersion || '') !== process.env.IOS_BUILD) process.exit(1);
+          if (String(plist.MinimumOSVersion || '') !== process.env.EXPECTED_MIN_OS) process.exit(1);
+          console.log(`Verified unsigned dev IPA Info.plist: ${plist.CFBundleIdentifier} ${plist.CFBundleShortVersionString} (${plist.CFBundleVersion}) minOS=${plist.MinimumOSVersion}`);
+          EOF
+          shasum -a 256 "${TAGGED_IPA}" "${CANON_IPA}"
+
+      - name: Upload Dev IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: eclipse-dev-ipa
+          path: dev-ipa-artifacts/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-dev-release:
+    needs: [preflight, build-apk, build-ipa]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Validate Dev Dispatch Source
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "${EVENT_NAME}" != "workflow_dispatch" ] || [ "${REF}" != "refs/heads/dev" ]; then
+            echo "::error::Dev publish job requires workflow_dispatch on refs/heads/dev"
+            exit 1
+          fi
+          if ! printf '%s\n' "${COMMIT_SHA}" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::Invalid commit SHA"
+            exit 1
+          fi
+
+      - name: Checkout Exact Dev Commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Verify Commit Is Reachable From origin/dev
+        env:
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin +refs/heads/dev:refs/remotes/origin/dev
+          if ! git merge-base --is-ancestor "${COMMIT_SHA}" origin/dev; then
+            echo "::error::Dispatched commit ${COMMIT_SHA} is not reachable from origin/dev"
+            exit 1
+          fi
+
+      - name: Download Dev Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dev-release-assets
+          merge-multiple: true
+
+      - name: Validate Dev Assets & Build Separate Dev Manifests
+        id: dev_notes
+        env:
+          REPO: ${{ github.repository }}
+          COMMIT_SHA: ${{ github.sha }}
+          DEV_VERSION: ${{ needs.preflight.outputs.version }}
+          DEV_CODE: ${{ needs.preflight.outputs.version_code }}
+          DEV_IOS_BUILD: ${{ needs.preflight.outputs.ios_build_version }}
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          EXPECTED_MIN_OS: ${{ needs.preflight.outputs.expected_min_os }}
+          PINNED_CERT_SHA256: '37ea7fbe348fc87a44c3e00b604cbd5927457880abe28b76a6a3ccb91d076358'
+        run: |
+          set -euo pipefail
+          node - <<'EOF'
+          const fs = require('fs');
+          const path = require('path');
+          const crypto = require('crypto');
+          const { execFileSync } = require('child_process');
+          const { deriveDevIosBuildVersion, resolveIosMinOsVersion, writeSideStoreSource } = require('./.github/sidestore-source.js');
+
+          const repo = String(process.env.REPO || '').trim();
+          const sha = String(process.env.COMMIT_SHA || '').trim();
+          const version = String(process.env.DEV_VERSION || '').trim();
+          const versionCode = Number(process.env.DEV_CODE);
+          const devIosBuild = String(process.env.DEV_IOS_BUILD || '').trim();
+          const runNumber = String(process.env.RUN_NUMBER || '').trim();
+          const runAttempt = String(process.env.RUN_ATTEMPT || '').trim();
+          const minOSVersion = String(process.env.EXPECTED_MIN_OS || '').trim();
+          const certSha = String(process.env.PINNED_CERT_SHA256 || '').trim();
+          if (!version || !Number.isInteger(versionCode) || versionCode <= 0 || !minOSVersion) {
+            throw new Error('Missing required preflight outputs for dev manifest generation');
+          }
+          const projectMinOS = resolveIosMinOsVersion(process.cwd());
+          if (minOSVersion !== projectMinOS) {
+            throw new Error(`EXPECTED_MIN_OS mismatch: preflight ${JSON.stringify(minOSVersion)} != project.pbxproj IPHONEOS_DEPLOYMENT_TARGET ${JSON.stringify(projectMinOS)}`);
+          }
+          const expectedIosBuild = deriveDevIosBuildVersion(version, runNumber, runAttempt);
+          if (devIosBuild !== expectedIosBuild) {
+            throw new Error(`DEV_IOS_BUILD mismatch: expected ${expectedIosBuild}, got ${JSON.stringify(devIosBuild)}`);
+          }
+          const dir = path.resolve('dev-release-assets');
+
+          const expectedFiles = new Set([
+            'Eclipse-dev-build.apk',
+            'Eclipse.apk',
+            'Eclipse-dev-build.ipa',
+            'Eclipse.ipa',
+          ]);
+          const present = fs.readdirSync(dir);
+          for (const f of present) {
+            if (/vivo|standard|\.jks$|\.p12$|^latest\.json$|^sidestore\.json$/i.test(f)) {
+              throw new Error(`Forbidden asset found in dev-release-assets: ${f}`);
+            }
+            if (!expectedFiles.has(f)) {
+              throw new Error(`Unexpected asset found in dev-release-assets: ${f}`);
+            }
+          }
+          for (const req of expectedFiles) {
+            const p = path.join(dir, req);
+            if (!fs.existsSync(p) || fs.statSync(p).size === 0) {
+              throw new Error(`Missing or empty required dev asset: ${req}`);
+            }
+          }
+
+          const apkBuf = fs.readFileSync(path.join(dir, 'Eclipse-dev-build.apk'));
+          const apkCanon = fs.readFileSync(path.join(dir, 'Eclipse.apk'));
+          if (!apkBuf.equals(apkCanon)) throw new Error('Eclipse.apk does not match Eclipse-dev-build.apk');
+          const ipaBuf = fs.readFileSync(path.join(dir, 'Eclipse-dev-build.ipa'));
+          const ipaCanon = fs.readFileSync(path.join(dir, 'Eclipse.ipa'));
+          if (!ipaBuf.equals(ipaCanon)) throw new Error('Eclipse.ipa does not match Eclipse-dev-build.ipa');
+
+          const sha256 = (b) => crypto.createHash('sha256').update(b).digest('hex');
+          const sha512b64 = (b) => crypto.createHash('sha512').update(b).digest('base64');
+          const apkSha256 = sha256(apkBuf);
+          const apkSha512 = sha512b64(apkBuf);
+          const ipaSha256 = sha256(ipaBuf);
+          const now = new Date().toISOString();
+          const baseDl = `https://github.com/${repo}/releases/download/dev-build`;
+
+          const pkgEntry = {
+            packageName: 'com.valzevox.eclipsemobile',
+            url: `${baseDl}/Eclipse-dev-build.apk`,
+            fallbackUrl: `${baseDl}/Eclipse.apk`,
+            sha256: apkSha256,
+            sha512: apkSha512,
+            size: apkBuf.length,
+          };
+          const devManifest = {
+            channel: 'dev-build',
+            tag: 'dev-build',
+            commit: sha,
+            version,
+            versionCode,
+            prerelease: true,
+            releaseDate: now,
+            signerSha256: certSha,
+            packages: {
+              universal: pkgEntry,
+              standard: { ...pkgEntry },
+            },
+          };
+          fs.writeFileSync(path.join(dir, 'dev-latest.json'), JSON.stringify(devManifest, null, 2));
+
+          writeSideStoreSource({
+            repo,
+            sha,
+            tag: 'dev-build',
+            version,
+            minOSVersion,
+            devRunNumber: runNumber,
+            devRunAttempt: runAttempt,
+            isDispatch: true,
+            prerelease: true,
+            cwd: dir,
+            now,
+            outFile: path.join(dir, 'dev-sidestore.json'),
+          });
+
+          const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+          let commits = '';
+          try {
+            const last = git('describe', '--tags', '--match', 'v*', '--abbrev=0');
+            commits = git('log', `${last}..HEAD`, '--no-merges', '--max-count=60', '--pretty=format:* %s');
+          } catch {
+            commits = git('log', '--no-merges', '--max-count=30', '--pretty=format:* %s');
+          }
+          const notes = [
+            `Development pre-release build of **${version}** (Android \`versionCode ${versionCode}\`, iOS \`CFBundleVersion ${devIosBuild}\`) from \`dev\` (\`${sha.slice(0, 7)}\`).`,
+            `This is **not** a stable release. Stable \`latest.json\` and \`vX.Y.Z\` releases are untouched.`,
+            ``,
+            `### Assets & Integrity`,
+            `- **Universal Android APK** (\`Eclipse-dev-build.apk\`, \`Eclipse.apk\`): \`${apkBuf.length}\` bytes`,
+            `  - SHA-256: \`${apkSha256}\``,
+            `  - SHA-512 (Base64): \`${apkSha512}\``,
+            `  - Pinned Signer SHA-256: \`${certSha}\``,
+            `- **Unsigned iOS Preview IPA** (\`Eclipse-dev-build.ipa\`, \`Eclipse.ipa\`): \`${ipaBuf.length}\` bytes (iOS \`${minOSVersion}+\`, \`CFBundleVersion ${devIosBuild}\`)`,
+            `  - SHA-256: \`${ipaSha256}\``,
+            `- **Separate Dev Manifests:** \`dev-latest.json\`, \`dev-sidestore.json\``,
+            ``,
+            `### Changes`,
+            commits || '* No commit entries found.',
+          ].join('\n');
+
+          let delim = `EOF_${crypto.randomBytes(16).toString('hex')}`;
+          while (notes.includes(delim)) {
+            delim = `EOF_${crypto.randomBytes(16).toString('hex')}`;
+          }
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `NOTES<<${delim}\n${notes}\n${delim}\n`);
+          EOF
+
+      - name: Update Mutable dev-build Tag Ref
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          COMMIT_SHA: ${{ github.sha }}
+          DEV_TAG: 'dev-build'
+        run: |
+          set -euo pipefail
+          if [ "${DEV_TAG}" != "dev-build" ]; then
+            echo "::error::Refusing to move non-dev tag: ${DEV_TAG}"
+            exit 1
+          fi
+          if printf '%s\n' "${DEV_TAG}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Refusing to move SemVer stable release tag: ${DEV_TAG}"
+            exit 1
+          fi
+          if gh api "repos/${REPO}/git/ref/tags/${DEV_TAG}" >/dev/null 2>&1; then
+            gh api --method PATCH "repos/${REPO}/git/refs/tags/${DEV_TAG}" -f sha="${COMMIT_SHA}" -F force=true
+          else
+            gh api --method POST "repos/${REPO}/git/refs" -f ref="refs/tags/${DEV_TAG}" -f sha="${COMMIT_SHA}"
+          fi
+          echo "Updated mutable tag refs/tags/${DEV_TAG} -> ${COMMIT_SHA}"
+
+      - name: Update dev-build Pre-release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: dev-build
+          name: dev-build
+          body: ${{ steps.dev_notes.outputs.NOTES }}
+          draft: false
+          prerelease: true
+          make_latest: 'false'
+          files: dev-release-assets/*
