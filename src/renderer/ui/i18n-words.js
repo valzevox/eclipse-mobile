@@ -395,6 +395,16 @@ This song plays {0} times|Bài này sẽ phát {0} lần
 Live streams can't be looped|Không lặp được buổi phát trực tiếp
 Into the language of the app|Sang ngôn ngữ của ứng dụng
 These lyrics are already in your language|Lời bài này đã đúng ngôn ngữ bạn đang dùng
+Songs from an earlier install|Bài hát từ lần cài trước
+Finds the songs Eclipse saved in Music/Eclipse before you installed it again. The phone asks if Eclipse may read music|Tìm các bài Eclipse đã lưu trong Music/Eclipse trước khi bạn cài lại. Điện thoại sẽ hỏi có cho Eclipse đọc nhạc không
+Find|Tìm
+Allow Music and audio for Eclipse in the phone's settings, then press Find again|Hãy cho Eclipse quyền Nhạc và âm thanh trong cài đặt điện thoại, rồi bấm Tìm lại
+Eclipse restarts to find your songs|Eclipse khởi động lại để tìm bài hát của bạn
+Did Eclipse save songs on this phone before you installed it again? It can find them if you let it read music.|Trước khi cài lại, Eclipse có lưu bài hát nào trên máy này không? Nếu bạn cho phép đọc nhạc, Eclipse sẽ tìm lại được.
+Backup restored. Sign in to your music accounts again|Đã khôi phục bản sao lưu. Hãy đăng nhập lại các tài khoản nhạc
+Backup of "{0}" saved. Switch to your other profiles and back them up too|Đã lưu bản sao lưu của "{0}". Hãy chuyển sang các hồ sơ khác và sao lưu nữa
+This version cannot go over the one you have. Back up every profile in Settings > Storage first, then uninstall Eclipse, install the new version and restore.|Bản này không cài đè lên bản đang có được. Hãy sao lưu từng hồ sơ trong Cài đặt > Lưu trữ trước, rồi gỡ Eclipse, cài bản mới và khôi phục.
+Open the guide|Mở hướng dẫn
 Words|Từ
 Lyrics removed|Đã xóa lời bài hát
 {0} / {1} lines synced|Đã khớp {0} / {1} dòng
@@ -913,6 +923,16 @@ Seek|调整进度|調整進度|シーク|탐색
 Seek ±{0}s|快进/快退 {0} 秒|快轉/倒轉 {0} 秒|{0} 秒進む/戻る|{0}초 앞/뒤로
 Volume ±{0}%|音量 ±{0}%|音量 ±{0}%|音量 ±{0}%|볼륨 ±{0}%
 These lyrics are already in your language|歌词已经是你当前使用的语言|歌詞已經是你目前使用的語言|この歌詞はすでに使用中の言語です|이 가사는 이미 사용 중인 언어입니다
+Songs from an earlier install|以前安装时保存的歌曲|以前安裝時儲存的歌曲|以前のインストールの曲|이전 설치에서 저장한 곡
+Finds the songs Eclipse saved in Music/Eclipse before you installed it again. The phone asks if Eclipse may read music|查找重新安装前 Eclipse 保存在 Music/Eclipse 中的歌曲。手机会询问是否允许 Eclipse 读取音乐|尋找重新安裝前 Eclipse 儲存在 Music/Eclipse 中的歌曲。手機會詢問是否允許 Eclipse 讀取音樂|再インストール前に Eclipse が Music/Eclipse に保存した曲を探します。音楽の読み取りを許可するか確認されます|다시 설치하기 전에 Eclipse가 Music/Eclipse에 저장한 곡을 찾습니다. 휴대폰에서 음악 읽기 허용 여부를 묻습니다
+Find|查找|尋找|探す|찾기
+Allow Music and audio for Eclipse in the phone's settings, then press Find again|请在手机设置中允许 Eclipse 访问音乐和音频，然后再次点击“查找”|請在手機設定中允許 Eclipse 存取音樂和音訊，然後再次點選「尋找」|端末の設定で Eclipse に「音楽とオーディオ」を許可してから、もう一度「探す」を押してください|휴대폰 설정에서 Eclipse에 음악 및 오디오를 허용한 다음 찾기를 다시 누르세요
+Eclipse restarts to find your songs|Eclipse 将重新启动以查找你的歌曲|Eclipse 將重新啟動以尋找你的歌曲|曲を探すため Eclipse を再起動します|곡을 찾기 위해 Eclipse를 다시 시작합니다
+Did Eclipse save songs on this phone before you installed it again? It can find them if you let it read music.|重新安装之前，Eclipse 是否在这部手机上保存过歌曲？允许读取音乐后即可找回。|重新安裝之前，Eclipse 是否在這支手機上儲存過歌曲？允許讀取音樂後即可找回。|再インストール前に、Eclipse はこの端末に曲を保存していましたか？音楽の読み取りを許可すると見つけられます。|다시 설치하기 전에 Eclipse가 이 휴대폰에 곡을 저장했나요? 음악 읽기를 허용하면 찾을 수 있습니다.
+Backup restored. Sign in to your music accounts again|备份已恢复。请重新登录你的音乐账号|備份已還原。請重新登入你的音樂帳號|バックアップを復元しました。音楽アカウントにもう一度ログインしてください|백업을 복원했습니다. 음악 계정에 다시 로그인하세요
+Backup of "{0}" saved. Switch to your other profiles and back them up too|已保存“{0}”的备份。请切换到其他个人资料并同样备份|已儲存「{0}」的備份。請切換到其他個人檔案並同樣備份|「{0}」のバックアップを保存しました。ほかのプロフィールに切り替えて同じように保存してください|"{0}" 백업을 저장했습니다. 다른 프로필로 전환해 함께 백업하세요
+This version cannot go over the one you have. Back up every profile in Settings > Storage first, then uninstall Eclipse, install the new version and restore.|此版本无法覆盖安装。请先在“设置 > 存储”中备份每个个人资料，然后卸载 Eclipse，安装新版本并恢复。|此版本無法覆蓋安裝。請先在「設定 > 儲存空間」中備份每個個人檔案，然後解除安裝 Eclipse，安裝新版本並還原。|このバージョンは上書きできません。先に「設定 > ストレージ」で各プロフィールをバックアップし、Eclipse をアンインストールしてから新しいバージョンを入れて復元してください。|이 버전은 기존 앱 위에 설치할 수 없습니다. 먼저 설정 > 저장공간에서 모든 프로필을 백업한 뒤 Eclipse를 삭제하고 새 버전을 설치해 복원하세요.
+Open the guide|打开指南|開啟指南|ガイドを開く|가이드 열기
 Words|字词|字詞|単語|단어
 Pitch|音高|音高|ピッチ|음높이
 Speed & Pitch|速度与音高|速度與音高|速度とピッチ|속도와 음높이

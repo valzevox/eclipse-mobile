@@ -76,7 +76,11 @@ import java.util.concurrent.Executors;
         name = "MurielMedia",
         // asked for by allowIsland, once when the first song plays (media-controls.js) and from the island row.
         // Android 13+ is meant to show media notifications without it, but many phones hide them too (#25).
-        permissions = { @Permission(strings = { Manifest.permission.POST_NOTIFICATIONS }, alias = "notifications") })
+        permissions = {
+                @Permission(strings = { Manifest.permission.POST_NOTIFICATIONS }, alias = "notifications"),
+                // songs an earlier install saved in Music/Eclipse (savedSongs): Android 13+, and Android 11 and 12
+                @Permission(strings = { Manifest.permission.READ_MEDIA_AUDIO }, alias = "songs"),
+                @Permission(strings = { Manifest.permission.READ_EXTERNAL_STORAGE }, alias = "songsBefore13") })
 public class MediaControlsPlugin extends Plugin {
     static final String CHANNEL = "playback";
     static final int NOTIFICATION_ID = 7041;
@@ -343,6 +347,42 @@ public class MediaControlsPlugin extends Plugin {
                 refreshNotification();
             } catch (Throwable ignored) {}
         }, 200);
+    }
+
+    // Android 11+ hides the songs an earlier install of Eclipse saved in Music/Eclipse until the app may read music.
+    // needed: this Android hides them; allowed: it may read them; with ask: true the phone asks, and when it no longer
+    // does (refused twice) the app's page in Settings opens.
+    @PluginMethod
+    public void savedSongs(PluginCall call) {
+        if (Boolean.TRUE.equals(call.getBoolean("ask", false)) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !songsAllowed()) {
+            if (getPermissionState(songsAlias()) != PermissionState.DENIED) {
+                requestPermissionForAlias(songsAlias(), call, "songsAnswered");
+                return;
+            }
+            openSettings(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getContext().getPackageName(), null)), null);
+        }
+        call.resolve(songsState());
+    }
+
+    @PermissionCallback
+    private void songsAnswered(PluginCall call) {
+        if (call != null) call.resolve(songsState());
+    }
+
+    private static String songsAlias() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ? "songs" : "songsBefore13";
+    }
+
+    private boolean songsAllowed() {
+        String p = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ? Manifest.permission.READ_MEDIA_AUDIO : Manifest.permission.READ_EXTERNAL_STORAGE;
+        return ContextCompat.checkSelfPermission(getContext(), p) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private JSObject songsState() {
+        JSObject r = new JSObject();
+        r.put("needed", Build.VERSION.SDK_INT >= Build.VERSION_CODES.R);
+        r.put("allowed", songsAllowed());
+        return r;
     }
 
     private JSObject islandState() {

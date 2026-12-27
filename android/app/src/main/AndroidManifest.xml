@@ -118,9 +118,12 @@
     <!-- the "Play in the background" switch: asks to be left out of battery optimization -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Android 10 and older: downloaded songs are saved to Music/Eclipse on the phone's storage (mobile/shims/store.js;
-         asked for on the first download). Android 11+ needs no permission for the files the app saves there.
+         asked for on the first download). Android 11+ needs no permission for the files the app saves there, but it hides
+         those an earlier install saved (the app was taken off and put on again): reading them is asked for only by
+         Settings > Storage > Songs from an earlier install, or after a backup was restored (features/saved-songs.js).
          requestLegacyExternalStorage above makes such paths writable on Android 10; newer versions ignore it. -->
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 </manifest>
