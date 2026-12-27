@@ -128,6 +128,8 @@ Every `${{ secrets.* }}` reference and `env:` block in `.github/workflows/releas
 
 ### P1-4 (NEW): Mobile `ytm-auth.js` Plaintext Base64 Fallback Without Hardware Vault
 
+> **Update 2026-12-27 — fixed in code, open until checked on physical phones.** Phones encrypt all account files (`ytm-`, `sc-`, `sp-accounts.enc`) with AES-256-GCM. The key comes from the Android Keystore (`SessionVault.java`) or the iPhone Keychain (`SessionKey` in `AppDelegate.swift`) through `mobile/session-vault.js`. The Base64 fallback is gone: without a key nothing is saved. Files from before are read once and saved again encrypted. The files stay in the folder the Files app shows on iPhone, now unreadable without the key. The findings below describe the state before.
+
 - **Locations:** `src/server/ytm-auth.js:26, 144-146, 159-161`, `mobile/shims/crypto.js` (no `createCipheriv`/`createDecipheriv`), `mobile/shims/fs.js:7-10`, `mobile/shims/store.js:10-11`, `src/server/server.js:5980, 5990`.
 - **Findings:**
   1. Zero provider registers `globalThis.__eclipseHardwareVault` (or legacy `__murielVault` at `ytm-auth.js:26`) anywhere in `mobile/`, `android/`, or `ios/` — contradicting the comment at `src/server/server.js:5980` (`hardware vault on phones`).

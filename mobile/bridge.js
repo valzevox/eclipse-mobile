@@ -13,6 +13,7 @@ const { createLanes } = require('./fetch-lanes');
 const { createFreeMemory } = require('./free-memory');
 const { createFetchBytes } = require('./fetch-bytes');
 const { createLazyImages } = require('./lazy-images');
+const { createSessionVault } = require('./session-vault');
 
 // ---- error log ("Fehlerlog teilen" in Settings): last 300 warnings/errors, kept across restarts ----
 const LOG_KEY = 'eclipse_debug_log';
@@ -128,8 +129,15 @@ globalThis.__eclipseVault = (name) => {
 // ---- the in-app "server" ----
 let ready;
 let server = null;
+// the browser harness has no key store; ytm-auth.js keeps a key file there
+const sessionVault = async () => (Capacitor.isNativePlatform() ? createSessionVault({
+  ask: () => Capacitor.nativePromise(Capacitor.getPlatform() === 'ios' ? 'MediaControls' : 'MurielMedia', 'sessionKey', {}),
+  warn: (msg) => eclipseLog('warn', msg),
+}) : null);
+
 async function start() {
-  await fs.init();
+  const [vault] = await Promise.all([sessionVault(), fs.init()]);
+  if (vault) globalThis.__eclipseHardwareVault = () => vault;
   server = require('../src/server/server.js');
   server.startServer(PORT);
 }

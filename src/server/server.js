@@ -6062,6 +6062,7 @@ function makeAccountStore(file, legacyFile, valid) {
     remove: () => { try { fs.rmSync(file, { force: true }); } catch (_) {} },
     encrypt: (plain) => ytmAuth._encryptData(plain),
     decrypt: (obj) => ytmAuth._decryptData(obj),
+    outdated: (obj) => ytmAuth._isUnencrypted(obj),
     legacyRead: () => readIf(legacyFile),
     legacyRemove: () => { try { fs.rmSync(legacyFile, { force: true }); } catch (_) {} },
     valid
