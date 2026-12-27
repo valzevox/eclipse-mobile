@@ -1,32 +1,34 @@
 # Eclipse Mobile — Android Signing Key Migration Assessment (`v1.2.0` → `v1.3.0`)
 
-> **Migration / Release Status:** **`RELEASE_BLOCKED`**
-> **Reason:** `v1.2.0` → `v1.3.0` requires a **100% clean-break migration** (incompatible signing cert + legacy Vivo `applicationId` removal), exhibits a confirmed **`v1.2.0` OTA bootstrap trap**, carries a **Scoped Storage / `READ_MEDIA_AUDIO` gap** for detached offline files, and remains **`NOT DEVICE VERIFIED`** across all physical-device migration scenarios.
-> **Effective Date:** `2026-12-27` | **Source Audited:** `D:\Eclipse\eclipse-mobile-governance-docs` @ `63a0d0557d6d6fc711965b8c39611b68157945d7` + live published `v1.2.0` APKs (`release id: 490925650`)
+> **Migration / Release Gate:** **`ANDROID_SIGNING_KEY_MIGRATION: RELEASE_BLOCKED`** | **`STABLE_RELEASE_READY: BLOCKED`**
+> **Overall Summary Status:** `BLOCKED` (clean-break migration required; `v1.2.0` OTA bootstrap trap confirmed; `READ_MEDIA_AUDIO` gap; 6 backup gaps; `NOT_DEVICE_VERIFIED` across all 9 real-device scenarios)
+> **Effective Date:** `2026-12-27` | **Live Audited Ref:** `origin/dev` @ `95d6f6efc8bcdd62d349db53bd0cee87e651ddf2` (PR #13 merged + `739e170`) + live published `v1.2.0` (`release id: 490925650`, unchanged)
 > **Secrets / Passwords / Literal Key Alias / Base64 / Private Keys:** **NONE**
 
 ---
 
-## 1. Verified Published `v1.2.0` APKs (`release id: 490925650`)
+## 1. Wave 8 Revalidation (`18db2b4..95d6f6e`) & Live `v1.2.0` (`490925650`)
 
-Both APKs (and their compatibility aliases) were downloaded into a temporary directory, matched against GitHub Release asset SHA-256 digests and `latest.json` (`id: 914895132`, `987` B, `301` live downloads), inspected read-only, and deleted afterward.
+- **Zero drift in Android/backup/updater/migration-doc files (`PASS_VERIFIED`):** `git diff --name-only 18db2b4..95d6f6e` (`24` files: `9` PR #13 + `15` `739e170`, `0` overlap) modified **`0` files** under `android/`, `AppUpdater.java`, `MediaControlsPlugin.java`, `AndroidManifest.xml`, `build.gradle`, `backup-core.js`, `backup.js`, `store.js`, `update-notifier.js`, or `docs/release/universal-apk-migration-v1.3.0.md`.
+- **Zero `v1.3*` tags on `origin` (`PASS_VERIFIED`):** `git ls-remote --tags origin "refs/tags/v1.3*"` returns `0` tags.
+- **No old key reuse in repo / workflows (`PASS_VERIFIED`):** `0` tracked/present `*.jks`/`*.keystore`/`*.p12`/`*.pfx`. Compromised `52780b5b...` appears solely as `COMPROMISED_CERT_SHA256` fatal-reject pin (`dev-build.yml:211,336`; `release.yml:219,360` at `95d6f6e`). `EXPECTED_CERT_SHA256`/`PINNED_CERT_SHA256` enforce `37ea7fbe...` (`dev-build.yml:210,340,592`; `release.yml:218`).
+- **Live `v1.2.0` release `490925650` (`PASS_VERIFIED` unchanged):** `updated_at: 2026-12-21T08:57:34Z`, `draft: false`, `prerelease: false`, 8 assets with identical IDs, sizes, and SHA-256 digests. `latest.json` (`914895132`, `987` B) live `download_count` is **`310`** (baseline doc had `301`).
 
 | Asset (alias equality) | Size (B) | SHA-256 | SHA-512 (Base64, matches `latest.json`) | `package` | `versionCode` / `versionName` | SDK / Backup Flags |
 | :--- | :---: | :--- | :--- | :--- | :--- | :--- |
-| `Eclipse-v1.2.0.apk` == `Eclipse.apk` | `8,019,302` | `2e8b223400520b923c03a7c679b484eededb01f874d43b19ff10af37003ca6b5` | `JKYktPMsKDVgFrQTDhqMd6OFgWC3CeHYoDXrHkAiMx4nNe2lWyJeqS56/C7VO/9He8Zc0CSxY2JQDYLGa5g2ew==` | `com.valzevox.eclipsemobile` | `10200` / `1.2.0` | `minSdk=24`, `targetSdk=36`, `compileSdk=36`, `allowBackup=true`, `requestLegacyExternalStorage=true` |
-| `Eclipse-v1.2.0-vivo.apk` == `Eclipse-vivo.apk` | `8,019,294` | `a5d7471990b28c9e367d439f828703d13c9cf74942f9081587cd091664909bef` | `RmC8vEQpYE//WV0zUik2ZHPVSZXW2LI3JuLh2XviYw4/bz+xiFFNf+WnOx3Knj8pqhkwADD+cmM21bhR/zeOLQ==` | `com.spotify.music` | `10200` / `1.2.0` | `minSdk=24`, `targetSdk=36`, `compileSdk=36`, `allowBackup=true`, `requestLegacyExternalStorage=true` |
+| `Eclipse-v1.2.0.apk` (`914895130`) == `Eclipse.apk` (`914895143`) | `8,019,302` | `2e8b223400520b923c03a7c679b484eededb01f874d43b19ff10af37003ca6b5` | `JKYktPMsKDVgFrQTDhqMd6OFgWC3CeHYoDXrHkAiMx4nNe2lWyJeqS56/C7VO/9He8Zc0CSxY2JQDYLGa5g2ew==` | `com.valzevox.eclipsemobile` | `10200` / `1.2.0` | `minSdk=24`, `targetSdk=36`, `compileSdk=36`, `allowBackup=true`, `requestLegacyExternalStorage=true` |
+| `Eclipse-v1.2.0-vivo.apk` (`914895136`) == `Eclipse-vivo.apk` (`914895147`) | `8,019,294` | `a5d7471990b28c9e367d439f828703d13c9cf74942f9081587cd091664909bef` | `RmC8vEQpYE//WV0zUik2ZHPVSZXW2LI3JuLh2XviYw4/bz+xiFFNf+WnOx3Knj8pqhkwADD+cmM21bhR/zeOLQ==` | `com.spotify.music` | `10200` / `1.2.0` | `minSdk=24`, `targetSdk=36`, `compileSdk=36`, `allowBackup=true`, `requestLegacyExternalStorage=true` |
 
 ### Verified APK Signature Schemes (Both `v1.2.0` APKs)
 
 | Scheme / Block ID | Present? | Details |
 | :--- | :---: | :--- |
-| **v1 / JAR signing** | **NO** | `keytool -printcert -jarfile` reports `Not a signed jar file`; `0` `.RSA`/`.DSA`/`.EC`/`.SF`/`MANIFEST.MF` entries in `META-INF/`. |
+| **v1 / JAR signing** | **NO** | `keytool -printcert -jarfile` reports `Not a signed jar file`; `0` `.RSA`/`.DSA`/`.EC`/`.SF`/`MANIFEST.MF` entries. |
 | **v2 (`0x7109871a`)** | **YES** | Length `1522` B, alg `0x103`, 1 signer, 1 DER X.509 cert (`876` B). (`cd_offset=7976916` Standard, `7976908` Vivo.) |
-| **v3 (`0xf05368c0`)** | **NO** | Absent in both APKs. |
-| **v3.1 (`0x1b93ad61`)** | **NO** | Absent in both APKs. |
+| **v3 (`0xf05368c0`)** / **v3.1 (`0x1b93ad61`)** | **NO** | Absent in both APKs. |
 | Other APK Sig Block pairs | YES | `0x504b4453` (SDK Dependency Info, `4554` B) and `0x42726577` (Verity Padding, `2048` B). |
 
-> **Audit Tooling Caveat:** Android SDK build-tools (`apksigner`, `aapt`, `aapt2`, `apkanalyzer`) were **not** installed on the audit host. Manifests and `APK Sig Block 42` entries were parsed with a read-only Python AXML/block parser, and DER certs were inspected via `keytool -printcert` (`JDK 21`). Full cryptographic verification of APK digest signatures requires `apksigner verify` on a host with Android SDK build-tools.
+> **Audit Tooling Caveat:** Baseline inspection used a read-only Python AXML/block parser and `keytool -printcert` (`JDK 21`); Wave 8 confirmed identical asset IDs/sizes/SHA-256 without re-downloading APK bytes. Full cryptographic verification of CI-signed `v1.3.0` APKs requires `apksigner verify` on a host with Android SDK build-tools (`BLOCKED` until first signed build).
 
 ---
 
@@ -40,90 +42,90 @@ Both APKs (and their compatibility aliases) were downloaded into a temporary dir
 | **Serial** | `cd9583ca6b6f507a` | `5e7d6a7a7abd041a` |
 | **Key / Signature** | 2048-bit RSA / `SHA384withRSA` | 2048-bit RSA / `SHA256withRSA` |
 | **Validity Window (ICT)** | `2026-11-02` to `2054-03-20` | `2026-12-27` to `2054-05-14` |
-| **Match on `v1.2.0` APKs** | **CONFIRMED MATCH** on BOTH `Eclipse-v1.2.0.apk` and `Eclipse-v1.2.0-vivo.apk` | **CERT MISMATCH** (`52780b5b... != 37ea7fbe...`) |
+| **Match on `v1.2.0` APKs** | **CONFIRMED MATCH** on BOTH Standard & Vivo APKs | **CERT MISMATCH** (`52780b5b... != 37ea7fbe...`) |
 
-**Consequence:** **100% of `v1.2.0` Standard users are on Path 2 (Signing Key Cutover), NOT Path 1 (same-signer in-place upgrade).** All `v1.2.0` Vivo users (`com.spotify.music`) additionally cross an `applicationId` boundary to `com.valzevox.eclipsemobile`.
-
----
-
-## 3. Android Package Manager & `AppUpdater.java` Behavior
-
-- **Android Package Manager (`com.android.server.pm`):**
-  - Installing `v1.3.0` (`com.valzevox.eclipsemobile`, `37ea7fbe...`) over `v1.2.0` Standard (`com.valzevox.eclipsemobile`, `52780b5b...`) fails unconditionally with **`INSTALL_FAILED_UPDATE_INCOMPATIBLE`**.
-  - Installing `v1.3.0` (`com.valzevox.eclipsemobile`) on a device running `v1.2.0` Vivo (`com.spotify.music`) installs as a **separate application** (different UID, private sandbox, notifications/controls).
-- **`v1.3.0` in-app updater (`android/app/src/main/java/.../AppUpdater.java:365-395`, `MediaControlsPlugin.java:359-362,548-550,610-665`):**
-  - `verifyApk()` enforces exact `packageName` match (`:371`), strictly increasing `versionCode` (`next > cur`, `:375`), and `sameSigner()` (`:376-378,391-395`).
-  - Uses `GET_SIGNING_CERTIFICATES` on API 28+ (`getSigningCertificateHistory()` for single-signer; `getApkContentsSigners()` for multi-signer) and deprecated `GET_SIGNATURES` on API 24–27.
-  - `install()` (`:318,323`) re-verifies SHA-512 and `verifyApk()` before calling PackageInstaller.
-- **Target build metadata (`63a0d05`):** `android/variables.gradle:2-4` and `android/app/build.gradle:7,29,38` set `minSdkVersion = 24`, `compileSdk/targetSdk = 36`, `applicationId "com.valzevox.eclipsemobile"`, `versionCode = 10300`, `versionName = 1.3.0`.
+**Consequence:** **100% of `v1.2.0` Standard users are on Path 2 (Signing Key Cutover), NOT Path 1.** All `v1.2.0` Vivo users (`com.spotify.music`) additionally cross an `applicationId` boundary to `com.valzevox.eclipsemobile`.
 
 ---
 
-## 4. CRITICAL `v1.2.0` Bootstrap Trap & Doc/Modal Drifts
+## 3. Consolidated Blocker & Status-Vocabulary Table (`95d6f6e`)
 
-Verified directly via `git show v1.2.0:...` and `63a0d05`:
-
-1. **`v1.2.0` Vivo (`com.spotify.music`) OTA fallback trap:** `v1.2.0` Vivo has **no** `legacyVivo` guard and **no** `AppUpdater.java`. In `v1.2.0:src/renderer/ui/update-notifier.js`, when `packages.vivo` is removed from `latest.json` while `packages.standard` remains as a compatibility alias, Step 3 (`if (pkgs.standard && pkgs.standard.url)`) falls back to offering and downloading the Universal `com.valzevox.eclipsemobile` APK — then fails inside `v1.2.0` `MediaControlsPlugin.verifyApkSecurity()` with `SecurityException("packageName mismatch: expected com.spotify.music but got com.valzevox.eclipsemobile")`.
-2. **`v1.2.0` Standard (`com.valzevox.eclipsemobile`) signature-mismatch trap:** `v1.2.0` Standard downloads `Eclipse.apk` via `packages.standard` and then fails inside `v1.2.0`'s `verifyApkSecurity()` due to the cert mismatch. Neither `v1.2.0` nor `63a0d05` (`src/renderer/ui/update-notifier.js:588-597,735-753`) displays a migration-guide modal for `signature mismatch` — only `legacyVivo` triggers it (`:735-753`), which executes only inside `v1.3.0+`.
-3. **Migration modal & doc drifts at `63a0d05`:**
-   - `docs/release/universal-apk-migration-v1.3.0.md:5` cites `update-notifier.js:11` for `MIGRATION_GUIDE_URL` (actual line is `src/renderer/ui/update-notifier.js:21`).
-   - `docs/release/universal-apk-migration-v1.3.0.md:3` cites stale `origin/dev @ 429d6947...` (live `dev` is `18db2b4`, PR #13 head `63a0d05`).
-   - `src/renderer/ui/update-notifier.js:297-350,748-749`: `renderMarkdown` renders `MIGRATION_GUIDE_URL` as plain text (not a clickable link), and `Got it` (`:558-561`) only dismisses with no Backup/Guide action button.
-
----
-
-## 5. APK Signature Scheme v3 Proof-of-Rotation Analysis — **REJECTED / NOT RECOMMENDED**
-
-Using APK Signature Scheme v3 proof-of-rotation (`0x3ba06f8c`) to preserve seamless upgrades from `v1.2.0` Standard is **rejected** for four independent reasons:
-
-1. **Compromised-key security risk:** Building a v3 rotation lineage requires signing the lineage proof with the **old compromised key** (`52780b5b...`, reachable in public Git history). Any adversary holding the old key can still sign spoofed APKs targeting un-updated installs or abuse lineage trust; this defeats clean-break revocation.
-2. **Android API 24–27 ignores v3:** `minSdkVersion = 24` (`android/variables.gradle:2`). Devices on Android 7.0–8.1 (API 24–27) ignore v3 blocks completely and fall back to v2/v1 (`AppUpdater.java:367,388` also falls back to `GET_SIGNATURES`).
-3. **Cannot bridge legacy Vivo:** v3 rotation never bridges a different `applicationId` (`com.spotify.music` → `com.valzevox.eclipsemobile`).
-4. **No v3 baseline in `v1.2.0`:** Both published `v1.2.0` APKs carry **v2 only** (zero v3/v3.1 block). Clean-break rotation to `37ea7fbe...` is the correct cryptographic posture.
+| Item / Blocker | Status | Exact Evidence at `95d6f6e` |
+| :--- | :---: | :--- |
+| Zero Android/backup/updater/migration-doc drift (`18db2b4..95d6f6e`) | `PASS_VERIFIED` | `0` target files changed across `18db2b4..95d6f6e`. |
+| Live `v1.2.0` (`490925650`) unchanged & `0` `v1.3*` tags | `PASS_VERIFIED` | `updated_at: 2026-12-21T08:57:34Z`, `latest.json` downloads `310`. |
+| No old key reuse in repo / workflows | `PASS_VERIFIED` | `0` keystore files tracked; `52780b5b...` fatal-reject only; `37ea7fbe...` pinned. |
+| `v1.2.0` v2-only + compromised `52780b5b...` (Standard + Vivo) | `BLOCKED` | Forces 100% Path 2 clean-break (+ `applicationId` cutover for Vivo). |
+| APK Sig Scheme v3 proof-of-rotation (`0x3ba06f8c`) | `NOT_APPLICABLE` | Rejected: requires compromised key lineage, ignored on API 24–27 (`minSdkVersion=24`), cannot bridge `com.spotify.music`, no v3 baseline in `v1.2.0`. |
+| `v1.2.0` Standard/Vivo OTA bootstrap trap | `BLOCKED` | `v1.2.0:src/renderer/ui/update-notifier.js:130-136` falls back to `pkgs.standard`; `v1.2.0:.../MediaControlsPlugin.java:463-508` throws `SecurityException("packageName mismatch: ...")` or signer mismatch. At `95d6f6e`, `update-notifier.js:558-562,588-597,735-753` shows modal only for `legacyVivo` (not signature mismatch), `renderMarkdown` (`:297`) leaves URL plain text, `Got it` only dismisses. |
+| `READ_MEDIA_AUDIO` absent (`AndroidManifest.xml:123-124`) | `FAIL` | Only `READ/WRITE_EXTERNAL_STORAGE` with `maxSdkVersion="29"` (`targetSdkVersion=36`). Owner must decide pre- vs post-`v1.3.0` fix. |
+| 6 backup gaps (`backup-core.js`, `backup.js`, `store.js`, `AndroidManifest.xml`) | `BLOCKED` | All 6 unchanged at `95d6f6e` (see §5 below). |
+| `docs/release/universal-apk-migration-v1.3.0.md` stale citations | `FAIL` | Unchanged at `95d6f6e` (left untouched in governance docs PR): `:3` still cites `origin/dev @ 429d6947...` + `PR #4` (live `dev` is `95d6f6e`); `:5` cites `update-notifier.js:11` (actual `:21`). Actual Java path is `android/app/src/main/java/io/github/cloverscripts/muriel/{AppUpdater,MediaControlsPlugin}.java` (not `com/valzevox/eclipsemobile`). |
+| Real-device migration & OTA QA (all 9 scenarios) | `NOT_DEVICE_VERIFIED` | Pending physical-device runs (§6). |
+| Owner approval of clean-break comms & `READ_MEDIA_AUDIO` / modal decision | `OWNER_ACTION_REQUIRED` | Required before lifting `RELEASE_BLOCKED`. |
+| CI-signed `v1.3.0` APK `apksigner` check (`37ea7fbe...`) | `BLOCKED` | Zero `v1.3*` tags / signed release APK built yet (pending secret activation). |
 
 ---
 
-## 6. Recommended Lowest-Data-Loss Migration Path & Verified Backup Gaps
+## 4. Android Package Manager & `AppUpdater.java` Behavior
 
-### Recommended User Migration Path (Clean-Break)
-1. **Export a backup separately for EVERY profile** inside `v1.2.0` before uninstalling (and store exported files outside the app's private sandbox).
-2. **Uninstall the old app** (`v1.2.0` Standard `com.valzevox.eclipsemobile`, or legacy Vivo `com.spotify.music`). *(Legacy Vivo users may optionally install Universal `v1.3.0` side-by-side first to confirm backup restore before uninstalling `com.spotify.music`, avoiding duplicate media controls afterward.)*
-3. **Install Universal `v1.3.0`** (`com.valzevox.eclipsemobile`, signed by `37ea7fbe...`).
+- Installing `v1.3.0` (`com.valzevox.eclipsemobile`, `37ea7fbe...`) over `v1.2.0` Standard (`52780b5b...`) fails unconditionally with **`INSTALL_FAILED_UPDATE_INCOMPATIBLE`**.
+- Installing `v1.3.0` (`com.valzevox.eclipsemobile`) alongside `v1.2.0` Vivo (`com.spotify.music`) installs as a **separate app** (different UID, private sandbox, notifications).
+- `android/app/src/main/java/io/github/cloverscripts/muriel/AppUpdater.java:365-395` enforces exact `packageName` (`:371`), strictly increasing `versionCode` (`next > cur`, `:375`), and `sameSigner()` (`:376-378,391-395`) using `GET_SIGNING_CERTIFICATES` (API 28+) / `GET_SIGNATURES` (API 24–27).
+- **Target metadata (`95d6f6e`):** `android/variables.gradle:2-4` (`minSdk=24`, `compileSdk/targetSdk=36`), `android/app/build.gradle:7,29,38` (`com.valzevox.eclipsemobile`, `versionCode=10300`, `versionName=1.3.0`). Note Wave 2 PR #15 (`5a0933d`) adds `INT32_MAX` overflow guards without changing `10300`.
+
+---
+
+## 5. Clean-Break Migration Path, Backup Gaps & Recovery If Backup/Restore Fails
+
+### Recommended Lowest-Data-Loss Path
+1. **Export a backup separately for EVERY profile** inside `v1.2.0` before uninstalling (save outside app-private storage).
+2. **Uninstall the old app** (`v1.2.0` Standard `com.valzevox.eclipsemobile`, or legacy Vivo `com.spotify.music`). *(Legacy Vivo users may optionally install Universal side-by-side first to confirm restore before removing `com.spotify.music`.)*
+3. **Install Universal `v1.3.0`** (`com.valzevox.eclipsemobile`, `37ea7fbe...`).
 4. **Restore backup per profile** inside `v1.3.0`.
-5. **Manually reconnect excluded accounts, tokens, custom UI media, downloads, permissions, and home-screen widgets.**
+5. **Reconnect excluded items** (accounts, tokens, custom UI media, downloads, permissions, widgets).
 
-### Verified Backup Gaps (`63a0d05` Source Audit)
+### Six Verified Backup Gaps (`95d6f6e`)
 
 | # | Gap | Exact Source Evidence | User Impact |
 | :---: | :--- | :--- | :--- |
-| 1 | **Active profile only** | `backup.js:115-124`; `backup-core.js:141` excludes `eclipse_p:*`, `eclipse_profiles`, `eclipse_profile_active` | Users with multiple profiles must switch to and export/restore each profile individually. |
-| 2 | **Credentials & tokens excluded** | `eclipse_secret_*` (incl. account files & `__eclipseVault`, which does not match `KEY_RE` at `backup-core.js:137`), `eclipse_lastfm_(?!enabled$)` (`:142`), `eclipse_listenbrainz_token` (`:144`, `mobile/listenbrainz.js:4`) | Must re-authenticate accounts and re-enter Last.fm / ListenBrainz tokens after reinstall. |
-| 3 | **Custom UI & sync state excluded** | `eclipse_custom_css*`, `eclipse_bg_(?:url|vpath)`, `eclipse_banner_media` (`:142`), `eclipse_sync_*` (`:141`) | Custom CSS, backgrounds, banners, and sync links are not backed up. Restoring into a linked profile propagates changes to linked devices (`backup.js:154-155`). |
-| 4 | **Private audio/downloads/cache/local paths** | Private `Directory.Data` (`mobile/shims/store.js:11`) wiped on uninstall; `eclipse_downloaded_tracks` & `eclipse_cached_tracks` excluded (`backup-core.js:145`); `local_*` keeps library ID only (`:55-58,111`) | Offline downloads, cache, and local-file path references are lost and must be re-downloaded or re-imported. |
-| 5 | **Scoped Storage / `READ_MEDIA_AUDIO` gap** | `AndroidManifest.xml:123-124` declares only `READ/WRITE_EXTERNAL_STORAGE` with `maxSdkVersion="29"` — **`READ_MEDIA_AUDIO` is NOT declared** | On Android 11+/13+ (`targetSdkVersion=36`), after uninstall/reinstall (new UID/signer/package), detached `Music/Eclipse` files (`.webm` saved as `.mka`, `store.js:36`) cannot be overwritten (fallback to private storage at `store.js:245-247`) and **may be unreadable/unenumerable via `Filesystem.readdir`** without `READ_MEDIA_AUDIO` or SAF picker. |
-| 6 | **IndexedDB & OS Auto Backup** | `eclipse_durable_v1` / `eclipse_idb_migrated_v1` excluded (`backup-core.js:146`; `mobile/state-store-core.js:2` migrates queue/history/playlists/liked); `android:allowBackup="true"` (`AndroidManifest.xml:7`) does **not** bridge signer or package changes | OS Auto Backup cannot restore across a cert or package-ID cutover. *(Minor hygiene: duplicate conditions at `backup-core.js:226-227`.)* |
+| 1 | **Active profile only** | `backup.js:115-124`; `backup-core.js:141` excludes `eclipse_p:*`, `eclipse_profiles`, `eclipse_profile_active` | Export/restore each profile separately. |
+| 2 | **Credentials & tokens excluded** | `eclipse_secret_*` (incl. `__eclipseVault` missing `KEY_RE` at `backup-core.js:137`), `eclipse_lastfm_(?!enabled$)` (`:142`), `eclipse_listenbrainz_token` (`:144`) | Re-authenticate accounts and re-enter Last.fm / ListenBrainz tokens per profile. |
+| 3 | **Custom UI & sync state excluded** | `eclipse_custom_css*`, `eclipse_bg_(?:url|vpath)`, `eclipse_banner_media` (`:142`), `eclipse_sync_*` (`:141`) | Re-apply custom CSS/backgrounds/banners and re-link Sync; restoring into a linked profile propagates changes (`backup.js:154-157`). |
+| 4 | **Private audio/downloads/cache/local paths** | Private `Directory.Data` (`store.js:11`) wiped on uninstall; `eclipse_downloaded_tracks`/`eclipse_cached_tracks` excluded (`backup-core.js:145`) | Re-download offline tracks and re-import local files. |
+| 5 | **Scoped Storage / `READ_MEDIA_AUDIO` gap** | `AndroidManifest.xml:123-124` (`maxSdkVersion="29"`, `READ_MEDIA_AUDIO` absent); `store.js:36,245-247` | On Android 11+/13+, detached `Music/Eclipse/*.mka` files fall back to private storage on overwrite refusal and may be unreadable via `Filesystem.readdir`. |
+| 6 | **IndexedDB & OS Auto Backup** | `eclipse_durable_v1`/`eclipse_idb_migrated_v1` excluded (`:146`); `allowBackup="true"` (`AndroidManifest.xml:7`) does not cross signer/package; duplicate literals at `backup-core.js:226-227` | OS Auto Backup cannot restore across cert or package-ID cutover. |
+
+### Clean Recovery When Backup or Restore Fails (Wave 8)
+1. **Before uninstalling (prevention):** Verify every exported profile JSON is non-empty and saved outside app-private storage (`Downloads`/cloud). Do **not** uninstall `v1.2.0` until backups pass inspection.
+2. **If export fails:** Do **not** uninstall; check free storage, grant legacy storage permission on API ≤ 29 if prompted, retry into another folder, or record playlists/favorites/history manually before cutover.
+3. **If restore fails (`That file isn't an Eclipse backup`, parse error, or `nothing Eclipse can restore`):** Verify valid UTF-8 JSON containing `kind: "eclipse-backup"` + `data` object (or legacy `app: "Eclipse"` + `localStorage` object) and no truncation; re-export from the old install if still present. Always keep a copy of the original JSON before retrying.
+4. **If restore succeeds partially (expected exclusions):** Re-sign into music accounts, re-enter ListenBrainz/Last.fm tokens per profile, re-link Sync groups (caution: `backup.js:154-157` propagates restores on linked profiles), re-apply custom CSS/backgrounds, re-add widgets/Quick Tile, re-grant OS permissions, and re-import/re-download audio.
+5. **Rollback safety:** `10300 → 10200` downgrade is blocked by Android; returning to `v1.2.0` requires uninstalling first (wiping app-private data).
+
+### Why New-Key Dev Builds Can Proceed Separately from Stable `v1.3.0`
+- `dev-build.yml` is strictly manual `workflow_dispatch` (`:4`), moves mutable tag `dev-build` (refuses SemVer `^v[0-9]+\.[0-9]+\.[0-9]+$`), publishes `prerelease: true` and `make_latest: 'false'`, emits isolated `dev-latest.json` / `dev-sidestore.json`, and never alters stable `v1.2.0` (`490925650`) or `releases/latest/download/latest.json`.
+- It signs strictly with `37ea7fbe...` and rejects `52780b5b...`, enabling fresh-device or side-by-side (next to `com.spotify.music`) testing **without** exposing end users to Stable `v1.3.0` or the `v1.2.0` OTA bootstrap trap. *(Testers with `v1.2.0` Standard on the same device must still back up & uninstall first.)*
 
 ---
 
-## 7. `NOT DEVICE VERIFIED` Matrix (All Pending Real-Device QA)
+## 6. Nine Real-Device QA Scenarios (All `NOT_DEVICE_VERIFIED`)
 
-Every runtime/device scenario below is **`NOT DEVICE VERIFIED`** (matching all 9 QA scenarios marked `UNVERIFIED` in `docs/release/universal-apk-migration-v1.3.0.md:120-130`):
-
-- `[ ]` Physical-device `v1.2.0` Standard (`52780b5b...`) → Universal `v1.3.0` (`37ea7fbe...`) rejection (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`) and in-app error UX.
+- `[ ]` Physical-device `v1.2.0` Standard (`52780b5b...`) → Universal `v1.3.0` (`37ea7fbe...`) rejection (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`) & UX.
 - `[ ]` Physical-device `v1.2.0` Vivo (`com.spotify.music`) fallback download & `SecurityException` UX against `latest.json` without `packages.vivo`.
-- `[ ]` Android 11+/13+ detached `Music/Eclipse/*.mka` read/enumeration/overwrite behavior after reinstall (`READ_MEDIA_AUDIO` gap).
+- `[ ]` Android 11+/13+ detached `Music/Eclipse/*.mka` read/enumeration/overwrite after reinstall (`READ_MEDIA_AUDIO` gap).
 - `[ ]` OriginOS / Vivo dynamic island detection under canonical `com.valzevox.eclipsemobile`.
 - `[ ]` Fresh install of signed Universal `v1.3.0` on API 29 and API 30+ devices.
-- `[ ]` Multi-profile Backup → Uninstall → Install → Restore → Reconnect flow (confirming zero data loss beyond documented exclusions).
-- `[ ]` `apksigner verify --verbose --print-certs` on real CI-signed Universal `v1.3.0` APK (confirming `37ea7fbe...` + v2/v3 blocks).
+- `[ ]` Multi-profile Backup → Uninstall → Install → Restore → Reconnect (including failure-recovery drill above).
+- `[ ]` `apksigner verify --verbose --print-certs` on real CI-signed Universal `v1.3.0` APK (`37ea7fbe...` + v2/v3 blocks).
 - `[ ]` Live OTA end-to-end download, SHA-512 verification, and installer handoff.
-- `[ ]` Clear user-facing migration communication plan addressing the `v1.2.0` bootstrap trap.
+- `[ ]` User-facing migration comms plan addressing the `v1.2.0` bootstrap trap.
 
 ---
 
-## 8. Mandatory Unblock Criteria (Before Lifting `RELEASE_BLOCKED`)
+## 7. Mandatory Unblock Criteria (Before Lifting `RELEASE_BLOCKED`)
 
-1. Owner explicitly approves the clean-break migration plan and release communication addressing the `v1.2.0` Standard & Vivo bootstrap traps (plus deciding whether to fix `update-notifier.js` link/CTA and `READ_MEDIA_AUDIO` / SAF handling before or after `v1.3.0`).
-2. Update stale citations in `docs/release/universal-apk-migration-v1.3.0.md` (`:3` commit SHA and `:5` `MIGRATION_GUIDE_URL` line `:21`).
-3. Pass all required physical-device QA scenarios in Section 7 and record device/OS/API evidence.
-4. Confirm CI-signed `v1.3.0` Universal APK passes `apksigner verify` with exact fingerprint `37ea7fbe348fc87a44c3e00b604cbd5927457880abe28b76a6a3ccb91d076358`.
+1. Owner approves clean-break migration plan, user comms addressing `v1.2.0` Standard & Vivo bootstrap traps, and decides pre- vs post-`v1.3.0` fixes for `update-notifier.js` modal and `READ_MEDIA_AUDIO` / SAF.
+2. Separate follow-up PR fixes stale citations in `docs/release/universal-apk-migration-v1.3.0.md` (`:3`, `:5`, Java path note).
+3. All 9 physical-device QA scenarios in §6 pass with recorded device/OS/API evidence.
+4. CI-signed `v1.3.0` Universal APK passes `apksigner verify` with exact fingerprint `37ea7fbe348fc87a44c3e00b604cbd5927457880abe28b76a6a3ccb91d076358`.

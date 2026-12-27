@@ -1,9 +1,9 @@
 # Eclipse Mobile — Signing Credential Custody & Encrypted Handover Procedure
 
-> **Status:** `IN_PROGRESS — ARCHIVE NOT CREATED, CREDENTIALS NOT DELIVERED` (`FULL_HANDOVER_COMPLETE: FALSE`)
-> **Effective Date:** `2026-12-27`
+> **Overall Handover Status:** `FULL_HANDOVER_COMPLETE: FALSE` (`OWNER_ACTION_REQUIRED` / `DUNG_ACTION_REQUIRED`)
+> **Effective Date:** `2026-12-27` (archive `NOT CREATED`, `0` `.7z`/`.zip`/`.enc` archives under `_secure-release-signing`, no removable offline backup drive attached)
 > **Repository:** `valzevox/eclipse-mobile`
-> **Owner:** `valzevox` (`admin`) | **Authorized Recipient:** Dũng Trần (`trandaidung44-droid`, `write`)
+> **Owner:** `valzevox` (`admin`, id `236244420`) | **Authorized Recipient:** Dũng Trần (`trandaidung44-droid`, `write`, id `362767065`)
 > **Secrets / Passwords / Literal Key Alias / Base64 / Private Keys / Custody Record Contents:** **NONE**
 
 ---
@@ -16,7 +16,7 @@ This document defines the exact custody split, encrypted handover procedure, loc
 
 ---
 
-## 2. Public Identity Metadata (Safe to Share)
+## 2. Public Identity Metadata (`PASS_VERIFIED`, Safe to Share)
 
 | Artifact | Value |
 | :--- | :--- |
@@ -32,18 +32,18 @@ This document defines the exact custody split, encrypted handover procedure, loc
 
 ## 3. Owner Keeps vs Dũng Receives
 
-| Item | Classification | Owner Keeps | Dũng Receives | Rule |
-| :--- | :--- | :---: | :---: | :--- |
-| `eclipse-mobile-production-v1.jks` | Private keystore | **Yes** (primary + offline encrypted backup) | **Yes** (inside encrypted `.7z` only) | Never commit, upload to cloud sync, or share with AI agents. |
-| `eclipse-mobile-production-v1-cert.pem` | Public certificate | **Yes** | **Yes** (inside `.7z` and safe share package) | Public metadata only; zero `PRIVATE KEY` blocks. |
-| `ECLIPSE_KEYSTORE_PASSWORD` | Secret credential | **Yes** (password manager + `mobile-signing`) | **Yes** (separate E2EE channel) | Never sent with `.7z`; never echoed or pasted into chat/logs. |
-| `ECLIPSE_KEY_PASSWORD` | Secret credential | **Yes** (password manager + `mobile-signing`) | **Yes** (separate E2EE channel) | Distinct password; same rule as keystore password. |
-| `ECLIPSE_KEY_ALIAS` | Key entry identifier | **Yes** (password manager + `mobile-signing`) | **Yes** (separate E2EE channel) | Stored in Environment for workflow uniformity; **never** committed to public repo, PRs, docs, or AI prompts. |
-| `RELEASE_KEYSTORE_BASE64` | **Private keystore representation** | **Owner-only** (generated in-memory during provisioning into `mobile-signing` only) | **NO — NEVER SENT** | Equivalent to raw `.jks` private key bytes. Never emailed, messaged, saved as plaintext file, or sent to Dũng. |
-| `.7z` archive passphrase | Transfer secret | **Yes** (temporary / password manager) | **Yes** (separate E2EE channel from `.7z`) | Never sent in the same message, link, or channel as the `.7z` file. |
-| Owner GitHub password / PAT / session tokens | Owner account credential | **Owner-only** | **NO — NEVER SENT** | Never shared with collaborators or agents. |
-| Owner-only packaging & provisioning scripts | Owner-only local tooling | **Owner-only** | **NO — NEVER SENT** | Contents remain strictly outside Git and AI share packages. |
-| Owner-local custody transfer record | Owner-local audit record | **Owner-only** | **NO** (Dũng sends acknowledgment separately; file stays owner-local) | Never committed to Git or shared with Claude/agents. |
+| Item | Classification | Owner Keeps | Dũng Receives | Status |
+| :--- | :--- | :---: | :---: | :---: |
+| `eclipse-mobile-production-v1.jks` | Private keystore | **Yes** (primary + offline encrypted backup) | **Yes** (inside encrypted `.7z` only) | `OWNER_ACTION_REQUIRED` |
+| `eclipse-mobile-production-v1-cert.pem` | Public certificate | **Yes** | **Yes** (inside `.7z` and safe share package) | `PASS_VERIFIED` |
+| `ECLIPSE_KEYSTORE_PASSWORD` | Secret credential | **Yes** (password manager + `mobile-signing`) | **Yes** (separate E2EE channel) | `OWNER_ACTION_REQUIRED` |
+| `ECLIPSE_KEY_PASSWORD` | Secret credential | **Yes** (password manager + `mobile-signing`) | **Yes** (separate E2EE channel) | `OWNER_ACTION_REQUIRED` |
+| `ECLIPSE_KEY_ALIAS` | Key entry identifier | **Yes** (password manager + `mobile-signing`) | **Yes** (separate E2EE channel) | `OWNER_ACTION_REQUIRED` |
+| `RELEASE_KEYSTORE_BASE64` | **Private keystore representation** | **Owner-only** (generated in-memory during provisioning into `mobile-signing` only) | **NO — NEVER SENT** | `NOT_APPLICABLE` (for Dũng) |
+| `.7z` archive passphrase | Transfer secret | **Yes** (temporary / password manager) | **Yes** (separate E2EE channel from `.7z`) | `OWNER_ACTION_REQUIRED` |
+| Owner GitHub password / PAT / session tokens | Owner account credential | **Owner-only** | **NO — NEVER SENT** | `NOT_APPLICABLE` (for Dũng) |
+| Owner-only packaging & provisioning scripts | Owner-only local tooling | **Owner-only** | **NO — NEVER SENT** | `NOT_APPLICABLE` (for Dũng) |
+| Owner-local custody transfer record | Owner-local audit record | **Owner-only** | **NO** (file stays owner-local) | `OWNER_ACTION_REQUIRED` |
 
 ---
 
@@ -51,25 +51,24 @@ This document defines the exact custody split, encrypted handover procedure, loc
 
 Do **not** skip steps or combine the `.7z` file and its passphrase into the same channel.
 
-1. **Create Independent Offline Encrypted Backup (Owner):** Before transferring anything, copy `eclipse-mobile-production-v1.jks` to an independent encrypted offline medium (not the primary `D:` drive) and confirm its SHA-256 equals `7C5D59CE66B0B5956A6A9104B29DE60CE7B987CB4226B4C00D0997748D8BC707`. Current status: **`OWNER_BACKUP_REQUIRED`**.
-2. **Confirm Host Disk Encryption & Clean Path (Owner):** Verify the staging volume (`D:`) has BitLocker `VolumeStatus=FullyEncrypted` and `ProtectionStatus=On`, and confirm the staging path sits strictly outside any Git working tree (note: owner host audit detected stray drive-root metadata at `D:\.git` — keep verified and avoid placing archives in any repo path).
-3. **Create AES-256 Encrypted Archive Interactively (Owner):** Run the owner-only local packaging script interactively in archive-creation mode (`-CreateArchive`) with **no passphrase arguments on the command line** (uses 7-Zip `-mhe=on -mx=9 -p --` so filenames and headers are encrypted). Confirm `OFFLINE_BACKUP_CONFIRMED` only after Step 1 passes.
-4. **Verify Archive Integrity, Header Encryption & Exact Contents (Owner):** Confirm the packaging run completes all three post-creation checks:
+1. **Create Independent Offline Encrypted Backup (Owner — `OWNER_ACTION_REQUIRED`):** Copy `eclipse-mobile-production-v1.jks` to an independent encrypted offline medium (not the primary `D:` drive; live `Get-Volume` on `2026-12-27` shows only fixed `C:` [`1.42 GB` free] and `D:` [`193.34 GB` free], zero removable offline backup drives attached) and confirm SHA-256 equals `7C5D59CE66B0B5956A6A9104B29DE60CE7B987CB4226B4C00D0997748D8BC707`.
+2. **Confirm Host Disk Encryption & Clean `D:\.git` Warning (Owner — `OWNER_ACTION_REQUIRED`):** Verify `D:` has BitLocker `FullyEncrypted` / `ProtectionStatus=On` (`PASS_VERIFIED` on `2026-12-27`). Live host inspection found stray hidden drive-root metadata at **`D:\.git`** (`62` files, `99,331,055` B / ~94.7 MiB; 99.8% is `objects/pack/tmp_pack_zMt4y1`, `HEAD: refs/heads/master`, `origin.url` pointing to an unrelated external repository). Before packaging, inspect locally (`git -C D:\ log --stat -n 5` and `D:\.git\config`), reversibly rename `D:\.git` → `D:\.git.bak-20261227` once confirmed unneeded, and re-run dry-run to confirm the warning clears.
+3. **Create AES-256 Encrypted Archive Interactively (Owner — `OWNER_ACTION_REQUIRED`):** Run the owner-only local packaging script interactively with **`-CreateArchive`** and **no passphrase arguments on the CLI** (uses 7-Zip `-mhe=on -mx=9 -p --` so filenames and headers are encrypted). Confirm `OFFLINE_BACKUP_CONFIRMED` only after Step 1 passes. *(Default archive path `Test-Path = False` on `2026-12-27`.)*
+4. **Verify Archive Integrity, Header Encryption & Exact Contents (Owner — `OWNER_ACTION_REQUIRED`):** Confirm all three post-creation checks pass:
    - `7z t -p --` integrity test succeeds (`exit 0`).
-   - Empty-password header-encryption probe (`7z l -slt -p --`) **fails** (non-zero exit, zero entry separators, zero leaked filenames — distinguishing `-mhe=on` from `-mhe=off`, since passworded `7z l -slt` shows `Encrypted = +` for both!).
+   - Empty-password header-encryption probe (`7z l -slt -p --`) **fails** (non-zero exit, zero entry separators, zero leaked filenames — distinguishing `-mhe=on` from `-mhe=off`).
    - Passworded `7z l -slt -p --` confirms **exact 2 entries** only: `eclipse-mobile-production-v1.jks` and `eclipse-mobile-production-v1-cert.pem`.
-   - Record the archive byte size and SHA-256 digest out-of-band.
-   - *Open interactive verification note:* Live `-CreateArchive` execution has **not** run yet; confirm during the first interactive run that 7-Zip's password prompt remains visible when listing stdout is captured.
-5. **Deliver Encrypted `.7z` Archive via Channel A (Owner → Dũng):** Send **only** the `.7z` file and its expected SHA-256 hash over an owner-approved encrypted file channel. Confirm **zero** passwords, passphrases, or alias values appear in the same message or folder.
-6. **Deliver Unlock Passphrase & Signing Credentials via Channel B (Owner → Dũng):** Over a **separate** end-to-end encrypted (E2EE) credential channel (different app/channel from Step 5), send: (a) the `.7z` passphrase, (b) `ECLIPSE_KEYSTORE_PASSWORD`, (c) `ECLIPSE_KEY_PASSWORD`, and (d) `ECLIPSE_KEY_ALIAS`. Confirm **no** `RELEASE_KEYSTORE_BASE64` is sent.
-7. **Extract & Verify Locally (Dũng):**
-   - Check the received `.7z` SHA-256 against Step 5 before extracting.
+   - Record archive byte size and SHA-256 digest out-of-band. Confirm 7-Zip password prompt remains visible when listing stdout is captured (`NOT_DEVICE_VERIFIED` until first live interactive run).
+5. **Deliver Encrypted `.7z` Archive via Channel A (Owner → Dũng — `OWNER_ACTION_REQUIRED`):** Send **only** the `.7z` file and its expected SHA-256 hash over an owner-approved encrypted file channel. Zero passwords, passphrases, or alias values in the same message/folder.
+6. **Deliver Unlock Passphrase & Signing Credentials via Channel B (Owner → Dũng — `OWNER_ACTION_REQUIRED`):** Over a **separate** end-to-end encrypted (E2EE) channel (different app/channel from Step 5), send: (a) `.7z` passphrase, (b) `ECLIPSE_KEYSTORE_PASSWORD`, (c) `ECLIPSE_KEY_PASSWORD`, and (d) `ECLIPSE_KEY_ALIAS`. Confirm **no** `RELEASE_KEYSTORE_BASE64` is sent.
+7. **Extract & Verify Locally (Dũng — `DUNG_ACTION_REQUIRED`):**
+   - Check received `.7z` SHA-256 against Step 5 before extracting.
    - Extract strictly to an encrypted local directory **outside all Git repositories**.
    - Verify `.jks` file SHA-256 equals `7C5D59CE66B0B5956A6A9104B29DE60CE7B987CB4226B4C00D0997748D8BC707`.
    - Verify `.pem` file SHA-256 equals `8DFAE98950015B325AA43401B2270857B62324DA2B7D85BCE376AC5C674F9759`.
    - Run `keytool -list -v -keystore <path-to-jks>` interactively (no `-storepass` flag on CLI!) and verify SHA-256 matches `37ea7fbe348fc87a44c3e00b604cbd5927457880abe28b76a6a3ccb91d076358` (and does **not** match `52780b5b...`). **Do not paste command output containing the literal alias into chat or issues.**
-8. **Record Custody Acknowledgment (Dũng → Owner, Owner Records Locally):** Dũng confirms receipt, matching SHA-256 hashes, encrypted disk storage, and understanding of rotation/offboarding rules (without quoting any password, passphrase, or alias). Owner records date, recipient identity, verification status, and delivery channel metadata in the **owner-local custody transfer record** (never committed or shared with AI agents).
-9. **Remove Staging `.7z` Copies (Both Sides):** After Dũng verifies the extracted `.jks` inside encrypted local storage and completes Step 8, delete temporary transfer copies of the `.7z` archive from messaging/download folders and staging directories (noting standard SSD/OS wear-leveling prevents guaranteeing physical block erasure without full-disk encryption). Keep only the owner's offline backup, primary owner copy, and Dũng's encrypted working copy.
+8. **Record Custody Acknowledgment (Dũng → Owner, Owner Records Locally — `DUNG_ACTION_REQUIRED` + `OWNER_ACTION_REQUIRED`):** Dũng confirms receipt, matching SHA-256 hashes, encrypted disk storage, and rotation/offboarding rules (without quoting any password, passphrase, or alias). Owner records date, recipient identity, verification status, and channel metadata in the **owner-local custody transfer record** (never committed or shared with AI agents).
+9. **Remove Staging `.7z` Copies (Both Sides — `OWNER_ACTION_REQUIRED` + `DUNG_ACTION_REQUIRED`):** After Dũng completes Steps 7–8, delete temporary transfer copies of the `.7z` archive from messaging/download folders and staging directories (SSD/OS wear-leveling prevents guaranteeing physical block erasure without full-disk encryption). Keep only the owner's offline backup, primary owner copy, and Dũng's encrypted working copy.
 
 ---
 
@@ -90,7 +89,7 @@ If a build or workflow fails on signing credentials, share **only** step names, 
 
 ## 6. Safe Local Storage Rules for Dũng
 
-1. **Outside all Git repositories:** Store the `.jks` in a dedicated directory outside every Git working tree (e.g., an encrypted local folder under user profile, never inside `eclipse-mobile`). Note: **`*.7z` is NOT currently listed in `.gitignore`** at `63a0d05` — never place `.7z` files inside a repo checkout.
+1. **Outside all Git repositories:** Store the `.jks` in a dedicated directory outside every Git working tree (never inside `eclipse-mobile`). Note: `*.7z` is missing from `.gitignore` on `origin/dev` (`95d6f6e`) and is being added by open Wave 2 **PR #15 (`5a0933d`)** — regardless, never place `.7z` files inside a repo checkout.
 2. **Full-disk encryption enabled:** Confirm OS encryption is active (Windows BitLocker `FullyEncrypted`/`On`, macOS FileVault, or Linux LUKS) before extracting the keystore.
 3. **Restrictive permissions:** Limit directory and file ACLs strictly to Dũng's single OS user account (Windows NTFS ACLs with inheritance disabled, or POSIX `chmod 700` dir / `chmod 600` file).
 4. **No cloud sync or removable plaintext copies:** Exclude the keystore directory from OneDrive, Google Drive, Dropbox, iCloud Drive, automated plaintext backups, and shared drives.
@@ -103,6 +102,6 @@ If a build or workflow fails on signing credentials, share **only** step names, 
 
 Operational scripts and local commands apply **best-effort** secret minimization — they **cannot guarantee complete physical RAM erasure**:
 
-- **Local Gradle snippet (`handoff-to-dung-dev-signing.md:61-62`):** Converting `SecureString` via `[Net.NetworkCredential]::new('', $ks).Password` creates an **immutable .NET plaintext `String`** in managed memory and assigns it to process environment variables (`$env:ECLIPSE_KEYSTORE_PASSWORD`, `$env:ECLIPSE_KEY_PASSWORD`) read by the Gradle/JVM child process. `finally { Remove-Item Env:... }` clears future shell lookups, **not** existing RAM copies.
-- **Owner-only provisioning script (best-effort clearing):** Uses `SecureStringToBSTR` → `Int16[]` → `char[]` → UTF-8 `byte[]` → `ZeroFreeBSTR` and `ToBase64CharArray` (zero `PtrToStringBSTR` / immutable plaintext Base64 string in PowerShell). Even so, **unpinned .NET GC relocation** can leave stale copies, **Windows paging/hibernation/crash dumps** can persist pages, the **console host** buffers keystrokes, and **`gh.exe` (Go heap)** / **`7z.exe`** / **JVM** hold process memory outside PowerShell's control.
+- **Local Gradle snippet:** Converting `SecureString` via `[Net.NetworkCredential]::new('', $ks).Password` creates an **immutable .NET plaintext `String`** in managed memory and assigns it to process environment variables (`$env:ECLIPSE_KEYSTORE_PASSWORD`, `$env:ECLIPSE_KEY_PASSWORD`) read by the Gradle/JVM child process. `finally { Remove-Item Env:... }` clears future shell lookups, **not** existing RAM copies.
+- **Owner-only provisioning script (best-effort clearing):** Uses `SecureStringToBSTR` → `Int16[]` → `char[]` → UTF-8 `byte[]` → `ZeroFreeBSTR` and `ToBase64CharArray` (zero `PtrToStringBSTR` / immutable plaintext Base64 string in PowerShell; explicit physical-RAM disclaimer present). Even so, **unpinned .NET GC relocation**, **Windows paging/hibernation/crash dumps**, **console host keystroke buffers**, **`gh.exe` (Go heap)**, **`7z.exe`**, and **JVM** child processes hold memory outside PowerShell's control.
 - Therefore, treat **endpoint hygiene** (BitLocker/full-disk encryption, trusted single-user OS, no screen sharing or untrusted software while handling credentials, disabling crash dumps if appropriate) as the real boundary — never claim RAM is physically zeroed.
