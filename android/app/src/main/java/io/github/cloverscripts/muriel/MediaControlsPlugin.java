@@ -288,6 +288,18 @@ public class MediaControlsPlugin extends Plugin {
         call.resolve();
     }
 
+    // mobile/session-vault.js: the key the signed-in accounts are encrypted with
+    @PluginMethod
+    public void sessionKey(PluginCall call) {
+        try {
+            JSObject r = new JSObject();
+            r.put("key", SessionVault.key(getContext()));
+            call.resolve(r);
+        } catch (Exception e) {
+            call.reject("key store: " + e.getClass().getSimpleName());
+        }
+    }
+
     @PluginMethod
     public void stop(PluginCall call) {
         shutdown();
