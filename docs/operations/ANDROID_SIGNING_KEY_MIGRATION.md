@@ -15,7 +15,7 @@ The sections below describe `95d6f6e`. Since then, in code, **not verified on ph
 - **Signer mismatch:** the update window tells people to back up every profile and reinstall, and opens the guide. This helps updates from `v1.3.0` on; people on `v1.2.0` do not have it, so release notes and the website must still tell them.
 - **Gap 1 (active profile only):** the format is unchanged; the message after a backup reminds of the other profiles. After a restore Eclipse says that music accounts need a new sign-in (gap 2).
 - **Open:** gaps 3, 4 and 6 are unchanged, and so are all real-device scenarios.
-- **First Dev Build with the new key (run `52057420597`, `860e688`):** failed while signing, because the keystore did not open with the store password given. Nothing was published. The owner has to correct the secrets.
+- **First signed Dev Build with the new key (run `52059031788`, `860e688`):** published to the `dev-build` pre-release. Checked after download: one APK (`com.valzevox.eclipsemobile`, `1.3.0` / `10300`), one signer `37ea7fbe...6358`, hashes and sizes equal to `dev-latest.json`; `v1.2.0` unchanged. The four obsolete assets were removed. (The run before it, `52057420597`, stopped at signing because of a wrong secret and published nothing.) Not installed on a physical device yet.
 
 ---
 

@@ -17,7 +17,7 @@ In `v1.3.0`, Eclipse Mobile removes the dual-flavor Android build split and ship
 - **Release assets:** `Eclipse.apk` and `Eclipse-v1.3.0.apk` (identical binary, byte size, SHA-256, and SHA-512 digest)
 - **Manifest schema (`latest.json`):** `packages.universal` plus an exact compatibility alias `packages.standard` pointing to the same binary, URL, `fallbackUrl`, `sha512`, and `size`. `packages.vivo` is removed.
 - **Vivo / iQOO runtime features preserved:** `VivoIsland.java`, `MediaControlsPlugin.java` vendor detection (`Build.MANUFACTURER`), and `IslandOverlay.java` remain compiled into the single Universal APK. No separate flavor APK is built or published.
-- **No unverified OTA claims:** Production OTA (`latest.json` download, SHA-512 verification, and Android installer handoff) has **not** been executed end-to-end for `v1.3.0` yet because no signed `v1.3.0` build exists yet. The four signing secrets are present in the `mobile-signing` environment, but the first Dev Build with them (run `52057420597`) stopped while signing: the keystore did not open with the store password given.
+- **No unverified OTA claims:** Production OTA (`latest.json` download, SHA-512 verification, and Android installer handoff) has **not** been executed end-to-end for `v1.3.0` yet because there is no signed `v1.3.0` release yet. A signed Dev Build exists since run `52059031788` (pre-release `dev-build`), which has no update channel of its own.
 
 ---
 
