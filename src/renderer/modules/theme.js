@@ -1772,7 +1772,7 @@ function buildCommandPaletteRows(query) {
   const rows = [];
   // actions are found by their name in the UI language or in English
   const actions = paletteActions().filter(a => !q || normalizeSearch(a.label).includes(q) || normalizeSearch(T(a.label)).includes(q));
-  for (const action of actions) rows.push({ group: 'Actions', label: T(action.label), hint: T(action.hint), run: action.run });
+  for (const action of actions) rows.push({ group: 'Actions', label: action.label, hint: action.hint, own: true, run: action.run });
   if (state.playlists.length) {
     const playlists = state.playlists
       .filter(p => p && typeof p.name === 'string' && (!q || normalizeSearch(p.name).includes(q)))
@@ -1854,11 +1854,11 @@ function renderCommandPalette(query) {
     const delay = Math.min(i, 10);
     if (row.group !== group) {
       group = row.group;
-      html += `<div class="command-palette-group" style="--row-i:${delay}">${escapeHtml(T(group))}</div>`;
+      html += `<div class="command-palette-group" style="--row-i:${delay}" data-i18n>${escapeHtml(group)}</div>`;
     }
     html += `<button type="button" class="command-palette-row${i === 0 ? ' active' : ''}" data-palette-index="${i}" style="--row-i:${delay}">
-      <span class="command-palette-label">${escapeHtml(row.label)}</span>
-      <span class="command-palette-hint">${escapeHtml(row.hint || '')}</span>
+      <span class="command-palette-label"${row.own ? ' data-i18n' : ''}>${escapeHtml(row.label)}</span>
+      <span class="command-palette-hint"${row.own ? ' data-i18n' : ''}>${escapeHtml(row.hint || '')}</span>
     </button>`;
   });
   el.commandPaletteResults.innerHTML = html;
@@ -1906,7 +1906,7 @@ function applyIconPack(pack) {
     if (shape !== undefined && svg.innerHTML !== shape) svg.innerHTML = shape;
   });
   const label = document.getElementById('icon-pack-label');
-  if (label) label.textContent = ICON_PACK_LABELS[pack];
+  if (label) I18N.text(label, ICON_PACK_LABELS[pack]);
   document.querySelectorAll('#icon-pack-menu .m3-dropdown-option').forEach((o) => o.classList.toggle('selected', o.dataset.value === pack));
 }
 

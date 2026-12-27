@@ -185,8 +185,8 @@ test('ios-preview.yml validates dispatch event and branch ref before setup/build
   const steps = extractSteps(jobs['build-ios-preview']);
 
   const validateIdx = steps.findIndex((s) => s.includes('name: Validate Dispatch Event & Branch Ref'));
-  const checkoutIdx = steps.findIndex((s) => s.includes('actions/checkout@v4'));
-  const setupNodeIdx = steps.findIndex((s) => s.includes('actions/setup-node@v4'));
+  const checkoutIdx = steps.findIndex((s) => s.includes('actions/checkout@11d5960a326750d5838078e36cf38b85af677262'));
+  const setupNodeIdx = steps.findIndex((s) => s.includes('actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020'));
   const installIdx = steps.findIndex((s) => s.includes('npm ci --no-audit --no-fund'));
   const compileIdx = steps.findIndex((s) => s.includes('name: Compile iOS App (Unsigned)'));
 
@@ -230,8 +230,8 @@ test('ios-preview.yml build steps, unsigned xcodebuild flags, and semver-derived
   const jobs = sliceJobs(yml);
   const steps = extractSteps(jobs['build-ios-preview']);
 
-  assert.ok(steps.some((s) => s.includes('uses: actions/setup-node@v4') && s.includes("node-version: '22'")));
-  assert.ok(steps.some((s) => s.includes('uses: actions/checkout@v4') && s.includes('persist-credentials: false')));
+  assert.ok(steps.some((s) => s.includes('uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020') && s.includes("node-version: '22'")));
+  assert.ok(steps.some((s) => s.includes('uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262') && s.includes('persist-credentials: false')));
 
   const installIdx = steps.findIndex((s) => s.includes('npm ci --no-audit --no-fund'));
   const webBuildIdx = steps.findIndex((s) => s.includes('node mobile/build.mjs') && s.includes('node tools/build-info.mjs www/build-info.js ios'));
@@ -372,19 +372,20 @@ test('ios-preview.yml verifies unsigned IPA integrity, Info.plist fields, and up
 
   const uploadStep = findStepByName(steps, 'Upload Unsigned iOS Preview IPA');
   assert.ok(uploadStep, 'upload step must exist');
-  assert.match(uploadStep, /uses:\s*actions\/upload-artifact@v4/);
+  assert.match(uploadStep, /uses:\s*actions\/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02/);
   assert.match(uploadStep, /name:\s*eclipse-ios-preview/);
   assert.match(uploadStep, /path:\s*build-artifacts\/\$\{\{ steps\.meta\.outputs\.ipa_name \}\}/);
   assert.match(uploadStep, /if-no-files-found:\s*error/);
   assert.match(uploadStep, /retention-days:\s*7/);
 });
 
-test('release.yml remains strictly tag-push-only with zero workflow_dispatch', () => {
+test('release.yml is strictly tag-push-only (zero workflow_dispatch or dev-build access)', () => {
   const releaseYml = read(RELEASE_PATH);
   const onSection = sliceTopSection(releaseYml, 'on');
   assert.ok(onSection, 'release.yml on: section must exist');
   assert.match(onSection, /^  push:\s*$/m);
   assert.match(onSection, /^    tags:\s*$/m);
   assert.match(onSection, /^      - 'v\*'\s*$/m);
-  assert.doesNotMatch(releaseYml, /workflow_dispatch/, 'release.yml must remain tag-push-only');
+  assert.doesNotMatch(onSection, /workflow_dispatch|workflow_call|schedule|pull_request|branches:/);
+  assert.doesNotMatch(releaseYml, /dev-build/);
 });

@@ -6,11 +6,13 @@ const path = require('path');
 
 const STABLE_TAG_RE = /^v[0-9]+\.[0-9]+\.[0-9]+$/;
 const SEMVER_RE = /^([0-9]+)\.([0-9]+)\.([0-9]+)$/;
+const MAX_ANDROID_VERSION_CODE = 2147483647;
 const DEV_BUILD_TAG = 'dev-build';
 const FORBIDDEN_CHARS_RE = /[\x00-\x1f\x7f\s/\\]/;
 const COMMIT_SHA_RE = /^[0-9a-fA-F]{7,64}$/;
 const SAFE_GIT_REF_RE = /^[A-Za-z0-9._/-]+$/;
 const MAIN_BRANCH_REF = 'refs/heads/main';
+const DEV_BRANCH_REF = 'refs/heads/dev';
 const TAG_REF_PREFIX = 'refs/tags/';
 
 function parseBooleanFlag(value, name) {
@@ -39,10 +41,14 @@ function parseSemver(pkgVersion) {
   if (minor >= 100 || patch >= 100) {
     throw new Error(`Invalid version components for semver versionCode (minor and patch must be < 100): ${JSON.stringify(version)}`);
   }
+  const versionCode = major * 10000 + minor * 100 + patch;
+  if (!Number.isSafeInteger(versionCode) || versionCode > MAX_ANDROID_VERSION_CODE) {
+    throw new Error(`Invalid versionCode for ${JSON.stringify(version)} (exceeds INT32_MAX ${MAX_ANDROID_VERSION_CODE}): ${versionCode}`);
+  }
   return {
     version,
     tag: `v${version}`,
-    versionCode: major * 10000 + minor * 100 + patch,
+    versionCode,
   };
 }
 
@@ -164,9 +170,10 @@ function validateReleaseSource({
     assertNoForbiddenChars(raw, 'release tag');
   }
 
+  // Manual workflow_dispatch is forbidden in the production release workflow.
   if (event === 'workflow_dispatch') {
     throw new Error(
-      'workflow_dispatch is disallowed for release.yml; use ci.yml for manual branch verification and push a stable vX.Y.Z tag on origin/main for releases'
+      'workflow_dispatch is forbidden for production release.yml; use ci.yml or ios-preview.yml for manual builds, and push a stable vX.Y.Z tag on origin/main for Draft Releases'
     );
   }
 
@@ -217,7 +224,7 @@ function validateReleaseSource({
   }
 
   throw new Error(
-    `Unsupported release workflow event ${JSON.stringify(event || '<empty>')}: expected "push"`
+    `Unsupported release workflow event ${JSON.stringify(event || '<empty>')}: expected "push" with refs/tags/vX.Y.Z on origin/main`
   );
 }
 
@@ -260,7 +267,7 @@ if (require.main === module) {
         pkgVersion,
         expectedVersionCode,
       });
-      if (requireNotes) {
+      if (requireNotes && !result.isPrerelease) {
         validateReleaseNotesFile(result.tag, process.cwd());
       }
       if (process.env.OUTPUT_FORMAT === 'json') {
@@ -293,6 +300,7 @@ module.exports = {
   STABLE_TAG_RE,
   DEV_BUILD_TAG,
   MAIN_BRANCH_REF,
+  DEV_BRANCH_REF,
   parseSemver,
   checkAncestorOfMain,
   validateReleaseNotesFile,

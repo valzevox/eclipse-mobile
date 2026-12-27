@@ -83,7 +83,7 @@
       r.allowed ? '<button type="button" class="pi-ok" tabindex="-1" data-i18n>Allowed</button>' : '<button type="button" class="pi-allow" data-i18n>Allow</button>'}</div>`).join('');
     const allOk = rows.every((r) => r.allowed);
     box.querySelector('.pi-done').style.display = allOk ? '' : 'none';
-    box.querySelector('.pi-skip').textContent = allOk ? 'Close' : 'Skip';
+    window.EclipseI18n.text(box.querySelector('.pi-skip'), allOk ? 'Close' : 'Skip');
   }
 
   function close() {

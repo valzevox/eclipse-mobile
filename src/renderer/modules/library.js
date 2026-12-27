@@ -337,7 +337,9 @@ async function openAlbum(album) {
   drawCover();
 
   const titleEl = document.getElementById('album-detail-title');
-  if (titleEl) { if (album.title) titleEl.textContent = album.title; else I18N.text(titleEl, 'Untitled album'); }
+  // a list opened from Home is named by Eclipse ("Party"), so its name follows the language
+  const listName = album.ready && album.title ? I18N.englishOf(album.title) : undefined;
+  if (titleEl) { if (listName) I18N.text(titleEl, listName); else if (album.title) titleEl.textContent = album.title; else I18N.text(titleEl, 'Untitled album'); }
 
   const artistBtn = document.getElementById('album-detail-artist');
   const setAlbumArtist = (name) => {
@@ -504,7 +506,7 @@ async function openAlbum(album) {
   } catch (err) {
     if (currentAlbumRunId !== runId) return;
     if (listEl) {
-      listEl.innerHTML = `<div class="empty-hint" style="color: var(--md-sys-color-error, #ba1a1a);">${album.ready ? '' : '<span data-i18n>Failed to load album:</span> '}${escapeHtml(err.message)}</div>`;
+      listEl.innerHTML = `<div class="empty-hint" style="color: var(--md-sys-color-error, #ba1a1a);">${album.ready ? '' : '<span data-i18n>Failed to load album:</span> '}${escapeHtml(T(err.message))}</div>`;
     }
   }
 }
@@ -718,10 +720,10 @@ function createTrackRow(track, idx, currentCanonicalId, context, tracks, contain
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
     </button>
     ${track.platform === 'local' ? `
-    <button class="btn-icon-pill btn-row-remove-local delete-btn" title="Remove from library">
+    <button class="btn-icon-pill btn-row-remove-local delete-btn" title="Remove from library" data-i18n-attr="title">
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>
     </button>` : `
-    <button class="btn-icon-pill btn-row-more" title="download & options">
+    <button class="btn-icon-pill btn-row-more" title="download &amp; options" data-i18n-attr="title">
     <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="2"></circle><circle cx="19" cy="12" r="2"></circle><circle cx="5" cy="12" r="2"></circle></svg>
     </button>`}
     ${context === 'playlist' ? `

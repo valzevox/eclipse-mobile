@@ -190,7 +190,9 @@ test('release.yml derives Android and iOS build numbers from semver and keeps ta
   assert.match(releaseYml, /MARKETING_VERSION="\$IOS_VERSION"/);
 
   // latest.json versionCode derived from semver via validateReleaseSource().
-  assert.match(validatorJs, /versionCode:\s*major \* 10000 \+ minor \* 100 \+ patch/);
+  assert.match(validatorJs, /const versionCode = major \* 10000 \+ minor \* 100 \+ patch;/);
+  assert.match(validatorJs, /const MAX_ANDROID_VERSION_CODE = 2147483647;/);
+  assert.match(validatorJs, /versionCode > MAX_ANDROID_VERSION_CODE/);
   assert.match(releaseYml, /const\s+\{\s*tag,\s*version,\s*versionCode\s*\}\s*=\s*validateReleaseSource\(/);
   assert.doesNotMatch(releaseYml, /GITHUB_RUN_NUMBER/);
 
@@ -256,9 +258,9 @@ test('P0-A: zero direct ${{ ... }} interpolations in run: blocks across release.
     }
   }
 
-  // release.yml validates release tags through .github/validate-release-tag.js in all 3 jobs
+  // release.yml validates release tags through .github/validate-release-tag.js in all 4 jobs
   const jobs = sliceJobs(read('.github/workflows/release.yml'));
-  for (const name of ['build-apk', 'build-ipa', 'publish-release']) {
+  for (const name of ['preflight', 'build-apk', 'build-ipa', 'publish-release']) {
     assert.ok(jobs[name], `release.yml must define ${name} job`);
     assert.ok(
       jobs[name].includes('.github/validate-release-tag.js'),
@@ -326,38 +328,51 @@ test('P0-A: .github/validate-release-tag.js accepts valid tags and rejects malic
   assert.notEqual(badCli.status, 0);
 });
 
-test('P0-B: release.yml removes workflow_dispatch, gates all jobs to tag pushes, and enforces draft: true, prerelease: false, make_latest: false', () => {
+test('P0-B: release.yml is strictly tag-push-only (v*), draft-only, with preflight before mobile-signing', () => {
   const releaseYml = read('.github/workflows/release.yml');
   const onSection = sliceTopSection(releaseYml, 'on');
-  assert.doesNotMatch(onSection, /workflow_dispatch/, 'release.yml must not expose workflow_dispatch trigger');
-  assert.doesNotMatch(onSection, /dev-build|prerelease|release_tag/, 'release.yml must remove dev-build draft publishing inputs');
-  assert.doesNotMatch(releaseYml, /workflow_dispatch/, 'release.yml must not reference workflow_dispatch anywhere');
-  assert.doesNotMatch(releaseYml, /dev-build/, 'release.yml must not contain dev-build publishing path');
   assert.match(onSection, /^\s{2}push:\s*\n\s{4}tags:\s*\n\s{6}-\s*'v\*'\s*$/m, 'release.yml must trigger only on v* tag pushes');
+  assert.doesNotMatch(onSection, /workflow_dispatch|workflow_call|schedule|pull_request|branches:/, 'release.yml must have no manual, reusable, schedule, branch-push, or PR triggers');
 
   const concurrencySection = sliceTopSection(releaseYml, 'concurrency');
   assert.match(concurrencySection, /^\s{2}group:\s*mobile-release-\$\{\{\s*github\.event_name\s*\}\}-\$\{\{\s*github\.ref\s*\}\}\s*$/m);
   assert.match(concurrencySection, /^\s{2}cancel-in-progress:\s*false\s*$/m, 'release.yml must not cancel an in-progress tag release');
 
   const jobs = sliceJobs(releaseYml);
-  assert.deepEqual(Object.keys(jobs).sort(), ['build-apk', 'build-ipa', 'publish-release']);
+  assert.deepEqual(Object.keys(jobs).sort(), ['build-apk', 'build-ipa', 'preflight', 'publish-release']);
   for (const [name, body] of Object.entries(jobs)) {
     const header = body.split('\n    steps:\n')[0];
     assert.match(
       header,
       /^\s{4}if:\s*github\.event_name == 'push' && startsWith\(github\.ref, 'refs\/tags\/'\)\s*$/m,
-      `job ${name} must only run on tag push, never on workflow_dispatch`
+      `job ${name} must only run on push of refs/tags/*`
     );
+    if (name === 'build-apk') {
+      assert.match(header, /^\s{4}needs:\s*\[preflight\]\s*$/m, 'build-apk must wait for preflight before accessing mobile-signing');
+      assert.match(header, /^\s{4}environment:\s*mobile-signing\s*$/m, 'build-apk must use environment: mobile-signing');
+    } else if (name === 'build-ipa') {
+      assert.match(header, /^\s{4}needs:\s*\[preflight\]\s*$/m, 'build-ipa must wait for preflight');
+      assert.doesNotMatch(header, /^\s{4}environment:/m, 'build-ipa must not access mobile-signing environment');
+      assert.doesNotMatch(body, /secrets\./, 'build-ipa must not reference any secrets');
+    } else if (name === 'preflight') {
+      assert.doesNotMatch(header, /^\s{4}environment:/m, 'preflight must not access mobile-signing environment');
+      assert.doesNotMatch(body, /secrets\./, 'preflight must not reference any secrets');
+    } else if (name === 'publish-release') {
+      assert.match(header, /^\s{4}needs:\s*\[preflight,\s*build-apk,\s*build-ipa\]\s*$/m);
+      assert.doesNotMatch(header, /^\s{4}environment:/m, 'publish-release must not access mobile-signing environment');
+      assert.doesNotMatch(body, /secrets\./, 'publish-release must not reference any secrets');
+    }
   }
 
   const pubJob = jobs['publish-release'] || '';
   const pubSteps = extractSteps(pubJob);
-  const ghReleaseStep = pubSteps.find((s) => s.includes('softprops/action-gh-release@v2'));
-  assert.ok(ghReleaseStep, 'publish-release must use softprops/action-gh-release@v2');
+  const ghReleaseStep = pubSteps.find((s) => getStepName(s) === 'Upload or Replace GitHub Release Asset');
+  assert.ok(ghReleaseStep, 'publish-release must use SHA-pinned softprops/action-gh-release');
   assert.match(ghReleaseStep, /^\s+draft:\s*true\s*$/m);
   assert.match(ghReleaseStep, /^\s+prerelease:\s*false\s*$/m);
   assert.match(ghReleaseStep, /^\s+make_latest:\s*['"]false['"]\s*$/m);
-
+  assert.equal(pubSteps.filter((s) => s.includes('softprops/action-gh-release')).length, 1);
+  assert.doesNotMatch(releaseYml, /dev-build/, 'release.yml must contain zero dev-build pre-release logic');
   assert.doesNotMatch(releaseYml, /^\s+draft:\s*false\s*$/m);
   assert.doesNotMatch(releaseYml, /^\s+prerelease:\s*true\s*$/m);
   assert.doesNotMatch(releaseYml, /^\s+make_latest:\s*['"]?true['"]?\s*$/m);
@@ -528,6 +543,7 @@ test('release.yml enforces main-only source policy before builds/keystore decode
     'build-apk: Build Android Release APK must cross-check TARGET_TAG via env:'
   );
   assert.match(apkSteps[apkBuild], /TARGET_TAG.*!=.*"v\$\{ECLIPSE_VERSION_NAME\}"/);
+  assert.doesNotMatch(apkSteps[apkBuild], /dev-build/);
   assert.match(
     getStepEnvSection(apkSteps[apkPrepare]),
     /^\s+TARGET_TAG:\s*\$\{\{\s*steps\.rel_tag\.outputs\.target_tag\s*\}\}\s*$/m,
@@ -539,6 +555,7 @@ test('release.yml enforces main-only source policy before builds/keystore decode
     'build-apk: Inspect Release APK Metadata must consume steps.rel_tag.outputs.target_tag via env:'
   );
   assert.ok(apkBuild < apkCleanup, 'build-apk: Cleanup Decoded Keystore must run after Build Android Release APK');
+  assert.ok(apkCleanup < apkUpload, 'build-apk: Cleanup Decoded Keystore must run before Upload APK Artifact');
 
   // build-ipa: checkout full history, setup node, validate source/ref strictly before install/bundle/sync/compile/package/sidestore
   const ipaSteps = extractSteps(jobs['build-ipa']);
@@ -548,8 +565,8 @@ test('release.yml enforces main-only source policy before builds/keystore decode
   const ipaInstall = getStepIndex(ipaSteps, 'Install Dependencies', 'build-ipa');
   const ipaWebBundle = getStepIndex(ipaSteps, 'Stamp Build Info & Build Web Bundle', 'build-ipa');
   const ipaCapSync = getStepIndex(ipaSteps, 'Sync Capacitor iOS', 'build-ipa');
-  const ipaCompile = getStepIndex(ipaSteps, 'Compile iOS (unsigned)', 'build-ipa');
-  const ipaPackage = getStepIndex(ipaSteps, 'Package Eclipse.ipa', 'build-ipa');
+  const ipaCompile = getStepIndex(ipaSteps, 'Clean Output & Compile iOS (unsigned)', 'build-ipa');
+  const ipaPackage = getStepIndex(ipaSteps, 'Package & Verify Unsigned Eclipse.ipa', 'build-ipa');
   const ipaSideStore = getStepIndex(ipaSteps, 'Write SideStore / AltStore source', 'build-ipa');
 
   assert.match(ipaSteps[ipaCheckout], /fetch-depth:\s*0/, 'build-ipa checkout must fetch full history for origin/main ancestry check');
@@ -559,8 +576,8 @@ test('release.yml enforces main-only source policy before builds/keystore decode
     ['Install Dependencies', ipaInstall],
     ['Stamp Build Info & Build Web Bundle', ipaWebBundle],
     ['Sync Capacitor iOS', ipaCapSync],
-    ['Compile iOS (unsigned)', ipaCompile],
-    ['Package Eclipse.ipa', ipaPackage],
+    ['Clean Output & Compile iOS (unsigned)', ipaCompile],
+    ['Package & Verify Unsigned Eclipse.ipa', ipaPackage],
     ['Write SideStore / AltStore source', ipaSideStore],
   ]) {
     assert.ok(ipaRelTag < idx, `build-ipa: Validate Release Source & Ref must run before ${label}`);
@@ -573,10 +590,11 @@ test('release.yml enforces main-only source policy before builds/keystore decode
   assert.match(ipaSteps[ipaRelTag], /target_tag=\$TARGET_TAG/);
   assert.match(getStepEnvSection(ipaSteps[ipaCompile]), /^\s+TARGET_TAG:\s*\$\{\{\s*steps\.rel_tag\.outputs\.target_tag\s*\}\}\s*$/m);
   assert.match(ipaSteps[ipaCompile], /TARGET_TAG.*!=.*"v\$\{IOS_VERSION\}"/);
+  assert.match(ipaSteps[ipaCompile], /rm -rf build Payload build-artifacts/);
   assert.match(
     getStepEnvSection(ipaSteps[ipaPackage]),
     /^\s+TARGET_TAG:\s*\$\{\{\s*steps\.rel_tag\.outputs\.target_tag\s*\}\}\s*$/m,
-    'build-ipa: Package Eclipse.ipa must consume steps.rel_tag.outputs.target_tag via env:'
+    'build-ipa: Package & Verify Unsigned Eclipse.ipa must consume steps.rel_tag.outputs.target_tag via env:'
   );
   assert.match(
     getStepEnvSection(ipaSteps[ipaSideStore]),
@@ -586,7 +604,12 @@ test('release.yml enforces main-only source policy before builds/keystore decode
   assert.match(
     getStepEnvSection(ipaSteps[ipaSideStore]),
     /^\s+IS_DISPATCH:\s*'false'\s*$/m,
-    'build-ipa: Write SideStore / AltStore source must hardcode IS_DISPATCH to false'
+    'build-ipa: SideStore generation must never run in dispatch mode'
+  );
+  assert.match(
+    getStepEnvSection(ipaSteps[ipaSideStore]),
+    /^\s+PRERELEASE:\s*'false'\s*$/m,
+    'build-ipa: SideStore generation must never set prerelease=true'
   );
 
   // publish-release: independent source/tag validation before artifact download, notes, manifest, and release upload
@@ -886,12 +909,151 @@ test('release.yml inspects release APK metadata with exact-boundary regexes and 
   assert.equal(parseAttr('ACTUAL_VERSION', suffixedOnly), '');
 });
 
-test('validateReleaseSource(), validateReleaseNotesFile(), and CLI enforce tag-push-only main policy, versionCode, and notes', () => {
-  // workflow_dispatch is disallowed on ALL refs (including main) because release.yml is tag-push-only
+test('release.yml pins exact production APK signer SHA-256 and rejects compromised/malformed/missing/multi signers', () => {
+  const releaseYml = read('.github/workflows/release.yml');
+  const apkSteps = extractSteps(sliceJobs(releaseYml)['build-apk'] || '');
+  const metaStep = apkSteps.find((s) => getStepName(s) === 'Inspect Release APK Metadata');
+  assert.ok(metaStep, 'release.yml build-apk must include Inspect Release APK Metadata step');
+  assert.match(metaStep, /EXPECTED_CERT_SHA256:\s*'37ea7fbe348fc87a44c3e00b604cbd5927457880abe28b76a6a3ccb91d076358'/);
+  assert.match(metaStep, /COMPROMISED_CERT_SHA256:\s*'52780b5b45e7d663a74ca1ee31e4cffa1e2444fe6fd9448818a49a88f9c6f2a8'/);
+  assert.match(metaStep, /"\$APKSIGNER_TOOL" verify --verbose --print-certs/);
+
+  const block = extractRunBlocks(metaStep)[0].text;
+  const heredoc = block.match(/CERT_INFO="\$CERT_INFO" node - <<'EOF'\n([\s\S]*?)\n[ ]*EOF/);
+  assert.ok(heredoc, 'Inspect Release APK Metadata must include exact Node certificate pin script');
+  const pinScript = heredoc[1].replace(/^          /gm, '');
+
+  const expected = '37ea7fbe348fc87a44c3e00b604cbd5927457880abe28b76a6a3ccb91d076358';
+  const compromised = '52780b5b45e7d663a74ca1ee31e4cffa1e2444fe6fd9448818a49a88f9c6f2a8';
+  const runPin = (certInfo) => spawnSync(process.execPath, ['-'], {
+    input: pinScript,
+    env: {
+      ...process.env,
+      EXPECTED_CERT_SHA256: expected,
+      COMPROMISED_CERT_SHA256: compromised,
+      CERT_INFO: certInfo,
+    },
+    encoding: 'utf8',
+  });
+
+  // Exact match (both raw lowercase and colon-separated uppercase)
+  assert.equal(runPin(`Signer #1 certificate DN: CN=Eclipse Mobile Release\nSigner #1 certificate SHA-256 digest: ${expected}\n`).status, 0);
+  const formatted = expected.toUpperCase().match(/.{2}/g).join(':');
+  assert.equal(runPin(`Signer #1 certificate DN: CN=Eclipse Mobile Release\nSigner #1 certificate SHA-256 digest: ${formatted}\n`).status, 0);
+
+  // Compromised historical cert -> fail
+  const oldRes = runPin(`Signer #1 certificate DN: CN=Legacy\nSigner #1 certificate SHA-256 digest: ${compromised}\n`);
+  assert.notEqual(oldRes.status, 0);
+  assert.match(oldRes.stderr, /compromised/i);
+
+  // Wrong valid cert -> fail
+  const wrongRes = runPin(`Signer #1 certificate DN: CN=Other\nSigner #1 certificate SHA-256 digest: ${'a'.repeat(64)}\n`);
+  assert.notEqual(wrongRes.status, 0);
+  assert.match(wrongRes.stderr, /mismatch/i);
+
+  // Android Debug cert -> fail
+  const dbgRes = runPin(`Signer #1 certificate DN: CN=Android Debug\nSigner #1 certificate SHA-256 digest: ${expected}\n`);
+  assert.notEqual(dbgRes.status, 0);
+  assert.match(dbgRes.stderr, /Android Debug/);
+
+  // Malformed digest -> fail
+  const badFmt = runPin('Signer #1 certificate DN: CN=Test\nSigner #1 certificate SHA-256 digest: not-hex-1234\n');
+  assert.notEqual(badFmt.status, 0);
+  assert.match(badFmt.stderr, /Malformed/);
+
+  // Missing cert digest -> fail
+  const missing = runPin('Verifies\n');
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /No signer certificate/);
+
+  // Multiple signers -> fail
+  const multi = runPin(
+    `Signer #1 certificate SHA-256 digest: ${expected}\nSigner #2 certificate SHA-256 digest: ${expected}\n`
+  );
+  assert.notEqual(multi.status, 0);
+  assert.match(multi.stderr, /Expected exactly 1 signer/);
+});
+
+test('release.yml build-ipa validates unsigned IPA integrity, codesign presence/failure, and Info.plist metadata', () => {
+  const releaseYml = read('.github/workflows/release.yml');
+  const ipaJob = sliceJobs(releaseYml)['build-ipa'] || '';
+  assert.doesNotMatch(ipaJob, /\b(?:mapfile|readarray)\b/, 'release.yml build-ipa on macOS Bash 3.2 must not use mapfile/readarray');
+  const ipaSteps = extractSteps(ipaJob);
+  const pkgStep = ipaSteps.find((s) => getStepName(s) === 'Package & Verify Unsigned Eclipse.ipa');
+  assert.ok(pkgStep, 'build-ipa must include Package & Verify Unsigned Eclipse.ipa');
+
+  for (const required of [
+    'command -v codesign',
+    'codesign --verify --strict',
+    '_CodeSignature',
+    'embedded.mobileprovision',
+    'unzip -t',
+    'zipinfo -1',
+    '\\.mobileprovision$',
+    '\\.p12$',
+    '\\.xcarchive/',
+    'CFBundleIdentifier',
+    'CFBundleShortVersionString',
+    'CFBundleVersion',
+    'MinimumOSVersion',
+    'PlugIns/EclipseWidgets.appex/Info.plist',
+  ]) {
+    assert.ok(pkgStep.includes(required), `build-ipa package/verify step missing: ${required}`);
+  }
+
+  const block = extractRunBlocks(pkgStep)[0].text;
+  const heredoc = block.match(/node - "\$\{TMP_JSON\}" "\$\{TMP_WIDGET_JSON\}" <<'EOF'\n([\s\S]*?)\n[ ]*EOF/);
+  assert.ok(heredoc, 'build-ipa must include Info.plist and widget Info.plist Node validation script');
+  const plistScript = heredoc[1].replace(/^          /gm, '');
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'eclipse-rel-plist-'));
+  try {
+    const plistPath = path.join(tmp, 'Info.plist.json');
+    const widgetPlistPath = path.join(tmp, 'WidgetInfo.plist.json');
+    const runPlist = (payload, widgetPayload = { CFBundleShortVersionString: '1.3.0', CFBundleVersion: '10300' }) => {
+      fs.writeFileSync(plistPath, JSON.stringify(payload), 'utf8');
+      fs.writeFileSync(widgetPlistPath, JSON.stringify(widgetPayload), 'utf8');
+      return spawnSync(process.execPath, ['-', plistPath, widgetPlistPath], {
+        input: plistScript,
+        env: {
+          ...process.env,
+          EXPECTED_BUNDLE_ID: 'com.valzevox.eclipsemobile',
+          IOS_VERSION: '1.3.0',
+          IOS_BUILD: '10300',
+          EXPECTED_MIN_OS: '16.2',
+        },
+        encoding: 'utf8',
+      });
+    };
+
+    assert.equal(runPlist({
+      CFBundleIdentifier: 'com.valzevox.eclipsemobile',
+      CFBundleShortVersionString: '1.3.0',
+      CFBundleVersion: '10300',
+      MinimumOSVersion: '16.2',
+    }).status, 0);
+
+    for (const [label, bad, widgetBad] of [
+      ['wrong bundle ID', { CFBundleIdentifier: 'com.example.bad', CFBundleShortVersionString: '1.3.0', CFBundleVersion: '10300', MinimumOSVersion: '16.2' }],
+      ['wrong version', { CFBundleIdentifier: 'com.valzevox.eclipsemobile', CFBundleShortVersionString: '1.2.0', CFBundleVersion: '10300', MinimumOSVersion: '16.2' }],
+      ['wrong build', { CFBundleIdentifier: 'com.valzevox.eclipsemobile', CFBundleShortVersionString: '1.3.0', CFBundleVersion: '99', MinimumOSVersion: '16.2' }],
+      ['wrong minOS', { CFBundleIdentifier: 'com.valzevox.eclipsemobile', CFBundleShortVersionString: '1.3.0', CFBundleVersion: '10300', MinimumOSVersion: '15.0' }],
+      ['mismatched widget short version', { CFBundleIdentifier: 'com.valzevox.eclipsemobile', CFBundleShortVersionString: '1.3.0', CFBundleVersion: '10300', MinimumOSVersion: '16.2' }, { CFBundleShortVersionString: '1.2.9', CFBundleVersion: '10300' }],
+      ['mismatched widget build version', { CFBundleIdentifier: 'com.valzevox.eclipsemobile', CFBundleShortVersionString: '1.3.0', CFBundleVersion: '10300', MinimumOSVersion: '16.2' }, { CFBundleShortVersionString: '1.3.0', CFBundleVersion: '10299' }],
+    ]) {
+      assert.notEqual(runPlist(bad, widgetBad).status, 0, `must reject ${label}`);
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('validateReleaseSource(), validateReleaseNotesFile(), and CLI enforce stable tags from main only, versionCode, and notes', () => {
+  // workflow_dispatch is forbidden for production release.yml on ALL refs including dev and main
   for (const ref of ['refs/heads/main', 'refs/heads/dev', 'refs/heads/release/v1.3.0-prep', 'refs/heads/fix/foo', 'refs/tags/v1.3.0', '']) {
     assert.throws(
       () => validateReleaseSource({ eventName: 'workflow_dispatch', ref, isAncestorOfMain: true, pkgVersion: '1.3.0' }),
-      /workflow_dispatch is disallowed/,
+      /workflow_dispatch is forbidden/,
       `must reject workflow_dispatch from ${JSON.stringify(ref)}`
     );
   }
@@ -1023,13 +1185,13 @@ test('validateReleaseSource(), validateReleaseNotesFile(), and CLI enforce tag-p
     assert.notEqual(badSidePush.status, 0, 'push tag on non-main commit must fail closed');
     assert.match(badSidePush.stderr, /not reachable from origin\/main/);
 
-    const badDispatchDev = runCli({ EVENT_NAME: 'workflow_dispatch', REF: 'refs/heads/dev', COMMIT_SHA: sideSha });
+    const badDispatchDev = runCli({ EVENT_NAME: 'workflow_dispatch', REF: 'refs/heads/dev', COMMIT_SHA: sideSha, REQUIRE_RELEASE_NOTES: 'true' });
     assert.notEqual(badDispatchDev.status, 0, 'workflow_dispatch from dev must fail closed');
-    assert.match(badDispatchDev.stderr, /workflow_dispatch is disallowed/);
+    assert.match(badDispatchDev.stderr, /workflow_dispatch is forbidden/);
 
     const badDispatchMain = runCli({ EVENT_NAME: 'workflow_dispatch', REF: 'refs/heads/main', COMMIT_SHA: mainSha });
     assert.notEqual(badDispatchMain.status, 0, 'workflow_dispatch from main must fail closed');
-    assert.match(badDispatchMain.stderr, /workflow_dispatch is disallowed/);
+    assert.match(badDispatchMain.stderr, /workflow_dispatch is forbidden/);
 
     const badMismatch = runCli({ EVENT_NAME: 'push', REF: 'refs/tags/v1.2.9', COMMIT_SHA: mainSha });
     assert.notEqual(badMismatch.status, 0);
@@ -1123,9 +1285,12 @@ test('release.yml Generate Auto-Updater latest.json Manifest enforces universal-
     const assetsDir = path.join(tmp, 'release-assets');
     fs.mkdirSync(assetsDir, { recursive: true });
     const apkBytes = Buffer.from('PK\x03\x04universal-release-apk-test-bytes');
+    const ipaBytes = Buffer.from('PK\x03\x04unsigned-release-ipa-test-bytes');
     const expectedSha512 = crypto.createHash('sha512').update(apkBytes).digest('base64');
     fs.writeFileSync(path.join(assetsDir, 'Eclipse.apk'), apkBytes);
     fs.writeFileSync(path.join(assetsDir, 'Eclipse-v1.3.0.apk'), apkBytes);
+    fs.writeFileSync(path.join(assetsDir, 'Eclipse.ipa'), ipaBytes);
+    fs.writeFileSync(path.join(assetsDir, 'Eclipse-v1.3.0.ipa'), ipaBytes);
 
     const run = (overrides = {}) => spawnSync(process.execPath, ['-e', inlineScript], {
       cwd: assetsDir,
@@ -1175,6 +1340,27 @@ test('release.yml Generate Auto-Updater latest.json Manifest enforces universal-
     assert.match(mismatchRes.stderr, /Universal APK mismatch/);
     fs.writeFileSync(path.join(assetsDir, 'Eclipse-v1.3.0.apk'), apkBytes);
 
+    // Reject missing, empty, extra, and mismatched IPA pair
+    fs.unlinkSync(path.join(assetsDir, 'Eclipse-v1.3.0.ipa'));
+    const missingIpaRes = run();
+    assert.notEqual(missingIpaRes.status, 0);
+    assert.match(missingIpaRes.stderr, /Unexpected IPA asset set/);
+    fs.writeFileSync(path.join(assetsDir, 'Eclipse-v1.3.0.ipa'), Buffer.alloc(0));
+    const emptyIpaRes = run();
+    assert.notEqual(emptyIpaRes.status, 0);
+    assert.match(emptyIpaRes.stderr, /Missing or empty required release asset: Eclipse-v1\.3\.0\.ipa/);
+    fs.writeFileSync(path.join(assetsDir, 'Eclipse-v1.3.0.ipa'), Buffer.from('tampered-ipa'));
+    const mismatchIpaRes = run();
+    assert.notEqual(mismatchIpaRes.status, 0);
+    assert.match(mismatchIpaRes.stderr, /IPA mismatch/);
+    fs.writeFileSync(path.join(assetsDir, 'Eclipse-v1.3.0.ipa'), ipaBytes);
+    const extraIpaPath = path.join(assetsDir, 'Eclipse-extra.ipa');
+    fs.writeFileSync(extraIpaPath, ipaBytes);
+    const extraIpaRes = run();
+    assert.notEqual(extraIpaRes.status, 0);
+    assert.match(extraIpaRes.stderr, /Unexpected IPA asset set/);
+    fs.unlinkSync(extraIpaPath);
+
     // Valid universal manifest
     const okRes = run();
     assert.equal(okRes.status, 0, `expected valid latest.json generation: ${okRes.stderr}`);
@@ -1209,4 +1395,70 @@ test('Vivo/iQOO runtime hardware support stays intact in Android Java sources', 
   assert.match(plugin, /private void postVivo\(/);
   assert.match(plugin, /private void readVivoAnswer\(/);
   assert.match(plugin, /"vivo"\.equals\(VENDOR\)/);
+});
+
+test('supply-chain hardening: SHA-pinned actions, persist-credentials: false, retention-days: 7, unified :app:assembleRelease, and *.7z ignore', () => {
+  const workflows = [
+    '.github/workflows/ci.yml',
+    '.github/workflows/dev-build.yml',
+    '.github/workflows/integration.yml',
+    '.github/workflows/ios-preview.yml',
+    '.github/workflows/release.yml',
+  ];
+  const pinnedUsesRe = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+@[0-9a-f]{40}(?:\s+#\s+v[0-9]+\.[0-9]+\.[0-9]+)?$/;
+
+  for (const rel of workflows) {
+    const yml = read(rel);
+    const usesMatches = [...yml.matchAll(/^\s+uses:\s*(.+?)\s*$/gm)];
+    assert.ok(usesMatches.length > 0, `${rel} must contain uses: action references`);
+    for (const m of usesMatches) {
+      assert.match(m[1], pinnedUsesRe, `${rel} action must be pinned to a 40-char commit SHA: ${m[1]}`);
+    }
+    assert.doesNotMatch(yml, /uses:\s*[^@\s]+@v\d+(?:\.\d+)*\b/, `${rel} must not use mutable version tags`);
+
+    // Every checkout step must disable persisted git credentials
+    for (const [, body] of Object.entries(sliceJobs(yml))) {
+      for (const step of extractSteps(body)) {
+        if (/uses:\s*actions\/checkout@/.test(step)) {
+          assert.match(step, /^\s+persist-credentials:\s*false\s*$/m, `${rel} checkout must set persist-credentials: false`);
+        }
+      }
+      if (/runs-on:\s*macos-/.test(body.split('\n    steps:\n')[0])) {
+        assert.doesNotMatch(body, /\b(?:mapfile|readarray)\b/, `${rel} macOS job must not use mapfile/readarray`);
+      }
+    }
+
+    // Zero direct ${{ }} interpolation in run: blocks across all 5 workflows
+    for (const block of extractRunBlocks(yml)) {
+      assert.doesNotMatch(block.text, /\$\{\{/, `${rel}:${block.line} must not interpolate \${{ }} directly inside run:`);
+    }
+  }
+
+  // release.yml uses unified :app:assembleRelease and 7-day retention on both artifact uploads
+  const releaseYml = read('.github/workflows/release.yml');
+  const relJobs = sliceJobs(releaseYml);
+  assert.match(relJobs['build-apk'], /\.\/gradlew :app:assembleRelease --no-daemon/);
+  for (const [jobName, stepName] of [
+    ['build-apk', 'Upload APK Artifact'],
+    ['build-ipa', 'Upload IPA Artifact'],
+  ]) {
+    const uploadStep = extractSteps(relJobs[jobName]).find((s) => getStepName(s) === stepName);
+    assert.ok(uploadStep, `release.yml ${jobName} must contain ${stepName}`);
+    assert.match(uploadStep, /^\s+retention-days:\s*7\s*$/m, `${stepName} must set retention-days: 7`);
+  }
+
+  // .gitignore must exclude *.7z handover archives
+  const gitignore = read('.gitignore');
+  assert.match(gitignore, /^\*\.7z$/m, '.gitignore must ignore *.7z archives');
+});
+
+test('parseSemver and android/app/build.gradle guard against Android INT32_MAX versionCode overflow', () => {
+  assert.equal(parseSemver('214748.36.47').versionCode, 2147483647);
+  for (const overflowVer of ['214748.36.48', '214749.0.0', '9999999999999999.0.0']) {
+    assert.throws(() => parseSemver(overflowVer), /INT32_MAX/, `must reject overflow version ${overflowVer}`);
+  }
+  const gradle = read('android/app/build.gradle');
+  assert.match(gradle, /new BigInteger\(semverMatch\.group\(1\)\)/);
+  assert.match(gradle, /BigInteger\.valueOf\(2147483647L\)/);
+  assert.match(gradle, /exceeds INT32_MAX \(2147483647\)/);
 });

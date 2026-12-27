@@ -33,24 +33,7 @@ function wireAddEventListener6() {
   if (el.lyricsContainer) ['wheel', 'touchstart', 'pointerdown'].forEach((ev) => el.lyricsContainer.addEventListener(ev, () => cancelAnimationFrame(lyricsScrollRaf), { passive: true }));
 }
 
-function wireBtnLyricsMode() {
-  if (el.btnLyricsMode) {
-    updateLyricsModeButton();
-    el.btnLyricsMode.addEventListener('click', () => {
-      if (!getAdv('karaoke_words', true)) {
-        state.lyricsMode = 'line';
-        updateLyricsModeButton();
-        return;
-      }
-      state.lyricsMode = state.lyricsMode === 'line' ? 'word' : 'line';
-      updateLyricsModeButton();
-      renderLyricsView();
-      // word timings are only looked up for word-by-word karaoke
-      if (state.lyricsMode === 'word' && state.currentTrack && !state.isCustomLyrics) fetchAndUpgradeWords(state.currentTrack.title, state.currentTrack.artist, state.loadToken);
-      if (el.nativeAudio) updateSyncedLyricsHighlight(el.nativeAudio.currentTime || 0);
-    });
-  }
-
+function wireLyricsTools() {
   if (el.btnRomanizeLyrics) {
     el.btnRomanizeLyrics.addEventListener('click', () => {
       if (!state.syncedLyrics || state.syncedLyrics.length === 0) {
@@ -79,7 +62,7 @@ function wireBtnLyricsMode() {
       state.trActive = !state.trActive;
       updateLyricsTranslationUI();
       if (state.trActive) {
-        fetchAndApplyTranslation();
+        fetchAndApplyTranslation(true);
       } else {
         state.currentTranslations = null;
         renderLyricsView();
@@ -305,9 +288,9 @@ function wireLyricsOffsetControls() {
     grp.className = 'lyrics-offset-group';
     grp.style.display = 'none';
     grp.innerHTML =
-      '<button type="button" class="lyrics-action-btn lyrics-offset-btn" id="btn-lyrics-offset-minus" aria-label="Lyrics earlier">-0.5s</button>' +
-      '<button type="button" class="lyrics-action-btn lyrics-offset-val" id="btn-lyrics-offset-reset" aria-label="Reset lyrics offset">0.0s</button>' +
-      '<button type="button" class="lyrics-action-btn lyrics-offset-btn" id="btn-lyrics-offset-plus" aria-label="Lyrics later">+0.5s</button>';
+      '<button type="button" class="lyrics-action-btn lyrics-offset-btn" id="btn-lyrics-offset-minus" data-i18n-attr="aria-label" aria-label="Lyrics earlier">-0.5s</button>' +
+      '<button type="button" class="lyrics-action-btn lyrics-offset-val" id="btn-lyrics-offset-reset" data-i18n-attr="aria-label" aria-label="Reset lyrics offset">0.0s</button>' +
+      '<button type="button" class="lyrics-action-btn lyrics-offset-btn" id="btn-lyrics-offset-plus" data-i18n-attr="aria-label" aria-label="Lyrics later">+0.5s</button>';
     el.lyricsContainer.insertAdjacentElement('beforebegin', grp);
     const step = (delta) => {
       if (!state.currentTrack) return;

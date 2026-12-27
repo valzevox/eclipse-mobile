@@ -90,9 +90,9 @@
     menu.className = 'profile-menu';
     menu.setAttribute('role', 'menu');
     const rows = P.list().map((p) => `<button type="button" class="profile-menu-item${p.id === P.id ? ' current' : ''}" role="menuitem" data-id="${esc(p.id)}">${avatar(p)}<span class="profile-menu-name">${esc(p.name)}</span>${p.id === P.id ? CHECK : ''}</button>`);
-    menu.innerHTML = `<div class="profile-menu-head">${I18n.Th('Profiles')}</div>${rows.join('')}<div class="profile-menu-sep"></div>
-      <button type="button" class="profile-menu-item" role="menuitem" data-act="add"><span class="profile-menu-icon">${PLUS}</span><span class="profile-menu-name">${I18n.Th('Add profile')}</span></button>
-      <button type="button" class="profile-menu-item" role="menuitem" data-act="manage"><span class="profile-menu-icon">${ICON}</span><span class="profile-menu-name">${I18n.Th('Manage profiles')}</span></button>`;
+    menu.innerHTML = `<div class="profile-menu-head" data-i18n>Profiles</div>${rows.join('')}<div class="profile-menu-sep"></div>
+      <button type="button" class="profile-menu-item" role="menuitem" data-act="add"><span class="profile-menu-icon">${PLUS}</span><span class="profile-menu-name" data-i18n>Add profile</span></button>
+      <button type="button" class="profile-menu-item" role="menuitem" data-act="manage"><span class="profile-menu-icon">${ICON}</span><span class="profile-menu-name" data-i18n>Manage profiles</span></button>`;
     if (typeof window.EclipseAccountsMenu === 'function') {
       try { menu.insertBefore(window.EclipseAccountsMenu(closeMenu), menu.querySelector('.profile-menu-sep')); } catch (e) {}
     }

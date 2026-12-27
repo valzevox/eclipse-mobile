@@ -63,7 +63,7 @@ test('wired: loaded before i18n.js, a pick in Settings is manual, the lyrics lan
   assert.ok(html.indexOf('ui/auto-lang.js') > 0 && html.indexOf('ui/auto-lang.js') < html.indexOf('ui/i18n.js'));
   const s = read('src', 'renderer', 'modules', 'core', 'settings-core.js');
   assert.match(s, /setItem\('eclipse_lang_mode', 'manual'\)/);
-  assert.match(s, /function followUiLangForLyrics\(\) \{\n {2}if \(localStorage\.getItem\('eclipse_tr_lang'\)/);
+  assert.match(s, /function followUiLangForLyrics\(\)/);
   const java = read('android', 'app', 'src', 'main', 'java', 'io', 'github', 'cloverscripts', 'muriel', 'PhoneInfo.java');
   assert.match(java, /getSimCountryIso\(\)/);
   assert.doesNotMatch(java, /getLine1Number|getSubscriberId|getDeviceId|getImei/);

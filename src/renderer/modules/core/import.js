@@ -490,7 +490,7 @@ function wireSpModesContainer() {
               spLoginPollTimer = null;
               spotifyConnected = true;
               if (spLoginStatus) {
-                spLoginStatus.textContent = sData.error ? `Connected · ${sData.error}` : 'Connected';
+                I18N.text(spLoginStatus, sData.error ? Tm('Connected · {0}', sData.error) : Tm('Connected'));
                 spLoginStatus.style.color = 'var(--md-sys-color-primary, #6750A4)';
               }
               if (currentSpotifyImportMode === 'login' && btnConfirmSpotifyImport) {
@@ -500,7 +500,7 @@ function wireSpModesContainer() {
               clearInterval(spLoginPollTimer);
               spLoginPollTimer = null;
               if (spLoginStatus) {
-                spLoginStatus.textContent = sData.error;
+                I18N.message(spLoginStatus, sData.error);
                 spLoginStatus.style.color = 'var(--md-sys-color-error, #ba1a1a)';
               }
               return;
@@ -509,7 +509,7 @@ function wireSpModesContainer() {
         }, 2000);
       } catch (err) {
         if (spLoginStatus) {
-          if (err.message) spLoginStatus.textContent = err.message; else I18N.text(spLoginStatus, 'Error connecting to server');
+          if (err.message) I18N.message(spLoginStatus, err.message); else I18N.text(spLoginStatus, 'Error connecting to server');
           spLoginStatus.style.color = 'var(--md-sys-color-error, #ba1a1a)';
         }
       }
@@ -691,7 +691,7 @@ async function runSpotifyImport({ likes = [], playlists = [], skippedPlaylists =
   } catch (err) {
     if (spotifyProgressWrap) spotifyProgressWrap.classList.add('hidden');
     if (spotifyStatus) {
-      spotifyStatus.textContent = importErrorText(err);
+      I18N.message(spotifyStatus, importErrorText(err));
       spotifyStatus.style.color = 'var(--md-sys-color-error, #ba1a1a)';
       spotifyStatus.classList.remove('hidden');
     }
@@ -795,7 +795,7 @@ async function handleSpotifyLoginImport() {
     await runSpotifyImport({ likes: data.likes || [], playlists: data.playlists || [], skippedPlaylists: data.skippedPlaylists || [] });
   } catch (err) {
     if (spotifyStatus) {
-      if (err.message) spotifyStatus.textContent = err.message; else I18N.text(spotifyStatus, 'Failed to fetch Spotify library');
+      if (err.message) I18N.message(spotifyStatus, err.message); else I18N.text(spotifyStatus, 'Failed to fetch Spotify library');
       spotifyStatus.style.color = 'var(--md-sys-color-error, #ba1a1a)';
       spotifyStatus.classList.remove('hidden');
     }
@@ -870,7 +870,7 @@ async function handleSpotifyImportAction() {
       if (spotifyProgressWrap) spotifyProgressWrap.classList.add('hidden');
       const msg = importErrorText(err, 'Import failed');
       if (spotifyStatus) {
-        spotifyStatus.textContent = msg;
+        I18N.message(spotifyStatus, msg);
         spotifyStatus.style.color = 'var(--md-sys-color-error, #ba1a1a)';
         spotifyStatus.classList.remove('hidden');
       }
@@ -1129,7 +1129,7 @@ async function handleAppleImportAction() {
     } catch (err) {
       if (appleProgressWrap) appleProgressWrap.classList.add('hidden');
       if (appleStatus) {
-        appleStatus.textContent = importErrorText(err);
+        I18N.message(appleStatus, importErrorText(err));
         appleStatus.style.color = 'var(--md-sys-color-error, #ba1a1a)';
         appleStatus.classList.remove('hidden');
       }

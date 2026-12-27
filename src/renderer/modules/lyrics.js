@@ -265,7 +265,7 @@ async function loadSyncedLyrics(title, artist, token, options) {
       eclipseShowToast(realSrc && realSrc !== options.engineName ? Tm('Lyrics found from {0} (really from {1})', options.engineName, realSrc) : Tm('Lyrics found from {0}', options.engineName), 'success');
     }
     const hasSyncTimes = parsed.some(p => p.time >= 0);
-    if (el.lyricsStatus) el.lyricsStatus.textContent = data.isCustom ? (hasSyncTimes ? 'Custom synced' : 'Custom') : (hasSyncTimes ? 'Synced' : 'Plain');
+    if (el.lyricsStatus) I18N.text(el.lyricsStatus, data.isCustom ? (hasSyncTimes ? 'Your own synced lyrics' : 'Your own lyrics') : (hasSyncTimes ? 'Synced lyrics' : 'Plain lyrics'));
     if (state.trEnabled && state.trAuto) {
       state.trActive = true;
       fetchAndApplyTranslation();
@@ -413,20 +413,37 @@ try {
 }
 }
 
-async function fetchAndApplyTranslation() {
-  if (!state.currentTrack || !state.syncedLyrics || state.syncedLyrics.length === 0) return;
-  const track = state.currentTrack;
-  const lang = state.trLang || 'en';
-  const cacheKey = `${track.title || ''}|${track.artist || ''}|${lang}|${lyricsLinesKey(state.syncedLyrics)}`.toLowerCase();
+// Lines that say the same in the language of the app are not written twice. null = the whole song already is in it.
+function usefulTranslations(texts, translations) {
+  const plain = (s) => String(s || '').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  const out = texts.map((t, i) => (plain(t) === plain(translations[i]) ? '' : translations[i]));
+  const said = texts.filter((t) => plain(t)).length;
+  return out.filter(Boolean).length <= said * 0.1 ? null : out;
+}
 
-  if (lyricsTranslationCache.has(cacheKey)) {
-    state.currentTranslations = lyricsTranslationCache.get(cacheKey);
+// into the language the app is in; asked = the button was pressed
+async function fetchAndApplyTranslation(asked) {
+  if (!state.currentTrack || !state.syncedLyrics || state.syncedLyrics.length === 0) return;
+  const keyNow = () => `${(state.currentTrack && state.currentTrack.title) || ''}|${(state.currentTrack && state.currentTrack.artist) || ''}|${I18N.lang || 'en'}|${lyricsLinesKey(state.syncedLyrics)}`.toLowerCase();
+  const lang = I18N.lang || 'en';
+  const cacheKey = keyNow();
+  const texts = state.syncedLyrics.map(l => l.text);
+  const show = (translations) => {
+    state.currentTranslations = usefulTranslations(texts, translations);
+    if (!state.currentTranslations) {
+      state.trActive = false;
+      updateLyricsTranslationUI();
+      if (asked) eclipseShowToast(Tm('These lyrics are already in your language'), 'info');
+    }
     renderLyricsView();
     if (el.nativeAudio) updateSyncedLyricsHighlight(el.nativeAudio.currentTime || 0);
+  };
+
+  if (lyricsTranslationCache.has(cacheKey)) {
+    show(lyricsTranslationCache.get(cacheKey));
     return;
   }
 
-  const texts = state.syncedLyrics.map(l => l.text);
   try {
     const res = await fetch(`http://127.0.0.1:${state.serverPort}/api/translate`, {
       method: 'POST',
@@ -437,12 +454,7 @@ async function fetchAndApplyTranslation() {
     if (data && data.success && Array.isArray(data.translations) && data.translations.length === texts.length) {
       lyricsTranslationCache.set(cacheKey, data.translations);
       capMap(lyricsTranslationCache, 30);
-      const curKey = `${(state.currentTrack && state.currentTrack.title) || ''}|${(state.currentTrack && state.currentTrack.artist) || ''}|${state.trLang || 'en'}|${lyricsLinesKey(state.syncedLyrics)}`.toLowerCase();
-      if (curKey === cacheKey && state.trActive) {
-        state.currentTranslations = data.translations;
-        renderLyricsView();
-        if (el.nativeAudio) updateSyncedLyricsHighlight(el.nativeAudio.currentTime || 0);
-      }
+      if (keyNow() === cacheKey && state.trActive) show(data.translations);
     }
   } catch (e) {
     console.error('Translation error:', e);
@@ -451,21 +463,6 @@ async function fetchAndApplyTranslation() {
 
 function updateLyricsTranslationUI() {
   if (el.btnTrEnabled) el.btnTrEnabled.classList.toggle('active', !!state.trEnabled);
-  if (el.selectTrLang) el.selectTrLang.value = state.trLang || 'en';
-  const trLangMenu = document.getElementById('tr-lang-menu');
-  const trLangLabel = document.getElementById('tr-lang-label');
-  const curLang = state.trLang || 'en';
-  if (trLangMenu) {
-    trLangMenu.querySelectorAll('.m3-dropdown-option').forEach(opt => {
-      const isSel = opt.dataset.value === curLang;
-      opt.classList.toggle('selected', isSel);
-      if (isSel && trLangLabel) trLangLabel.textContent = opt.textContent;
-    });
-  }
-  if (trLangLabel && (!trLangMenu || !trLangMenu.querySelector('.m3-dropdown-option.selected'))) {
-    const found = TRANSLATION_LANGUAGES.find(l => l.code === curLang);
-    if (found) trLangLabel.textContent = `${found.flag} ${found.name} (${found.code})`;
-  }
   if (el.btnTrAuto) el.btnTrAuto.classList.toggle('active', !!state.trAuto);
   if (el.btnTranslateLyrics) {
     el.btnTranslateLyrics.classList.toggle('hidden', !state.trEnabled);
@@ -796,15 +793,6 @@ function updateSyncedLyricsHighlight(currentTime) {
       animateLyricsScroll(parent, targetY);
     }
   }
-}
-
-function updateLyricsModeButton() {
-  if (!el.btnLyricsMode) return;
-  const isWordEnabled = getAdv('karaoke_words', true);
-  if (!isWordEnabled && state.lyricsMode === 'word') {
-    state.lyricsMode = 'line';
-  }
-  I18N.text(el.btnLyricsMode.querySelector('span'), state.lyricsMode === 'word' ? 'Word' : 'Line');
 }
 
 function resetTvIdleTimer() {
@@ -1141,9 +1129,8 @@ async function updateTvkOutput() {
     } catch (e) {}
   }
 
-  const finalName = deviceName || T('Default output');
-  nameEl.textContent = finalName;
-  if (outputContainer) { outputContainer.title = finalName; outputContainer.classList.toggle('is-default', !deviceName); }
+  if (deviceName) nameEl.textContent = deviceName; else I18N.text(nameEl, 'Default output');
+  if (outputContainer) { if (deviceName) outputContainer.title = deviceName; else I18N.attr(outputContainer, 'title', 'Default output'); outputContainer.classList.toggle('is-default', !deviceName); }
 
   if (batteryEl && batteryPctEl && batteryLevelEl) {
     if (batteryLevel !== null && !isNaN(batteryLevel) && batteryLevel >= 0) {
@@ -1831,7 +1818,7 @@ function renderMiniLyrics() {
   if (!box) return;
   miniLyricsLastIdx = -2;
   const lines = state.syncedLyrics || [];
-  if (!lines.length) { box.innerHTML = '<div class="mini-lyrics-empty">No lyrics</div>'; return; }
+  if (!lines.length) { box.innerHTML = '<div class="mini-lyrics-empty" data-i18n>No lyrics</div>'; return; }
   box.innerHTML = '';
   const words = getAdv('karaoke_words', true) && state.lyricsMode === 'word';
   lines.forEach((line, index) => {

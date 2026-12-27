@@ -13,7 +13,7 @@ const VI = /[ăơưạảấầẩẫậắằẳẵặẹẻẽếềểễệ�
 test('no Vietnamese in the code outside the translation table', () => {
   const bad = [];
   for (const f of [...walk(path.join(root, 'src', 'renderer')), ...walk(path.join(root, 'mobile')), ...walk(path.join(root, 'android', 'app', 'src', 'main', 'java'))]) {
-    if (!/\.(js|html|java)$/.test(f) || /i18n\.js$/.test(f)) continue;
+    if (!/\.(js|html|java)$/.test(f) || /i18n(-words)?\.js$/.test(f)) continue;
     fs.readFileSync(f, 'utf8').split('\n').forEach((l, i) => {
       if (VI.test(l.replace(/\/\/.*$/, '').replace(/^\s*(\*|<!--).*$/, ''))) bad.push(`${path.relative(root, f)}:${i + 1}`);
     });

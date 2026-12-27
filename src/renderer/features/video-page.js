@@ -22,7 +22,7 @@
     close: svg('<path d="M18 6 6 18M6 6l12 12"/>'),
     words: svg('<path d="M4 6h16M4 12h10M4 18h13"/>'),
   };
-  const KINDS = { mv: 'Music video', visualizer: 'Visualizer', lyric: 'Lyric video', upload: 'Other upload', live: 'Live', dance: 'Dance', cover: 'Cover', video: 'This recording' };
+  const KINDS = { mv: 'Music video', visualizer: 'Visualizer video', lyric: 'Lyric video', upload: 'Other upload', live: 'Live', dance: 'Dance', cover: 'Cover', video: 'This recording' };
   let page = null;
   let hideTimer = 0;
   let drawn = '';
@@ -100,14 +100,14 @@
       box.innerHTML = '';
       if (pick) act(pick.dataset.do); else if (!open) openPage(); // a tap beside the open list only closes it
     });
-    for (const [id, name] of [['vp-back', 'Back to Now Playing'], ['vp-down', 'Small window'], ['vp-full', 'Fullscreen'], ['mv-mini-x', 'Close'], ['btn-mv-size', 'Video quality'], ['btn-mv-size-tv', 'Video quality']]) if ($(id)) $(id).setAttribute('aria-label', T(name));
+    for (const [id, name] of [['vp-back', 'Back to Now Playing'], ['vp-down', 'Small window'], ['vp-full', 'Fullscreen'], ['mv-mini-x', 'Close'], ['btn-mv-size', 'Video quality'], ['btn-mv-size-tv', 'Video quality']]) if ($(id)) root.EclipseI18n.attr($(id), 'aria-label', name);
     V_words(V.read('eclipse_video_words') === '0');
   }
   function V_words(off) {
     document.body.classList.toggle('mv-no-words', off);
     try { localStorage.setItem('eclipse_video_words', off ? '0' : '1'); } catch (e) {}
     const b = $('btn-mv-words');
-    if (b) { b.setAttribute('aria-pressed', String(!off)); b.setAttribute('aria-label', T('Lyrics over the video')); }
+    if (b) { b.setAttribute('aria-pressed', String(!off)); root.EclipseI18n.attr(b, 'aria-label', 'Lyrics over the video'); }
   }
 
   // the picture goes to the topmost page
@@ -201,7 +201,7 @@
     $('vp-artist').textContent = t.artist || '';
     const q = core().state;
     const next = q.isShuffle ? [] : q.queue.slice(q.queueIndex + 1, q.queueIndex + 6);
-    const sign = JSON.stringify([s.id, s.list.length, s.asking, s.asked, s.height, s.heights, s.shift, s.matched, want, next.map((x) => x.id), V.read(V.KEY.height)]);
+    const sign = JSON.stringify([s.id, s.list.length, s.asking, s.asked, s.height, s.heights, s.shift, s.matched, want, next.map((x) => x.id), V.read(V.KEY.height), root.EclipseI18n && root.EclipseI18n.lang]);
     if (sign === drawn) return;
     drawn = sign;
     const chips = [];
@@ -221,6 +221,8 @@
     $('vp-lists').innerHTML = html;
   }
 
+  root.addEventListener('eclipse:i18n', () => draw());
+
   function drawTime() {
     if (!page || !page.classList.contains('open')) return;
     const a = core().audio;
@@ -233,7 +235,7 @@
     $('vp-end').textContent = clock(len);
     const icon = a.paused ? 'play' : 'pause';
     const b = $('vp-play');
-    if (b.dataset.icon !== icon) { b.dataset.icon = icon; b.innerHTML = ICON[icon]; b.setAttribute('aria-label', T(icon === 'play' ? 'Play' : 'Pause')); }
+    if (b.dataset.icon !== icon) { b.dataset.icon = icon; b.innerHTML = ICON[icon]; root.EclipseI18n.attr(b, 'aria-label', icon === 'play' ? 'Play' : 'Pause'); }
     if (a.paused) showControls(true);
   }
 

@@ -20,12 +20,17 @@ android {
         if (!semverMatch.matches()) {
             throw new GradleException("Invalid semantic version '${verName}' (expected X.Y.Z)")
         }
-        def maj = semverMatch.group(1).toInteger()
+        def majBig = new BigInteger(semverMatch.group(1))
         def min = semverMatch.group(2).toInteger()
         def pat = semverMatch.group(3).toInteger()
         if (min >= 100 || pat >= 100) {
             throw new GradleException("Semantic version components minor (${min}) and patch (${pat}) must be < 100")
         }
+        def semverCodeBig = majBig.multiply(BigInteger.valueOf(10000L)).add(BigInteger.valueOf((min * 100L) + pat))
+        if (semverCodeBig.compareTo(BigInteger.valueOf(2147483647L)) > 0) {
+            throw new GradleException("Semantic versionCode (${semverCodeBig}) exceeds INT32_MAX (2147483647)")
+        }
+        def maj = majBig.intValue()
         def semverCode = maj * 10000 + min * 100 + pat
         def envCodeRaw = System.getenv("ECLIPSE_VERSION_CODE")?.trim()
         def envCode = 0

@@ -663,12 +663,12 @@ function wireECLIPSE_COLOR_PRESETS() {
       const buttonsHtml = window.ECLIPSE_COLOR_PRESETS.map(p => `
         <button type="button" class="btn-outline-pill eclipse-studio-palette-btn" data-preset-id="${p.id}" style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;font-size:12px;">
           <span style="width:12px;height:12px;border-radius:50%;background:${p.primary};box-shadow:0 0 8px ${p.glow};"></span>
-          <span>${p.name}</span>
+          <span>${escapeHtml(p.name.replace(' (Default)', ''))}</span>
         </button>
       `).join('');
       item.innerHTML = `
         <div class="setting-item-top" style="margin-bottom:8px;">
-          <span class="setting-name">Dynamic Studio Palettes <span class="badge-new">NEW</span></span>
+          <span class="setting-name"><span data-i18n>Dynamic Studio Palettes</span> <span class="badge-new" data-i18n>New</span></span>
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:8px;">${buttonsHtml}</div>
       `;

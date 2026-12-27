@@ -265,7 +265,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   applyLyricsEase();
   applyLyricsGradientTightness();
 
-  wireBtnLyricsMode();
+  wireLyricsTools();
 
   window.openTvKaraoke = openTvKaraoke;
   window.closeTvKaraoke = closeTvKaraoke;
@@ -1127,14 +1127,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   wireBtnTrEnabled();
 
-  trLangDropdown = document.getElementById('tr-lang-dropdown'); // shared with modules (modules/core/app-state.js)
-  trLangTrigger = document.getElementById('tr-lang-trigger'); // shared with modules (modules/core/app-state.js)
-  trLangLabel = document.getElementById('tr-lang-label'); // shared with modules (modules/core/app-state.js)
-  trLangMenu = document.getElementById('tr-lang-menu'); // shared with modules (modules/core/app-state.js)
-  trLangList = document.getElementById('tr-lang-list'); // shared with modules (modules/core/app-state.js)
-  trLangSearch = document.getElementById('tr-lang-search'); // shared with modules (modules/core/app-state.js)
 
-  wireCreateDocumentFragment();
+  window.addEventListener('eclipse:i18n', followUiLangForLyrics);
 
   // ---- Settings → Interface → Language (i18n.js translates; this is only the picker) ----
   // The list stays in English names with flags and is never translated, so the way back is always readable.

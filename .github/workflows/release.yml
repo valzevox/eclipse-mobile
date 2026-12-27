@@ -13,19 +13,22 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-apk:
+  preflight:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
-    env:
-      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    permissions:
+      contents: read
+    outputs:
+      target_tag: ${{ steps.rel_tag.outputs.target_tag }}
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
           cache: 'npm'
@@ -40,12 +43,50 @@ jobs:
           COMMIT_SHA: ${{ github.sha }}
         run: |
           git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
-          TARGET_TAG="$(node .github/validate-release-tag.js)"
+          EXPECTED_CODE="$(node -p "require('./.github/validate-release-tag.js').parseSemver(require('./package.json').version).versionCode")"
+          TARGET_TAG="$(EXPECTED_VERSION_CODE="$EXPECTED_CODE" node .github/validate-release-tag.js)"
+          echo "target_tag=$TARGET_TAG" >> "$GITHUB_OUTPUT"
+          echo "Preflight passed for stable tag $TARGET_TAG (versionCode=$EXPECTED_CODE)."
+
+  build-apk:
+    needs: [preflight]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    environment: mobile-signing
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Validate Release Source & Ref
+        id: rel_tag
+        env:
+          VALIDATE_MODE: source
+          REQUIRE_RELEASE_NOTES: 'true'
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          EXPECTED_CODE="$(node -p "require('./.github/validate-release-tag.js').parseSemver(require('./package.json').version).versionCode")"
+          TARGET_TAG="$(EXPECTED_VERSION_CODE="$EXPECTED_CODE" node .github/validate-release-tag.js)"
           echo "target_tag=$TARGET_TAG" >> "$GITHUB_OUTPUT"
           echo "Validated release source, tag, and release notes: $TARGET_TAG"
 
       - name: Setup Java JDK
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: 'temurin'
           java-version: '21'
@@ -67,7 +108,7 @@ jobs:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
         run: |
           if [ -z "$RELEASE_KEYSTORE_BASE64" ]; then
-            echo "::error::Missing required secret RELEASE_KEYSTORE_BASE64"
+            echo "::error::Missing required environment secret RELEASE_KEYSTORE_BASE64"
             exit 1
           fi
           umask 077
@@ -86,7 +127,7 @@ jobs:
         run: |
           for var in ECLIPSE_KEYSTORE_PASSWORD ECLIPSE_KEY_PASSWORD ECLIPSE_KEY_ALIAS; do
             if [ -z "${!var}" ]; then
-              echo "::error::Missing required secret $var"
+              echo "::error::Missing required environment secret $var"
               exit 1
             fi
           done
@@ -103,7 +144,7 @@ jobs:
           fi
           cd android
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
+          ./gradlew :app:assembleRelease --no-daemon
 
       - name: Prepare APK Asset
         env:
@@ -174,6 +215,8 @@ jobs:
       - name: Inspect Release APK Metadata
         env:
           TARGET_TAG: ${{ steps.rel_tag.outputs.target_tag }}
+          EXPECTED_CERT_SHA256: '37ea7fbe348fc87a44c3e00b604cbd5927457880abe28b76a6a3ccb91d076358'
+          COMPROMISED_CERT_SHA256: '52780b5b45e7d663a74ca1ee31e4cffa1e2444fe6fd9448818a49a88f9c6f2a8'
         run: |
           APK="build-artifacts/Eclipse-${TARGET_TAG}.apk"
           if [ ! -s "$APK" ]; then
@@ -275,41 +318,86 @@ jobs:
             echo "::error::Could not locate Android SDK apksigner to verify $APK signature"
             exit 1
           fi
-          if ! "$APKSIGNER_TOOL" verify "$APK"; then
+          if ! "$APKSIGNER_TOOL" verify --verbose "$APK"; then
             echo "::error::Release APK signature verification failed for $APK"
             exit 1
           fi
-          CERT_INFO="$("$APKSIGNER_TOOL" verify --print-certs "$APK")"
-          if printf '%s\n' "$CERT_INFO" | grep -qi 'CN=Android Debug'; then
-            echo "::error::Release APK must not be signed with the Android Debug certificate"
-            exit 1
-          fi
-          echo "Verified release APK metadata and non-debug signature."
-
-      - name: Upload APK Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: Eclipse-apk
-          path: build-artifacts/*.apk
-          if-no-files-found: error
+          CERT_INFO="$("$APKSIGNER_TOOL" verify --verbose --print-certs "$APK")"
+          CERT_INFO="$CERT_INFO" node - <<'EOF'
+          const info = String(process.env.CERT_INFO || '');
+          const expected = String(process.env.EXPECTED_CERT_SHA256 || '').replace(/[:\s]/g, '').toLowerCase();
+          const compromised = String(process.env.COMPROMISED_CERT_SHA256 || '').replace(/[:\s]/g, '').toLowerCase();
+          const hex64 = /^[0-9a-f]{64}$/;
+          if (!hex64.test(expected) || !hex64.test(compromised)) {
+            console.error('Invalid certificate pin configuration');
+            process.exit(1);
+          }
+          if (/CN=Android Debug/i.test(info)) {
+            console.error('Release APK must not be signed with the Android Debug certificate');
+            process.exit(1);
+          }
+          const lines = info.split(/\r?\n/);
+          const digests = [];
+          for (const line of lines) {
+            const m = line.match(/certificate SHA-256 digest:\s*(.+)$/i);
+            if (m) {
+              digests.push(m[1].replace(/[:\s]/g, '').toLowerCase());
+            }
+          }
+          if (digests.length === 0) {
+            console.error('No signer certificate SHA-256 digest found in apksigner output');
+            process.exit(1);
+          }
+          if (digests.length !== 1) {
+            console.error(`Expected exactly 1 signer certificate digest, found ${digests.length}`);
+            process.exit(1);
+          }
+          const actual = digests[0];
+          if (!hex64.test(actual)) {
+            console.error(`Malformed signer certificate SHA-256 digest: ${actual}`);
+            process.exit(1);
+          }
+          if (actual === compromised) {
+            console.error('FATAL: Release APK is signed with the compromised historical certificate');
+            process.exit(1);
+          }
+          if (actual !== expected) {
+            console.error(`Release APK signer SHA-256 mismatch: expected ${expected}, got ${actual}`);
+            process.exit(1);
+          }
+          console.log(`Verified exact production signer SHA-256: ${actual}`);
+          EOF
+          echo "Verified release APK metadata and pinned production signature."
 
       - name: Cleanup Decoded Keystore
         if: always()
         run: rm -f android/eclipse-release.jks
 
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Eclipse-apk
+          path: build-artifacts/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
   build-ipa:
+    needs: [preflight]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     runs-on: macos-15-intel
+    permissions:
+      contents: read
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
           cache: 'npm'
@@ -324,7 +412,8 @@ jobs:
           COMMIT_SHA: ${{ github.sha }}
         run: |
           git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
-          TARGET_TAG="$(node .github/validate-release-tag.js)"
+          EXPECTED_CODE="$(node -p "require('./.github/validate-release-tag.js').parseSemver(require('./package.json').version).versionCode")"
+          TARGET_TAG="$(EXPECTED_VERSION_CODE="$EXPECTED_CODE" node .github/validate-release-tag.js)"
           echo "target_tag=$TARGET_TAG" >> "$GITHUB_OUTPUT"
           echo "Validated release source, tag, and release notes: $TARGET_TAG"
 
@@ -339,16 +428,24 @@ jobs:
       - name: Sync Capacitor iOS
         run: npx cap sync ios
 
-      - name: Compile iOS (unsigned)
+      - name: Clean Output & Compile iOS (unsigned)
+        id: ios_meta
         env:
           TARGET_TAG: ${{ steps.rel_tag.outputs.target_tag }}
         run: |
+          rm -rf build Payload build-artifacts
           IOS_VERSION="$(node -p "require('./.github/validate-release-tag.js').parseSemver(require('./package.json').version).version")"
           IOS_BUILD="$(node -p "require('./.github/validate-release-tag.js').parseSemver(require('./package.json').version).versionCode")"
+          EXPECTED_BUNDLE_ID="$(node -p "require('./capacitor.config.json').appId")"
+          EXPECTED_MIN_OS="$(node -p "require('./.github/sidestore-source.js').resolveIosMinOsVersion(process.cwd())")"
           if [ "$TARGET_TAG" != "v${IOS_VERSION}" ]; then
             echo "::error::TARGET_TAG mismatch: expected v${IOS_VERSION}, got ${TARGET_TAG}"
             exit 1
           fi
+          echo "ios_version=$IOS_VERSION" >> "$GITHUB_OUTPUT"
+          echo "ios_build=$IOS_BUILD" >> "$GITHUB_OUTPUT"
+          echo "expected_bundle_id=$EXPECTED_BUNDLE_ID" >> "$GITHUB_OUTPUT"
+          echo "expected_min_os=$EXPECTED_MIN_OS" >> "$GITHUB_OUTPUT"
           xcodebuild -quiet \
             -project ios/App/App.xcodeproj \
             -scheme App \
@@ -361,46 +458,149 @@ jobs:
             CURRENT_PROJECT_VERSION="$IOS_BUILD" \
             build
 
-      - name: Package Eclipse.ipa
+      - name: Package & Verify Unsigned Eclipse.ipa
         env:
           TARGET_TAG: ${{ steps.rel_tag.outputs.target_tag }}
+          IOS_VERSION: ${{ steps.ios_meta.outputs.ios_version }}
+          IOS_BUILD: ${{ steps.ios_meta.outputs.ios_build }}
+          EXPECTED_BUNDLE_ID: ${{ steps.ios_meta.outputs.expected_bundle_id }}
+          EXPECTED_MIN_OS: ${{ steps.ios_meta.outputs.expected_min_os }}
         run: |
+          if ! command -v codesign >/dev/null 2>&1; then
+            echo "::error::Required codesign executable not found; cannot verify unsigned IPA state"
+            exit 1
+          fi
+          rm -rf Payload build-artifacts
           mkdir -p Payload build-artifacts
-          cp -R build/Build/Products/Release-iphoneos/App.app Payload/
-          zip -qry "build-artifacts/Eclipse-${TARGET_TAG}.ipa" Payload
-          cp "build-artifacts/Eclipse-${TARGET_TAG}.ipa" "build-artifacts/Eclipse.ipa"
+          BUILT_APPS=()
+          while IFS= read -r line; do
+            [ -n "$line" ] && BUILT_APPS+=("$line")
+          done < <(find build/Build/Products/Release-iphoneos -mindepth 1 -maxdepth 1 -type d -name "*.app" | sort)
+          if [ "${#BUILT_APPS[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly 1 built .app bundle, found ${#BUILT_APPS[@]}"
+            printf '%s\n' "${BUILT_APPS[@]}"
+            exit 1
+          fi
+          APP_SRC="${BUILT_APPS[0]}"
+          APP_NAME="$(basename "$APP_SRC")"
+          if [ -d "${APP_SRC}/_CodeSignature" ] || [ -e "${APP_SRC}/embedded.mobileprovision" ]; then
+            echo "::error::Unexpected signature or provisioning artifact inside ${APP_NAME}"
+            exit 1
+          fi
+          if codesign --verify --strict "${APP_SRC}" >/dev/null 2>&1; then
+            echo "::error::Expected unsigned .app bundle, but codesign --verify --strict succeeded"
+            exit 1
+          fi
+          cp -R "${APP_SRC}" "Payload/${APP_NAME}"
+          TAGGED_IPA="build-artifacts/Eclipse-${TARGET_TAG}.ipa"
+          CANON_IPA="build-artifacts/Eclipse.ipa"
+          zip -qry "${TAGGED_IPA}" Payload
+          cp "${TAGGED_IPA}" "${CANON_IPA}"
+          if [ ! -s "${TAGGED_IPA}" ] || [ ! -s "${CANON_IPA}" ]; then
+            echo "::error::Missing or empty IPA artifact"
+            exit 1
+          fi
+          if ! unzip -t "${TAGGED_IPA}" >/dev/null; then
+            echo "::error::IPA ZIP integrity check failed for ${TAGGED_IPA}"
+            exit 1
+          fi
+          if ! unzip -t "${CANON_IPA}" >/dev/null; then
+            echo "::error::IPA ZIP integrity check failed for ${CANON_IPA}"
+            exit 1
+          fi
+          ZIP_LIST="$(zipinfo -1 "${TAGGED_IPA}")"
+          APP_DIRS="$(printf '%s\n' "${ZIP_LIST}" | sed -n 's|^\(Payload/[^/]*\.app\)/.*$|\1|p' | sort -u)"
+          APP_DIR_COUNT="$(printf '%s\n' "${APP_DIRS}" | sed '/^$/d' | wc -l | tr -d ' ')"
+          if [ "${APP_DIR_COUNT}" -ne 1 ]; then
+            echo "::error::Expected exactly 1 .app bundle under Payload/ inside IPA, found ${APP_DIR_COUNT}"
+            exit 1
+          fi
+          if printf '%s\n' "${ZIP_LIST}" | grep -qiE '_CodeSignature/|\.mobileprovision$|\.p12$|\.xcarchive/'; then
+            echo "::error::Forbidden signature, provisioning, or archive entry found inside ${TAGGED_IPA}"
+            exit 1
+          fi
+          PLIST_ENTRY="${APP_DIRS}/Info.plist"
+          WIDGET_PLIST_ENTRY="${APP_DIRS}/PlugIns/EclipseWidgets.appex/Info.plist"
+          if ! printf '%s\n' "${ZIP_LIST}" | grep -Fxq "${WIDGET_PLIST_ENTRY}"; then
+            echo "::error::Missing ${WIDGET_PLIST_ENTRY} inside ${TAGGED_IPA}"
+            exit 1
+          fi
+          TMP_JSON="$(mktemp)"
+          TMP_WIDGET_JSON="$(mktemp)"
+          trap 'rm -f "${TMP_JSON}" "${TMP_WIDGET_JSON}"' EXIT
+          unzip -p "${TAGGED_IPA}" "${PLIST_ENTRY}" | plutil -convert json -o "${TMP_JSON}" -
+          unzip -p "${TAGGED_IPA}" "${WIDGET_PLIST_ENTRY}" | plutil -convert json -o "${TMP_WIDGET_JSON}" -
+          node - "${TMP_JSON}" "${TMP_WIDGET_JSON}" <<'EOF'
+          const fs = require('fs');
+          const plist = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+          const widgetPlist = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+          const expectedBundle = String(process.env.EXPECTED_BUNDLE_ID || '');
+          const expectedVer = String(process.env.IOS_VERSION || '');
+          const expectedBuild = String(process.env.IOS_BUILD || '');
+          const expectedMinOs = String(process.env.EXPECTED_MIN_OS || '');
+          if (String(plist.CFBundleIdentifier || '') !== expectedBundle) {
+            console.error(`CFBundleIdentifier mismatch: expected ${expectedBundle}, got ${plist.CFBundleIdentifier}`);
+            process.exit(1);
+          }
+          if (String(plist.CFBundleShortVersionString || '') !== expectedVer) {
+            console.error(`CFBundleShortVersionString mismatch: expected ${expectedVer}, got ${plist.CFBundleShortVersionString}`);
+            process.exit(1);
+          }
+          if (String(plist.CFBundleVersion || '') !== expectedBuild) {
+            console.error(`CFBundleVersion mismatch: expected ${expectedBuild}, got ${plist.CFBundleVersion}`);
+            process.exit(1);
+          }
+          if (String(plist.MinimumOSVersion || '') !== expectedMinOs) {
+            console.error(`MinimumOSVersion mismatch: expected ${expectedMinOs}, got ${plist.MinimumOSVersion}`);
+            process.exit(1);
+          }
+          if (String(widgetPlist.CFBundleShortVersionString || '') !== String(plist.CFBundleShortVersionString || '')) {
+            console.error(`Widget CFBundleShortVersionString mismatch: widget=${widgetPlist.CFBundleShortVersionString} app=${plist.CFBundleShortVersionString}`);
+            process.exit(1);
+          }
+          if (String(widgetPlist.CFBundleVersion || '') !== String(plist.CFBundleVersion || '')) {
+            console.error(`Widget CFBundleVersion mismatch: widget=${widgetPlist.CFBundleVersion} app=${plist.CFBundleVersion}`);
+            process.exit(1);
+          }
+          console.log(`Verified unsigned IPA Info.plist: ${expectedBundle} ${expectedVer} (${expectedBuild}) minOS=${expectedMinOs} (widget matched)`);
+          EOF
+          echo "UNSIGNED IPA (NOT App Store / TestFlight signed):"
           ls -lh build-artifacts/
+          shasum -a 256 "${TAGGED_IPA}" "${CANON_IPA}"
 
       - name: Write SideStore / AltStore source
         env:
-          RUN: ${{ github.run_number }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
           IS_DISPATCH: 'false'
           PRERELEASE: 'false'
           TAG: ${{ steps.rel_tag.outputs.target_tag }}
+          MIN_OS_VERSION: ${{ steps.ios_meta.outputs.expected_min_os }}
         run: node .github/sidestore-source.js
 
       - name: Upload IPA Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Eclipse-ipa
           path: build-artifacts/*
+          if-no-files-found: error
+          retention-days: 7
 
   publish-release:
-    needs: [build-apk, build-ipa]
+    needs: [preflight, build-apk, build-ipa]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
           cache: 'npm'
@@ -415,13 +615,14 @@ jobs:
           COMMIT_SHA: ${{ github.sha }}
         run: |
           git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
-          TARGET_TAG="$(node .github/validate-release-tag.js)"
+          EXPECTED_CODE="$(node -p "require('./.github/validate-release-tag.js').parseSemver(require('./package.json').version).versionCode")"
+          TARGET_TAG="$(EXPECTED_VERSION_CODE="$EXPECTED_CODE" node .github/validate-release-tag.js)"
           echo "target_tag=$TARGET_TAG" >> "$GITHUB_OUTPUT"
           echo "is_prerelease=false" >> "$GITHUB_OUTPUT"
           echo "Release Meta: Tag = $TARGET_TAG, Prerelease = false"
 
       - name: Download all artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: release-assets
           merge-multiple: true
@@ -540,6 +741,29 @@ jobs:
               );
             }
 
+            const versionedIpaName = `Eclipse-${tag}.ipa`;
+            const ipaEntries = entries.filter((name) => /\.ipa$/i.test(name)).sort();
+            const expectedIpaEntries = ["Eclipse.ipa", versionedIpaName].sort();
+            if (ipaEntries.length !== expectedIpaEntries.length || ipaEntries.some((name, idx) => name !== expectedIpaEntries[idx])) {
+              throw new Error(
+                `Unexpected IPA asset set in release-assets/: expected [${expectedIpaEntries.join(", ")}], found [${ipaEntries.join(", ")}]`
+              );
+            }
+            const stableIpaFile = requireExactAsset("Eclipse.ipa");
+            const taggedIpaFile = requireExactAsset(versionedIpaName);
+            const stableIpaHash = hashFile(stableIpaFile);
+            const taggedIpaHash = hashFile(taggedIpaFile);
+            const stableIpaSize = sizeFile(stableIpaFile);
+            const taggedIpaSize = sizeFile(taggedIpaFile);
+            if (Buffer.from(stableIpaHash, "base64").length !== 64) {
+              throw new Error(`Invalid SHA-512 Base64 digest length for ${stableIpaFile}`);
+            }
+            if (stableIpaHash !== taggedIpaHash || stableIpaSize !== taggedIpaSize) {
+              throw new Error(
+                `IPA mismatch: Eclipse.ipa (size=${stableIpaSize}, sha512=${stableIpaHash}) != ${versionedIpaName} (size=${taggedIpaSize}, sha512=${taggedIpaHash})`
+              );
+            }
+
             const universalPkg = {
               packageName: "com.valzevox.eclipsemobile",
               url: `${baseUrl}/Eclipse.apk`,
@@ -567,7 +791,7 @@ jobs:
           '
 
       - name: Upload or Replace GitHub Release Asset
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           tag_name: ${{ steps.rel_meta.outputs.target_tag }}
           name: ${{ steps.rel_meta.outputs.target_tag }}
