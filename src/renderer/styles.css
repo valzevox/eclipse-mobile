@@ -2349,8 +2349,9 @@ body.no-page-glow .artist-hero { background: var(--md-sys-color-surface-containe
 .track-context-item:hover {
   background: var(--md-sys-color-surface-container-high);
 }
+/* bright like the rest: the error colour is a grey here (theme.js) and the item looked switched off */
 .track-context-item.danger {
-  color: var(--md-sys-color-error);
+  color: var(--md-sys-color-on-surface);
 }
 
 .playbar {
