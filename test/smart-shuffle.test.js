@@ -55,7 +55,7 @@ function player(artists, { mode = 'smart', repeat = 'off', blocked = [] } = {}) 
   const store = new Map([['eclipse_shuffle_style', mode]]);
   const audio = { currentTime: 100, duration: 200 };
   const ctx = {
-    window: { EclipseShuffle: S }, state: { queue, queueIndex: 0, repeatMode: repeat, isShuffle: true, favorites: [], history: [], playHistory: [], currentTrack: queue[0], _isNaturalEnding: true },
+    offlineNextSong: () => null, window: { EclipseShuffle: S }, state: { queue, queueIndex: 0, repeatMode: repeat, isShuffle: true, favorites: [], history: [], playHistory: [], currentTrack: queue[0], _isNaturalEnding: true },
     el: { nativeAudio: audio }, shuffleBag: { queue: null, played: new Set(), next: [], planned: null, plannedAfter: null },
     localStorage: { getItem: (k) => store.get(k) || null, setItem: (k, v) => store.set(k, v) }, isBlocked: (t) => blocked.includes(t.id),
     splitArtists: (a) => String(a || '').toLowerCase().split(' & '), getTrackCanonicalId: (t) => `${t.platform}:${t.id}`, Math: Object.assign(Object.create(Math), { random: random(artists.length * 7 + 3) }),
