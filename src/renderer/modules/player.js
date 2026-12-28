@@ -1249,11 +1249,12 @@ function noteShuffleSkip() {
 }
 
 // With repeat off, the queue plays once: true while the last song of it plays (with shuffle on, the last
-// one not heard yet). Repeat 'all' starts over instead, and My Wave keeps adding songs.
+// one not heard yet). Repeat 'all' starts over instead, My Wave keeps adding songs, and without a connection the
+// songs saved on the phone follow (modules/offline-play.js).
 function queueFinished() {
   const q = state.queue;
   if (state.repeatMode !== 'off' || state.myWaveActive || !q.length) return false;
-  return queueAtEnd();
+  return queueAtEnd() && !offlineNextSong();
 }
 
 // the same whatever repeat says: the sleep timer's "End of queue" stops here

@@ -26,6 +26,7 @@ function load({ queue, index = 0, phone = [], saved = [], shuffle = false, conn 
     window: { addEventListener() {}, EclipseShuffle: { pick: () => 0 } },
     el: {}, isPhoneApp: true, advancing: false, skipOnFailToken: -1,
     shuffleBag: { queue: null, played: new Set(), next: [] },
+    queueAtEnd: () => ctx.state.queueIndex >= ctx.state.queue.length - 1,
     planShuffleNext: () => null, isBlocked: (t) => !!t.blocked, isSameTrack: same, getTrackCanonicalId: (t) => t.id,
     splitArtists: (a) => [a], shuffleFacts: (x) => x, shuffleStyle: () => 'smart',
     hubSongPool: () => [], hubCached: async () => saved, hubDownloaded: async () => [],
@@ -134,4 +135,48 @@ test('wired: Next, failures and the player events ask this module', () => {
   assert.match(player, /if \(playNextOffline\(\)\) return;/);
   assert.match(player, /if \(offlineNow\(\) && failStreak < 5\)/);
   assert.match(read('src/renderer/app.js'), /\n {4}wireOffline\(\);/);
+});
+
+// queueFinished() and mixNextTrack() as they are in the app
+function withApp(l) {
+  const pick = (f, name) => new RegExp('^function ' + name + '\\(.*?^}', 'ms').exec(read(f))[0];
+  l.run(pick('src/renderer/modules/player.js', 'queueFinished') + pick('src/renderer/modules/automix-ui.js', 'mixNextTrack'));
+  return l;
+}
+
+test('the last song of the queue without a connection: saved songs follow instead of silence, repeat off', async () => {
+  const { ctx, played } = withApp(load({ queue: [song('a'), song('b')], index: 1, phone: ['a', 'b', 'x'], saved: [song('x')] }));
+  ctx.state.repeatMode = 'off';
+  assert.equal(ctx.queueFinished(), true, 'with a connection the queue ends as before');
+  ctx.setOffline(true);
+  await settle();
+  assert.equal(ctx.queueFinished(), false);
+  ctx.playNextOffline();
+  assert.deepEqual(played, ['x'], 'not the queue once more');
+  ctx.setOffline(false);
+  assert.equal(ctx.queueFinished(), true, 'connection back: the queue ends again');
+});
+
+test('nothing saved: the queue ends without a connection too', async () => {
+  const { ctx } = withApp(load({ queue: [song('a')], phone: ['a'] }));
+  ctx.state.repeatMode = 'off';
+  ctx.setOffline(true);
+  await settle();
+  assert.equal(ctx.queueFinished(), true);
+});
+
+test('AutoMix prepares for the song that will really play', async () => {
+  const { ctx, played } = withApp(load({ queue: [song('a'), song('b'), song('c')], phone: ['c', 'x'], saved: [song('x')] }));
+  assert.equal(ctx.mixNextTrack().id, 'b');
+  ctx.setOffline(true);
+  assert.equal(ctx.mixNextTrack(), null, 'not known yet');
+  await settle();
+  for (const id of ['c', 'x']) {
+    const next = ctx.mixNextTrack();
+    assert.equal(next.id, id);
+    ctx.playNextOffline();
+    assert.equal(ctx.state.currentTrack, next, 'the very object AutoMix measured');
+    await ctx.planOffline();
+  }
+  assert.deepEqual(played, ['c', 'x']);
 });

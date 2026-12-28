@@ -86,6 +86,8 @@ function usePhoneFile(song) {
 function queueAhead(max = 200) {
   const q = state.queue || [];
   const at = state.queueIndex;
+  // played to its end with repeat off: other saved songs come next, not the same queue once more
+  if (offline.down && state.repeatMode === 'off' && !state.myWaveActive && queueAtEnd()) return [];
   if (state.isShuffle) {
     const played = shuffleBag.queue === q ? shuffleBag.played : new Set();
     const first = shuffleBag.next.filter((t) => q.includes(t) && t !== q[at]);
@@ -140,8 +142,21 @@ async function planOffline() {
   const token = state.loadToken;
   try {
     const song = await chooseOffline();
-    if (run === offline.planRun && token === state.loadToken && offline.down) offline.plan = song ? { token, song } : null;
+    if (run !== offline.planRun || token !== state.loadToken || !offline.down) return;
+    if (song) {
+      usePhoneFile(song);
+      if (song.saved) song.track = queueEntryFor(song.track);
+    }
+    offline.plan = song ? { token, song } : null;
   } catch (e) {}
+}
+
+// the song that follows without a connection, once it is chosen; AutoMix prepares for this one, and the queue does not
+// end while there is one
+function offlineNextSong() {
+  const plan = offline.plan;
+  if (!offline.down || !plan || plan.token !== state.loadToken) return null;
+  return plan.song.saved || state.queue.includes(plan.song.track) ? plan.song : null;
 }
 
 function playOffline(song) {
@@ -179,9 +194,9 @@ function playOffline(song) {
 // Next without a connection. false: nothing for this module to do, the queue goes on as usual
 function playNextOffline() {
   if (!offline.down) return false;
-  const plan = offline.plan;
-  if (plan && plan.token === state.loadToken && (plan.song.saved || state.queue.includes(plan.song.track))) {
-    playOffline(plan.song);
+  const next = offlineNextSong();
+  if (next) {
+    playOffline(next);
     return true;
   }
   const token = state.loadToken;
@@ -249,7 +264,7 @@ function wireOffline() {
   window.addEventListener('online', () => probeConnection());
   window.addEventListener('eclipse:queue', () => { if (offline.down) planOffline(); else if (state.isPlaying) fetchAhead(); });
   el.nativeAudio.addEventListener('playing', () => {
-    if (offline.down) { planOffline(); probeConnection(); } else fetchAhead();
+    if (offline.down) { if (!offlineNextSong()) planOffline(); probeConnection(); } else fetchAhead(); // a seek keeps the choice
   });
   // a song that takes long to load: is the connection dead? Then the queue goes on with what is here
   window.addEventListener('eclipse:loading', () => {

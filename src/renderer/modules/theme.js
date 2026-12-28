@@ -1483,7 +1483,9 @@ function storedPerfMode() { const v = localStorage.getItem('eclipse_perf_mode');
 
 function applyPerfMode(on) {
   on = !!on || batterySaver;
+  const was = document.body.classList.contains('perf');
   document.body.classList.toggle('perf', on);
+  if (was !== on) window.dispatchEvent(new Event('eclipse:perf')); // a video on screen changes its size
   const isWavy = localStorage.getItem('eclipse_wavy_progress') !== 'false';
   document.body.classList.toggle('no-wavy', on ? true : !isWavy);
   syncBgVideoPlayback();

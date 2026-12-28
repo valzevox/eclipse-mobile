@@ -49,7 +49,7 @@
   const wifiOnly = () => read(KEY.wifi) !== '0';
   const metered = () => !!conn && (conn.saveData === true || conn.type === 'cellular');
   const supported = () => !!root.EclipseMvEngine && root.EclipseMvEngine.supported();
-  const height = () => Sync.heightFor({ want: read(KEY.height) || 'auto', type: conn && conn.type, memory: navigator.deviceMemory });
+  const height = () => Sync.heightFor({ want: read(KEY.height) || 'auto', type: conn && conn.type, memory: navigator.deviceMemory, perf: document.body.classList.contains('perf') });
   const get = async (path, params) => (await fetch(`${core().base()}${path}?${new URLSearchParams(params)}`)).json();
   const pickOf = (id) => s.list.find((v) => v.id === id) || null;
   // the recording that sounds: the official audio found for the song, else the song's own upload
@@ -410,6 +410,8 @@
   function init() {
     root.addEventListener('eclipse:track', (e) => onTrack(e.detail));
     document.addEventListener('visibilitychange', seen);
+    // Performance mode switched: another size, unless one was picked by hand
+    root.addEventListener('eclipse:perf', () => { if (s.want && s.id && !(Number(read(KEY.height)) > 0)) loadVideo(s.id); });
     const a = core().audio;
     if (a) ['play', 'pause', 'seeked', 'ratechange'].forEach((n) => a.addEventListener(n, step));
     onTrack(core().state.currentTrack);
