@@ -9094,6 +9094,14 @@ const server = http.createServer(guardHandler(async (req, res) => {
     return;
   }
 
+  // songs taken out of the list that are still on the phone: how many (GET), all back into the list (POST)
+  if (parsedUrl.pathname === '/api/library-removed') {
+    const count = req.method === 'POST' ? localLibrary.restore(libraryIndex) : localLibrary.removed(libraryIndex).length;
+    if (req.method === 'POST') saveLibraryIndex();
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ success: true, count }));
+  }
+
   // the song of the music service this file is; asked once, "none" is remembered for 30 days
   if (parsedUrl.pathname === '/api/local-match') {
     const id = String(parsedUrl.query.id || '');
@@ -9316,6 +9324,11 @@ const server = http.createServer(guardHandler(async (req, res) => {
     const allowOnline = parsedUrl.query.online !== '0';
     const duration = Number(parsedUrl.query.duration) || 0;
     const source = parsedUrl.query.source || '';
+    // a file on the phone: the lyrics of the song it was matched with, unless it has lyrics of its own
+    const file = hasOwn(libraryIndex, parsedUrl.query.id || '') ? libraryIndex[parsedUrl.query.id] : null;
+    if (file && file.match && ![customLyricsPathById(file.id), getCustomLyricsPath(title, artist)].some((p) => p && fs.existsSync(p))) {
+      return handleLyrics(req, res, file.match.title, file.match.artist || artist, allowOnline, duration, source, file.match.id, file.match.id);
+    }
     return handleLyrics(req, res, title, artist, allowOnline, duration, source, parsedUrl.query.id || '', parsedUrl.query.pid || '');
   }
 

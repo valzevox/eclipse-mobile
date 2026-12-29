@@ -818,6 +818,7 @@ One part|Lặp một đoạn
 {0} st|{0} nửa cung
 +{0} st|+{0} nửa cung
 Find songs|Tìm bài hát
+Bring back removed songs ({0})|Hiện lại bài đã xóa ({0})
 Found {0} songs on this phone|Tìm thấy {0} bài trong máy
 No new songs on this phone|Không có bài mới trong máy
 Could not read the phone's music|Không đọc được nhạc trong máy
@@ -1087,6 +1088,7 @@ Searched before|搜索过|搜尋過|以前の検索|이전 검색
 One part|循环片段|循環片段|一部分|한 부분
 {0} st|{0} 半音|{0} 半音|{0} 半音|{0} 반음
 +{0} st|+{0} 半音|+{0} 半音|+{0} 半音|+{0} 반음
+Bring back removed songs ({0})|恢复已移除的歌曲（{0}）|恢復已移除的歌曲（{0}）|削除した曲を戻す（{0}）|삭제한 노래 다시 표시 ({0})
 Find songs|查找歌曲|尋找歌曲|曲を探す|노래 찾기
 Found {0} songs on this phone|在本机找到 {0} 首歌曲|在本機找到 {0} 首歌曲|この端末で {0} 曲見つかりました|이 휴대폰에서 {0}곡을 찾았습니다
 No new songs on this phone|本机没有新歌曲|本機沒有新歌曲|この端末に新しい曲はありません|이 휴대폰에 새 노래가 없습니다

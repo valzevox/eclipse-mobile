@@ -18,6 +18,16 @@ function nameParts(rawName) {
   return { artist: name.slice(0, dash).trim() || 'Unknown artist', title: name.slice(dash + 3).trim() || name };
 }
 
+// Tags copied from the file's name ("02. MONO - Waiting For You (320kbps)") are read like one. Only when it is plain that
+// they were: the singer stands in the title too, or a track number or bit rate does and no singer is given
+function tidyTags(title, artist) {
+  const p = nameParts(title);
+  if (unknown(p.artist)) return { title, artist };
+  const copied = /^\d{1,3}[.\s-]+\S/.test(title) || /\b(?:128|192|256|320)\s?k(?:bps)?\b/i.test(title);
+  if (unknown(artist) ? copied : fold(p.artist) === fold(artist)) return { title: p.title, artist: unknown(artist) ? p.artist : artist };
+  return { title, artist };
+}
+
 // what the phone has now, put into the index. Songs that are gone stay known (a playlist may hold them) but unlisted
 function mergeFound(index, items) {
   let added = 0;
@@ -27,11 +37,11 @@ function mergeFound(index, items) {
     seen.add(it.id);
     const old = Object.prototype.hasOwnProperty.call(index, it.id) ? index[it.id] : null;
     if (old && old.file) continue; // added by hand before: that copy stays
-    if (old) { old.uri = it.uri; delete old.gone; if (!old.duration && it.duration) old.duration = it.duration; continue; }
+    if (old) { old.uri = it.uri; delete old.gone; if (!old.duration && it.duration) old.duration = it.duration; Object.assign(old, tidyTags(old.title, old.artist)); continue; }
     const byName = nameParts(it.name);
     index[it.id] = {
       id: it.id, uri: it.uri, ext: str(it.ext, 8),
-      title: str(it.title) || byName.title, artist: unknown(str(it.artist)) ? byName.artist : str(it.artist), album: str(it.album),
+      ...tidyTags(str(it.title) || byName.title, unknown(str(it.artist)) ? byName.artist : str(it.artist)), album: str(it.album),
       duration: Number(it.duration) || 0, addedAt: Number(it.addedAt) || Date.now(),
     };
     added++;
@@ -41,6 +51,8 @@ function mergeFound(index, items) {
 }
 
 const listed = (x) => !x.gone && !x.hidden;
+const removed = (index) => Object.values(index).filter((x) => x.hidden && !x.gone);
+const restore = (index) => removed(index).map((x) => delete x.hidden).length;
 
 // a match sent by the page (chosen by hand), checked
 function cleanMatch(m) {
@@ -78,4 +90,4 @@ async function findMatch(item, { search, parse, strict }) {
   return null;
 }
 
-module.exports = { nameParts, mergeFound, listed, cleanMatch, pickForFile, findMatch };
+module.exports = { nameParts, mergeFound, listed, removed, restore, cleanMatch, pickForFile, findMatch };

@@ -90,6 +90,18 @@ async function betterLyrics(title, artist, duration) {
   return lrc ? { syncedLyrics: lrc, plainLyrics: '', duration: length, unverified: !(duration > 0 && length > 0 && Math.abs(length - duration) <= 5) } : null;
 }
 
+// QQ answers with lyrics only to a request from its own site. fetch() may not set Referer on phones (the WebView drops it
+// without a word), so there the native plugin asks (mobile/bridge.js).
+async function askQq(url) {
+  if (typeof globalThis.__eclipseOpenPage !== 'function') return askJson(url, { headers: QQ });
+  try {
+    const r = await globalThis.__eclipseOpenPage(url, QQ, TIMEOUT_MS);
+    return r && r.status === 200 ? JSON.parse(r.text) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 const QQ = { 'User-Agent': UA, Referer: 'https://y.qq.com/' };
 const QQ_CREDIT = /^(?:词|曲|作词|作曲|编曲|制作人|混音|母带|和声|吉他|贝斯|鼓|录音|监制|出品|发行|Lyrics by|Composed by|Arranged by|Produced by|Written by)\s*[:：]/i;
 
@@ -106,10 +118,10 @@ function cleanQqLyric(raw, title) {
 
 async function qqMusic(title, artist, isSame) {
   if (!title) return null;
-  const found = await askJson(`https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg?format=json&key=${encodeURIComponent(`${title} ${artist || ''}`.trim())}`, { headers: QQ });
+  const found = await askQq(`https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg?format=json&key=${encodeURIComponent(`${title} ${artist || ''}`.trim())}`);
   const songs = (found && found.data && found.data.song && found.data.song.itemlist) || [];
   for (const s of songs.filter((x) => x && x.mid && isSame(title, artist, x.name, x.singer)).slice(0, 2)) {
-    const j = await askJson(`https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=${encodeURIComponent(s.mid)}&format=json&nobase64=1`, { headers: QQ });
+    const j = await askQq(`https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=${encodeURIComponent(s.mid)}&format=json&nobase64=1`);
     const lrc = cleanQqLyric(j && j.lyric, s.name);
     if (lrc.split('\n').length > 3) return { syncedLyrics: lrc, plainLyrics: '', duration: 0 };
   }
