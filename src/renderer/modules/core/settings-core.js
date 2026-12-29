@@ -243,6 +243,7 @@ function wireBtnVolumeMute() {
 }
 
 function wireQuerySelectorAll() {
+  wireAudioPage();
   document.querySelectorAll('.audio-tab').forEach((tab) => {
     tab.addEventListener('click', () => {
       document.querySelectorAll('.audio-tab').forEach((t) => t.classList.toggle('active', t === tab));
@@ -259,6 +260,7 @@ function wireQuerySelectorAll() {
     el.btnOpenSettings.addEventListener('click', () => {
       const tempoTab = document.querySelector('.audio-tab[data-audio-tab="tempo"]') || document.querySelector('.audio-tab');
       if (tempoTab) tempoTab.click();
+      showAudioTiles();
       if (el.audioSettingsModal) eclipseOpenModal(el.audioSettingsModal);
       refreshStacks();
     });

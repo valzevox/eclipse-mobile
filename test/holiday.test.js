@@ -63,7 +63,7 @@ test('flakes fall, sway inside the screen and come back at the top', () => {
 
 test('the switch is in Settings > Theme and the script is loaded', () => {
   const html = read('src', 'renderer', 'index.html');
-  const theme = html.slice(html.indexOf('class="settings-section" data-cat="theme"'), html.indexOf('class="settings-section" data-cat="tracks"'));
+  const theme = html.slice(html.indexOf('class="settings-section" data-cat="theme"'), html.indexOf('class="settings-section" data-cat="interface"'));
   assert.match(theme, /id="btn-holiday-theme"/);
   assert.match(html, /<script src="features\/holiday\.js">/);
   assert.match(read('src', 'renderer', 'ui', 'update-notifier.js'), /modalEl\.id = 'eclipse-update-modal'/);

@@ -270,7 +270,7 @@
     btn.className = 'settings-nav-btn';
     btn.dataset.cat = 'profiles';
     btn.innerHTML = `${ICON}<span data-i18n>Profiles</span>`;
-    nav.insertBefore(btn, nav.querySelector('[data-cat="sync"]') || nav.querySelector('[data-cat="storage"]') || nav.querySelector('[data-cat="about"]'));
+    nav.querySelector('[data-cat="integrations"]').after(btn);
     section = document.createElement('div');
     section.className = 'settings-section profile-section';
     section.dataset.cat = 'profiles';
