@@ -802,6 +802,7 @@ Artist not found|Không tìm thấy nghệ sĩ
 Playlist not found|Không tìm thấy danh sách phát
 SoundCloud sign-in expired. Connect again.|Phiên đăng nhập SoundCloud đã hết hạn. Hãy kết nối lại.
 Spotify sign-in expired. Connect again.|Phiên đăng nhập Spotify đã hết hạn. Hãy kết nối lại.
+Searched before|Đã tìm
 `;
 
   // simplified Chinese | traditional Chinese | Japanese | Korean
@@ -1041,6 +1042,7 @@ New|新|新|新着|신규
 Sleep|睡眠定时|睡眠定時|おやすみ|취침 타이머
 Sleep timer|睡眠定时|睡眠定時|スリープタイマー|취침 타이머
 No lyrics|暂无歌词|沒有歌詞|歌詞なし|가사 없음
+Searched before|搜索过|搜尋過|以前の検索|이전 검색
 `;
 
   // the short word | what the translator gets
@@ -1130,6 +1132,7 @@ Customize track art|Change the picture of this song
 Read|Read this text
 View|View this page
 Set up sync|Set up synchronization
+Searched before|Previously searched
 `;
 
   // names and sample text: the same in every language

@@ -4874,6 +4874,7 @@ function getFetchedLyricsPath(title, artist, source = '') {
 
 // raised when what decides whether saved lyrics belong to the song changes: older saved lyrics are looked up again
 const LYRICS_CACHE_VERSION = 3;
+const moreLyrics = require('./lyrics-more');
 
 // What YouTube Music credits a video with (artists, listed name), so lyrics and the official audio are looked up by
 // the real artist whatever the upload's title says. Answers kept; a failed lookup is asked again after 10 min.
@@ -5293,6 +5294,9 @@ async function handleLyrics(req, res, title, artist, allowOnline = true, duratio
       kugou: (t, a) => fetchKugouLyrics(t, a, duration),
       zingmp3: (t, a) => fetchZingMp3Lyrics(t, a),
       nhaccuatui: (t, a) => fetchNhaccuatuiLyrics(t, a),
+      betterlyrics: (t, a) => moreLyrics.betterLyrics(t, a, duration),
+      qqmusic: (t, a) => moreLyrics.qqMusic(t, a, isStrictLyricMatch),
+      ytmusic: () => moreLyrics.ytMusic(pid),
     };
 
     if (normSource === 'custom') {
@@ -5347,6 +5351,9 @@ async function handleLyrics(req, res, title, artist, allowOnline = true, duratio
         ['kugou', () => tryPairs((t, a) => fetchKugouLyrics(t, a, duration), pairs, duration, noteRejected('kugou'))],
         ['zingmp3', () => tryPairs((t, a) => fetchZingMp3Lyrics(t, a), pairs, duration, noteRejected('zingmp3'))],
         ['nhaccuatui', () => tryPairs((t, a) => fetchNhaccuatuiLyrics(t, a), pairs, duration, noteRejected('nhaccuatui'))],
+        ['betterlyrics', () => tryPairs((t, a) => moreLyrics.betterLyrics(t, a, duration), pairs.slice(0, 2), duration, noteRejected('betterlyrics'))],
+        ['qqmusic', () => tryPairs((t, a) => moreLyrics.qqMusic(t, a, isStrictLyricMatch), pairs.slice(0, 2), duration, noteRejected('qqmusic'))],
+        ['ytmusic', () => tryPairs(() => moreLyrics.ytMusic(pid), pairs.slice(0, 1), duration, noteRejected('ytmusic'))],
       ];
       const SOURCE_TIMEOUT_MS = 9000;
       const GRACE_MS = 1500;
