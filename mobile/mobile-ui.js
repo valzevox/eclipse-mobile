@@ -808,14 +808,6 @@
           <span data-i18n>Shuffle</span>
         </button>
       </div>
-
-      <div class="local-filter-chip" id="chip-filter-short">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="10"></circle>
-          <polyline points="12 6 12 12 16 14"></polyline>
-        </svg>
-        <span data-i18n>Hide &lt; 30s</span>
-      </div>
     `;
 
     const searchBox = document.getElementById('local-search-box');
@@ -825,13 +817,20 @@
       localView.appendChild(toolbar);
     }
 
+    // the list as it is shown (search included); -1: anywhere in it
+    const playLocal = (at) => {
+      const list = window.localSongsShown ? window.localSongsShown() : [];
+      if (!list.length) return;
+      const i = at < 0 ? Math.floor(Math.random() * list.length) : at;
+      window.EclipseCore.playTrack(list[i], list, i);
+    };
+
     // Bind Play All
     document.getElementById('btn-local-play-all')?.addEventListener('click', () => {
       if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Haptics) {
         window.Capacitor.Plugins.Haptics.impact({ style: 'medium' }).catch(() => {});
       }
-      const firstTrack = document.querySelector('#local-tracks-list .track-item');
-      if (firstTrack) firstTrack.click();
+      playLocal(0);
     });
 
     // Bind Shuffle
@@ -839,43 +838,9 @@
       if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Haptics) {
         window.Capacitor.Plugins.Haptics.impact({ style: 'medium' }).catch(() => {});
       }
-      const tracks = document.querySelectorAll('#local-tracks-list .track-item');
-      if (tracks.length > 0) {
-        const randIdx = Math.floor(Math.random() * tracks.length);
-        tracks[randIdx].click();
-      }
+      playLocal(-1);
     });
 
-    // Bind Filter < 30s
-    let hideShort = localStorage.getItem('eclipse_hide_short_tracks') === 'true';
-    const filterChip = document.getElementById('chip-filter-short');
-    if (filterChip) {
-      if (hideShort) filterChip.classList.add('active');
-      filterChip.addEventListener('click', () => {
-        if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Haptics) {
-          window.Capacitor.Plugins.Haptics.impact({ style: 'light' }).catch(() => {});
-        }
-        hideShort = !hideShort;
-        filterChip.classList.toggle('active', hideShort);
-        localStorage.setItem('eclipse_hide_short_tracks', hideShort ? 'true' : 'false');
-
-        // Apply filter to DOM list
-        const items = document.querySelectorAll('#local-tracks-list .track-item');
-        items.forEach(item => {
-          const durText = item.querySelector('.track-duration')?.textContent || '';
-          if (hideShort && durText) {
-            const parts = durText.split(':').map(Number);
-            if (parts.length === 2) {
-              const sec = parts[0] * 60 + parts[1];
-              if (sec < 30) item.style.display = 'none';
-              else item.style.display = '';
-            }
-          } else {
-            item.style.display = '';
-          }
-        });
-      });
-    }
   }
 
   window.injectLocalToolbar = injectLocalToolbar;

@@ -381,6 +381,52 @@ public class MediaControlsPlugin extends Plugin {
         if (call != null) call.resolve(songsState());
     }
 
+    // The songs on this phone, for My files. ask: true brings up the phone's question (its settings after two refusals).
+    @PluginMethod
+    public void phoneSongs(PluginCall call) {
+        if (songsAllowed()) { listPhoneSongs(call); return; }
+        if (Boolean.TRUE.equals(call.getBoolean("ask", false))) {
+            if (getPermissionState(songsAlias()) != PermissionState.DENIED) {
+                requestPermissionForAlias(songsAlias(), call, "phoneSongsAnswered");
+                return;
+            }
+            openSettings(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getContext().getPackageName(), null)), null);
+        }
+        call.resolve(new JSObject().put("allowed", false));
+    }
+
+    @PermissionCallback
+    private void phoneSongsAnswered(PluginCall call) {
+        if (call == null) return;
+        if (songsAllowed()) listPhoneSongs(call);
+        else call.resolve(new JSObject().put("allowed", false));
+    }
+
+    private void listPhoneSongs(PluginCall call) {
+        final Context ctx = getContext().getApplicationContext();
+        new Thread(() -> {
+            try {
+                call.resolve(new JSObject().put("allowed", true).put("songs", PhoneSongs.list(ctx)));
+            } catch (Throwable e) {
+                call.reject(String.valueOf(e.getMessage()));
+            }
+        }, "phone-songs").start();
+    }
+
+    // the picture inside a song's file, kept small in the app's own folder; no path when there is none
+    @PluginMethod
+    public void phoneSongCover(PluginCall call) {
+        final Context ctx = getContext().getApplicationContext();
+        final String uri = call.getString("uri", "");
+        final String id = call.getString("id", "");
+        new Thread(() -> {
+            JSObject r = new JSObject();
+            String path = PhoneSongs.cover(ctx, uri, id);
+            if (path != null) r.put("path", path);
+            call.resolve(r);
+        }, "phone-song-cover").start();
+    }
+
     private static String songsAlias() {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ? "songs" : "songsBefore13";
     }

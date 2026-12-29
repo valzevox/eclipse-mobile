@@ -306,6 +306,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (tryProxyFallback(state.loadToken, state.currentTrack)) return;
       if (retryFresh(state.loadToken, state.currentTrack)) return;
       updatePlayPauseButton(false, false);
+      if (playLocalOnline(state.loadToken, state.currentTrack)) return;
       if (skipUnplayable(state.loadToken, state.currentTrack)) return;
       if (state.currentTrack.platform === 'local') eclipseShowToast(Tm('File missing from library'));
       else eclipseShowToast(Tm('Could not play this song. Try again or skip.'), 'error');

@@ -184,9 +184,14 @@ if (aacPack) {
   }, true);
 }
 
+// a song played from where it is on the phone (mobile/phone-songs.js): the server names the file, the WebView opens it
+const phoneFile = (r) => (r.headers && r.headers['x-phone-file'] ? Capacitor.convertFileSrc(r.headers['x-phone-file']) : '');
+
 // Turns an app.js URL like http://127.0.0.1:38472/api/local-track?id=x into something the WebView can load.
 async function resolveLocalUrl(u) {
   const r = await call(u);
+  const own = phoneFile(r);
+  if (own) return own;
   if (r.file) return fileUrlFor(aacPack ? await aacPack.forPlaying(r.file) : r.file);
   throw new Error(`no file behind ${u} (${r.status})`);
 }
@@ -208,6 +213,7 @@ window.fetch = async (input, init = {}) => {
     await new Promise((res) => setTimeout(res, 1200));
     r = await call(url, init);
   }
+  if (phoneFile(r)) return pageFetch(phoneFile(r), { signal: init.signal, headers: init.headers });
   if (r.file) return pageFetch(await fileUrlFor(r.file));
   return new Response(r.status === 204 ? null : r.body, { status: r.status, headers: r.headers });
 };
@@ -305,6 +311,14 @@ if (Capacitor.getPlatform() === 'android') {
 
 ready = start();
 window.electronAPI = electronAPI({ ready, port: PORT, fs, fileUrlFor });
+if (Capacitor.isNativePlatform()) {
+  const { Filesystem, Directory } = require('@capacitor/filesystem');
+  window.EclipsePhoneSongs = require('./phone-songs').createPhoneSongs({
+    platform: Capacitor.getPlatform(),
+    plugin: { phoneSongs: (o) => Capacitor.nativePromise('MurielMedia', 'phoneSongs', o), phoneSongCover: (o) => Capacitor.nativePromise('MurielMedia', 'phoneSongCover', o) },
+    Filesystem, Directory, sha1: require('crypto')._sha1, convert: (u) => Capacitor.convertFileSrc(u),
+  });
+}
 require('./ios-audio-effects')();
 require('./live-activity')();
 require('./media-controls')();

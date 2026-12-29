@@ -817,6 +817,22 @@ Searched before|Đã tìm
 One part|Lặp một đoạn
 {0} st|{0} nửa cung
 +{0} st|+{0} nửa cung
+Find songs|Tìm bài hát
+Found {0} songs on this phone|Tìm thấy {0} bài trong máy
+No new songs on this phone|Không có bài mới trong máy
+Could not read the phone's music|Không đọc được nhạc trong máy
+Put songs into the Eclipse folder in the Files app and they show up here|Bỏ nhạc vào thư mục Eclipse trong ứng dụng Tệp, bài hát sẽ hiện ở đây
+Eclipse finds the songs on this phone by itself once it may read music. They stay where they are.|Cho phép đọc nhạc thì Eclipse tự tìm bài hát trong máy. Tệp vẫn nằm nguyên chỗ cũ.
+The file could not be played, so it plays online|Tệp không phát được nên đang phát bản trực tuyến
+Matched with "{0}"|Đã ghép với "{0}"
+No song is matched with this file|Tệp này không ghép với bài nào
+Change the matched song|Đổi bài được ghép
+Choose the matching song|Chọn bài khớp với tệp
+Which song is this file?|Tệp này là bài nào?
+Its cover, moving background and music video come from the song you choose. The sound stays your file.|Ảnh bìa, nền động và MV lấy theo bài bạn chọn. Tiếng vẫn là tệp của bạn.
+None of these|Không phải bài nào ở đây
+Searching…|Đang tìm…
+No songs found|Không tìm thấy bài nào
 `;
 
   // simplified Chinese | traditional Chinese | Japanese | Korean
@@ -1071,6 +1087,13 @@ Searched before|搜索过|搜尋過|以前の検索|이전 검색
 One part|循环片段|循環片段|一部分|한 부분
 {0} st|{0} 半音|{0} 半音|{0} 半音|{0} 반음
 +{0} st|+{0} 半音|+{0} 半音|+{0} 半音|+{0} 반음
+Find songs|查找歌曲|尋找歌曲|曲を探す|노래 찾기
+Found {0} songs on this phone|在本机找到 {0} 首歌曲|在本機找到 {0} 首歌曲|この端末で {0} 曲見つかりました|이 휴대폰에서 {0}곡을 찾았습니다
+No new songs on this phone|本机没有新歌曲|本機沒有新歌曲|この端末に新しい曲はありません|이 휴대폰에 새 노래가 없습니다
+Change the matched song|更换匹配的歌曲|更換配對的歌曲|対応する曲を変更|연결된 노래 변경
+Choose the matching song|选择匹配的歌曲|選擇配對的歌曲|対応する曲を選ぶ|맞는 노래 선택
+Which song is this file?|这个文件是哪首歌？|這個檔案是哪首歌？|このファイルはどの曲ですか？|이 파일은 어떤 노래인가요?
+None of these|都不是|都不是|どれでもない|해당 없음
 `;
 
   // the short word | what the translator gets
@@ -1168,6 +1191,7 @@ Searched before|Previously searched
 One part|One part of the song
 {0} st|{0} semitones
 +{0} st|+{0} semitones
+Find songs|Look for songs
 `;
 
   // names and sample text: the same in every language
