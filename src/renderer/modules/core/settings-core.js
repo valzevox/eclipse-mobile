@@ -244,6 +244,7 @@ function wireBtnVolumeMute() {
 
 function wireQuerySelectorAll() {
   wireAudioPage();
+  wireLocalSongs();
   document.querySelectorAll('.audio-tab').forEach((tab) => {
     tab.addEventListener('click', () => {
       document.querySelectorAll('.audio-tab').forEach((t) => t.classList.toggle('active', t === tab));

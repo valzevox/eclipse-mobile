@@ -1726,7 +1726,7 @@ function switchView(viewName) {
         } else if (viewName === 'local') {
           if (el.viewLocal) el.viewLocal.classList.add('active');
           if (el.navLocal) el.navLocal.classList.add('active');
-          renderLocalView();
+          renderLocalView().then(() => scanPhoneSongs()).then(() => fillLocalSongs());
         } else if (viewName === 'history') {
           if (el.viewHistory) el.viewHistory.classList.add('active');
           if (el.navHistory) el.navHistory.classList.add('active');

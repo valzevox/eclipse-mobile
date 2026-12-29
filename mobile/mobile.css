@@ -1816,3 +1816,26 @@ html.is-mobile .audio-tab .audio-tab-state { display: none; }
 @media (max-width: 760px) {
   html.is-mobile #view-settings:not(.settings-at-list):not(.settings-searching) :is(.section-title, #settings-search-box) { display: none; }
 }
+
+/* ---------- My files: songs found on the phone ---------- */
+html.is-mobile .local-finder:not([hidden]) { display: flex; align-items: center; gap: 14px; margin: 4px 0 14px; padding: 14px 16px; border-radius: 20px; background: var(--md-sys-color-surface-container); font-size: calc(13px * var(--font-scale, 1)); line-height: 1.45; color: var(--md-sys-color-on-surface-variant); }
+html.is-mobile .local-finder > span { flex: 1; min-width: 0; }
+html.is-mobile .local-finder .btn-pill-primary { flex: none; min-height: 44px; }
+html.is-mobile .local-finder .btn-pill-primary[hidden] { display: none; }
+.local-match-card { display: flex; flex-direction: column; gap: 12px; width: min(440px, calc(100vw - 24px)); max-height: 82vh; }
+.local-match-card p { margin: 0; line-height: 1.45; }
+.local-match-card form { margin: 0; }
+.local-match-card input { width: 100%; height: 46px; padding: 0 16px; border: 0; border-radius: 23px; box-sizing: border-box; font: inherit; background: var(--md-sys-color-surface-container-highest); color: var(--md-sys-color-on-surface); }
+.local-match-list { flex: 1 1 auto; min-height: 180px; overflow-x: hidden; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.local-match-row { display: flex; align-items: center; gap: 12px; flex: none; min-height: 60px; padding: 6px 10px; border: 0; border-radius: 14px; background: none; color: var(--md-sys-color-on-surface); font: inherit; text-align: left; }
+.local-match-row.chosen { background: rgba(var(--ink-rgb), .1); }
+.local-match-row img { width: 46px; height: 46px; border-radius: 10px; object-fit: cover; flex: none; }
+.local-match-names { flex: 1; min-width: 0; }
+.local-match-names > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.local-match-names b { font-weight: 500; font-size: calc(14px * var(--font-scale, 1)); }
+.local-match-names small, .local-match-time { font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-on-surface-variant); }
+.local-match-card > .btn-outline-pill { min-height: 44px; }
+/* nothing there yet: only the ways to add songs */
+html.is-mobile .local-empty :is(#local-folder-toolbar, #local-search-box, #btn-add-local-files) { display: none; }
+html.is-mobile .btn-row-remove-local { display: none; }
+html.is-mobile .local-match-row img, html.is-mobile #local-tracks-list .track-row-thumb { background: rgba(var(--ink-rgb), .08); }

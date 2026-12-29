@@ -3,6 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- Google's cover servers answer 429 to pictures asked for with this page's address -->
+  <meta name="referrer" content="no-referrer">
   <title>Eclipse</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -470,6 +472,10 @@
               Add files
             </button>
           </div>
+        </div>
+        <div class="local-finder" id="local-finder" hidden>
+          <span id="local-finder-text"></span>
+          <button class="btn-pill-primary" id="btn-local-finder" type="button" data-i18n>Find songs</button>
         </div>
         <div class="view-search-box" id="local-search-box">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.5" y2="16.5"></line></svg>
@@ -3285,6 +3291,19 @@
     </div>
   </div>
 
+  <div class="modal-backdrop hidden" id="local-match-modal">
+    <div class="dialog-card local-match-card">
+      <div class="dialog-header">
+        <h3 data-i18n>Which song is this file?</h3>
+        <button class="btn-icon-pill" id="btn-close-local-match" title="Close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+      </div>
+      <p class="setting-hint" data-i18n>Its cover, moving background and music video come from the song you choose. The sound stays your file.</p>
+      <form id="local-match-form"><input type="search" id="local-match-input" enterkeyhint="search" autocomplete="off" data-no-i18n></form>
+      <div class="local-match-list" id="local-match-list"></div>
+      <button class="btn-outline-pill" id="btn-local-match-none" type="button" data-i18n>None of these</button>
+    </div>
+  </div>
+
   <div class="modal-backdrop hidden" id="add-to-playlist-modal">
     <div class="dialog-card" style="width: 440px; max-width: min(440px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 14px;">
       <div class="dialog-header" style="display: flex; justify-content: space-between; align-items: center;">
@@ -3943,6 +3962,7 @@
   <script src="modules/eq-editor.js"></script>
   <script src="modules/fx-ui.js"></script>
   <script src="modules/audio-page.js"></script>
+  <script src="modules/local-songs.js"></script>
   <script src="modules/settings-ui.js"></script>
   <script src="modules/home.js"></script>
   <script src="modules/library.js"></script>
