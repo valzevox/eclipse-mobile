@@ -261,7 +261,7 @@ async function loadSyncedLyrics(title, artist, token, options) {
     measureLyricsLeadIn(state.currentTrack);
     if (options && options.engineName) {
       // name the source that really answered: with LRCLIB picked, the others are asked too when it has nothing
-      const realSrc = { lrclib: 'LRCLIB', synclrc: 'SyncLRC', zingmp3: 'Zing MP3', nhaccuatui: 'NhacCuaTui', genius: 'Genius', musixmatch: 'Musixmatch', netease: 'NetEase', kugou: 'KuGou', cache: T('this phone') }[data.source];
+      const realSrc = { lrclib: 'LRCLIB', synclrc: 'SyncLRC', zingmp3: 'Zing MP3', nhaccuatui: 'NhacCuaTui', genius: 'Genius', musixmatch: 'Musixmatch', netease: 'NetEase', kugou: 'KuGou', betterlyrics: 'Better Lyrics', qqmusic: 'QQ Music', ytmusic: 'YouTube Music', cache: T('this phone') }[data.source];
       eclipseShowToast(realSrc && realSrc !== options.engineName ? Tm('Lyrics found from {0} (really from {1})', options.engineName, realSrc) : Tm('Lyrics found from {0}', options.engineName), 'success');
     }
     const hasSyncTimes = parsed.some(p => p.time >= 0);
@@ -476,7 +476,7 @@ function updateLyricsTranslationUI() {
   const curProv = lyricsSourcePref();
   const pill = el.lyricsProviderPill || document.getElementById('lyrics-provider-pill');
   if (pill) {
-    const provLabels = { custom: 'Custom', lrclib: 'LRCLIB', synclrc: 'SyncLRC', zingmp3: 'Zing MP3', nhaccuatui: 'NhacCuaTui', genius: 'Genius', musixmatch: 'Musixmatch', netease: 'NetEase', kugou: 'KuGou' };
+    const provLabels = { custom: 'Custom', lrclib: 'LRCLIB', synclrc: 'SyncLRC', zingmp3: 'Zing MP3', nhaccuatui: 'NhacCuaTui', genius: 'Genius', musixmatch: 'Musixmatch', netease: 'NetEase', kugou: 'KuGou', betterlyrics: 'Better Lyrics', qqmusic: 'QQ Music', ytmusic: 'YouTube Music' };
     pill.textContent = provLabels[curProv] || curProv.toUpperCase();
   }
 }

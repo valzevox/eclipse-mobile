@@ -30,7 +30,7 @@
   const MAX_LEN = 500;
   // names that stay as they are in every language
   const KEEP = new Set(['eclipse', 'encore', 'youtube', 'youtube music', 'soundcloud', 'spotify', 'apple music', 'deezer', 'itunes',
-    'last.fm', 'lrclib', 'synclrc', 'zing mp3', 'nhaccuatui', 'kugou', 'musixmatch', 'genius', 'netease', 'google sans', 'sf pro', 'peerjs', 'yt-dlp', 'ffmpeg', 'github',
+    'last.fm', 'lrclib', 'synclrc', 'zing mp3', 'nhaccuatui', 'kugou', 'better lyrics', 'qq music', 'youtube music', 'musixmatch', 'genius', 'netease', 'google sans', 'sf pro', 'peerjs', 'yt-dlp', 'ffmpeg', 'github',
     'android', 'ios', 'iphone', 'windows', 'macos', 'linux', 'electron', 'material 3', 'material you', 'riff', 'eclipse encore',
     'rootscripts', 'cloverscripts', 'ctrl', 'shift', 'alt', 'esc', 'cmd', 'tab', 'enter']);
   // words the translator gets wrong ("Block artist" -> "Khối nghệ sĩ"): these win over its answer
