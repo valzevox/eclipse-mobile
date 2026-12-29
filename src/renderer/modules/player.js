@@ -2223,7 +2223,7 @@ function applyGlass() {
 }
 
 // the English of the names in the settings list, for headings that must follow the language
-const SETTINGS_CATS = { interface: 'Interface', theme: 'Theme', tracks: 'Tracks', integrations: 'Integrations', storage: 'Storage', advanced: 'Advanced', plugins: 'Plugins', about: 'About' };
+const SETTINGS_CATS = { integrations: 'Accounts & import', tracks: 'Playback', lyrics: 'Lyrics', video: 'Video & Canvas', theme: 'Colors & background', interface: 'Screen & language', storage: 'Downloads & storage', performance: 'Performance', advanced: 'Advanced', plugins: 'Plugins', about: 'About' };
 
 function settingsCatLabel(cat) {
   const b = document.querySelector(`#settings-nav .settings-nav-btn[data-cat="${cat}"] span`);

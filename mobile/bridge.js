@@ -271,6 +271,7 @@ if (Capacitor.getPlatform() === 'android') {
     if (window.EclipseEncore && document.querySelector('.encore')) { window.EclipseEncore.close(); return; }
     const modal = [...document.querySelectorAll('.modal-backdrop')].reverse().find((m) => visible(m) && m.classList.contains('visible'));
     if (modal) {
+      if (modal.id === 'audio-settings-modal' && window.audioPageBack && window.audioPageBack()) return;
       const closeBtn = modal.querySelector('[id^="btn-close"], [id^="btn-cancel"], .modal-close');
       if (closeBtn) closeBtn.click(); else modal.click();
       return;

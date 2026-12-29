@@ -802,7 +802,21 @@ Artist not found|Không tìm thấy nghệ sĩ
 Playlist not found|Không tìm thấy danh sách phát
 SoundCloud sign-in expired. Connect again.|Phiên đăng nhập SoundCloud đã hết hạn. Hãy kết nối lại.
 Spotify sign-in expired. Connect again.|Phiên đăng nhập Spotify đã hết hạn. Hãy kết nối lại.
+Accounts & import|Tài khoản & nhập nhạc
+Video & Canvas|Video & nền động
+Colors & background|Màu sắc & nền
+Screen & language|Màn hình & ngôn ngữ
+Downloads & storage|Tải về & bộ nhớ
+You|Của bạn
+Look|Giao diện
+This phone|Máy này
+Between songs|Giữa hai bài
+Outside the app|Khi rời ứng dụng
 Searched before|Đã tìm
+{0} on|Đang bật {0}
+One part|Lặp một đoạn
+{0} st|{0} nửa cung
++{0} st|+{0} nửa cung
 `;
 
   // simplified Chinese | traditional Chinese | Japanese | Korean
@@ -1042,7 +1056,21 @@ New|新|新|新着|신규
 Sleep|睡眠定时|睡眠定時|おやすみ|취침 타이머
 Sleep timer|睡眠定时|睡眠定時|スリープタイマー|취침 타이머
 No lyrics|暂无歌词|沒有歌詞|歌詞なし|가사 없음
+Accounts & import|账号与导入|帳號與匯入|アカウントと取り込み|계정 및 가져오기
+Video & Canvas|视频与动态背景|影片與動態背景|動画と動く背景|동영상 및 배경
+Colors & background|颜色与背景|顏色與背景|色と背景|색상 및 배경
+Screen & language|屏幕与语言|螢幕與語言|画面と言語|화면 및 언어
+Downloads & storage|下载与存储|下載與儲存|ダウンロードと保存|다운로드 및 저장공간
+You|你的|你的|あなた|내 정보
+Look|外观|外觀|見た目|모양
+This phone|本机|本機|この端末|이 휴대폰
+Between songs|歌曲之间|歌曲之間|曲と曲の間|곡 사이
+Outside the app|离开应用时|離開 App 時|アプリの外|앱 밖에서
 Searched before|搜索过|搜尋過|以前の検索|이전 검색
+{0} on|已开启 {0} 项|已開啟 {0} 項|{0} 件オン|{0}개 켜짐
+One part|循环片段|循環片段|一部分|한 부분
+{0} st|{0} 半音|{0} 半音|{0} 半音|{0} 반음
++{0} st|+{0} 半音|+{0} 半音|+{0} 半音|+{0} 반음
 `;
 
   // the short word | what the translator gets
@@ -1132,7 +1160,14 @@ Customize track art|Change the picture of this song
 Read|Read this text
 View|View this page
 Set up sync|Set up synchronization
+You|Your account
+Look|Appearance
+Outside the app|When the app is not open
 Searched before|Previously searched
+{0} on|{0} switched on
+One part|One part of the song
+{0} st|{0} semitones
++{0} st|+{0} semitones
 `;
 
   // names and sample text: the same in every language
