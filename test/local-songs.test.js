@@ -42,6 +42,22 @@ test('names of files are read as artist and title', () => {
   assert.equal(L.nameParts('1999').title, '1999');
 });
 
+test('tags copied from a file name are tidied, real titles are left alone', () => {
+  const add = (o) => { const x = {}; L.mergeFound(x, [{ id: 'local_aaaaaaaaaaaa', uri: 'content://media/1', name: 'f', ...o }]); const { title, artist } = x.local_aaaaaaaaaaaa; return [title, artist]; };
+  assert.deepEqual(add({ title: '02. MONO - Waiting For You (320kbps)', artist: 'MONO' }), ['Waiting For You', 'MONO']);
+  assert.deepEqual(add({ title: '02. MONO - Waiting For You', artist: '<unknown>'.replace(/[<>]/g, '') }), ['Waiting For You', 'MONO']);
+  assert.deepEqual(add({ title: 'Love Me - Remix', artist: 'Ann' }), ['Love Me - Remix', 'Ann']);
+  assert.deepEqual(add({ title: 'Love Me - Remix', artist: 'Unknown artist' }), ['Love Me - Remix', 'Unknown artist']);
+  assert.deepEqual(add({ title: '24K Magic', artist: 'Bruno Mars' }), ['24K Magic', 'Bruno Mars']);
+});
+
+test('removed songs come back only when asked, and only those still on the phone', () => {
+  const x = { a: { hidden: true }, b: { hidden: true, gone: true }, c: {} };
+  assert.equal(L.removed(x).length, 1);
+  assert.equal(L.restore(x), 1);
+  assert.deepEqual([L.listed(x.a), x.b.hidden, L.removed(x).length], [true, true, 0]);
+});
+
 test('gone songs leave the list and come back; hidden ones stay hidden; added files are left alone', () => {
   const item = (n, o) => ({ id: 'local_' + String(n).repeat(12), uri: `content://media/external/audio/media/${n}`, name: `A - S${n}`, duration: 200, ...o });
   const index = { local_999999999999: { id: 'local_999999999999', file: 'local_999999999999.mp3' } };

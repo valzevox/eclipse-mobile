@@ -41,3 +41,16 @@ test('YouTube Music: with times it is synced, without them plain; nothing withou
   assert.equal(timed.syncedLyrics, '[00:01.50]A');
   assert.equal(await more.ytMusic(''), null);
 });
+
+test('QQ Music on phones goes past fetch, which cannot send Referer there', async () => {
+  const asked = [];
+  globalThis.__eclipseOpenPage = async (url, headers) => {
+    asked.push(headers.Referer);
+    return { status: 200, text: JSON.stringify(url.includes('smartbox') ? { data: { song: { itemlist: [{ mid: 'm', name: 'Song', singer: 'Artist' }] } } } : { lyric: '[00:10.00]One\n[00:12.00]Two\n[00:14.00]Three\n[00:16.00]Four' }) };
+  };
+  try {
+    const r = await withFetch(() => { throw new Error('fetch was used'); }, () => more.qqMusic('Song', 'Artist', () => true));
+    assert.equal(r.syncedLyrics.split('\n').length, 4);
+    assert.deepEqual(asked, ['https://y.qq.com/', 'https://y.qq.com/']);
+  } finally { delete globalThis.__eclipseOpenPage; }
+});

@@ -50,6 +50,7 @@ function paintLocalFinder() {
   const card = document.getElementById('local-finder');
   document.getElementById('view-local').classList.toggle('local-empty', !(state.localTracks || []).length);
   const phone = window.EclipsePhoneSongs;
+  paintLocalRestore();
   if (!card || !phone) return;
   const ios = phone.platform === 'ios';
   card.hidden = ios ? !!(state.localTracks || []).length : localSongsAllowed;
@@ -57,6 +58,28 @@ function paintLocalFinder() {
     ? 'Put songs into the Eclipse folder in the Files app and they show up here'
     : 'Eclipse finds the songs on this phone by itself once it may read music. They stay where they are.');
   document.getElementById('btn-local-finder').hidden = ios;
+}
+
+// songs taken out of the list whose files are still on the phone can come back
+async function paintLocalRestore() {
+  const b = document.getElementById('btn-local-restore');
+  if (!b || !window.EclipsePhoneSongs) return;
+  const { count = 0 } = await localApi('/api/library-removed').catch(() => ({}));
+  b.hidden = !count;
+  if (count) I18N.text(b, 'Bring back removed songs ({0})', count);
+}
+
+async function restoreLocalSongs() {
+  await localApi('/api/library-removed', {});
+  await renderLocalView(true);
+  fillLocalSongs();
+}
+
+// the lyrics are those of the matched song, and that is known only now
+function localLyricsAgain(t, always) {
+  const now = state.currentTrack;
+  if (!now || now.platform !== 'local' || now.id !== t.id || state.isCustomLyrics) return;
+  if (always || !(state.syncedLyrics || []).length) loadSyncedLyrics(now.title, now.artist, state.loadToken);
 }
 
 function localTrackChanged(id, change) {
@@ -71,6 +94,7 @@ async function askLocalMatch(t) {
   if (!j.success) return null;
   const known = (state.localTracks || []).find((x) => x.id === t.id) || t;
   localTrackChanged(t.id, { matchAsked: true, ...(j.match ? { match: j.match, thumbnail: known.thumbnail || j.match.thumbnail } : {}) });
+  if (j.match) localLyricsAgain(t);
   return j.match;
 }
 
@@ -144,6 +168,7 @@ async function chooseLocalMatch(track) {
     eclipseCloseModal(modal);
     await localApi('/api/library-update', { id: track.id, match });
     localTrackChanged(track.id, { match: match || undefined, matchAsked: true });
+    localLyricsAgain(track, true);
     if (state.currentView === 'local') renderLocalView(true);
     eclipseShowToast(match ? Tm('Matched with "{0}"', match.title) : Tm('No song is matched with this file'), 'success');
   };
@@ -184,6 +209,7 @@ function wireLocalSongs() {
   const find = document.getElementById('btn-local-finder');
   if (find) find.addEventListener('click', () => scanPhoneSongs({ ask: true }));
   if (!window.EclipsePhoneSongs) return;
+  document.getElementById('btn-local-restore').addEventListener('click', () => restoreLocalSongs().catch((e) => console.warn('removed songs', e)));
   window.addEventListener('eclipse:track', (e) => localSongStarted(e.detail));
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { scanPhoneSongs(); if (state.currentView === 'local') fillLocalSongs(); } });
   setTimeout(() => scanPhoneSongs(), 6000);

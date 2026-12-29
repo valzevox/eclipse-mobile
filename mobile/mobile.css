@@ -1839,3 +1839,4 @@ html.is-mobile .local-finder .btn-pill-primary[hidden] { display: none; }
 html.is-mobile .local-empty :is(#local-folder-toolbar, #local-search-box, #btn-add-local-files) { display: none; }
 html.is-mobile .btn-row-remove-local { display: none; }
 html.is-mobile .local-match-row img, html.is-mobile #local-tracks-list .track-row-thumb { background: rgba(var(--ink-rgb), .08); }
+html.is-mobile .local-restore:not([hidden]) { display: flex; align-items: center; justify-content: center; min-height: 44px; margin: 14px auto; }
