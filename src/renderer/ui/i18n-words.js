@@ -592,7 +592,7 @@ Sets interface opacity to {0}% when you add a background. You can change it afte
 Apply intensity to background|Áp dụng độ đậm màu cho nền
 Tint background and surface panels with the accent color and intensity|Nhuộm nền và các bảng theo màu nhấn và độ đậm
 Transparency|Độ trong suốt
-Falling snow, string lights and a winter sky. Turns on by itself from December {0} to January {1}. The snow rests in performance mode and with Reduce motion|Tuyết rơi, dây đèn và bầu trời mùa đông. Tự bật từ {0} tháng 12 đến {1} tháng 1. Tuyết ngừng ở chế độ hiệu suất và khi bật Giảm chuyển động
+Falling blossoms, lanterns and a warm red sky. Turns on by itself {0} days before the Lunar New Year and off {1} days after it. The blossoms rest in performance mode and with Reduce motion|Hoa mai hoa đào rơi, đèn lồng và bầu trời đỏ ấm. Tự bật trước Tết {0} ngày và tự tắt sau mùng một {1} ngày. Hoa ngừng rơi ở chế độ hiệu suất và khi bật Giảm chuyển động
 Moving background|Nền chuyển động
 Canvas|Nền video (Canvas)
 Canvas videos on Wi-Fi only|Nền video chỉ khi có Wi-Fi
@@ -728,7 +728,8 @@ Amber|Hổ phách
 Red|Đỏ
 Pink|Hồng
 Gray|Xám
-Christmas theme|Chủ đề Giáng sinh
+Lunar New Year theme|Giao diện Tết
+The Lunar New Year theme is on|Giao diện Tết đang bật
 Fullscreen karaoke|Karaoke toàn màn hình
 Loop|Lặp
 Start: half a second later|Bắt đầu: muộn hơn nửa giây
@@ -851,6 +852,8 @@ Next|下一首|下一首|次の曲|다음 곡
 Next / Previous|下一首 / 上一首|下一首 / 上一首|次の曲 / 前の曲|다음 곡 / 이전 곡
 Up next|接下来播放|接下來播放|次に再生|다음 곡
 Playback|播放|播放|再生|재생
+Lunar New Year theme|春节主题|春節主題|旧正月テーマ|설날 테마
+The Lunar New Year theme is on|春节主题已开启|春節主題已開啟|旧正月テーマがオンです|설날 테마가 켜져 있습니다
 Shuffle play|随机播放|隨機播放|シャッフル再生|셔플 재생
 Recently played|最近播放|最近播放|最近再生した曲|최근 재생한 곡
 Most played|播放最多|最常播放|再生回数順|가장 많이 재생
