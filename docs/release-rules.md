@@ -66,3 +66,9 @@
 9. **Feature PR Isolation & Migration Gates** — `SUPPORTED`
    - Feature PRs must NOT modify: `update-notifier.js`, `.github/workflows/release.yml`, `.github/validate-release-tag.js`, Android `applicationId`/signing config, `MediaControlsPlugin.startUpdate` / `installApk`, or `backup-core.js` credential exclusions unless explicitly authorized for a release-hardening PR.
    - Signing key cutover (`com.valzevox.eclipsemobile` old signer vs new signer) and package ID migration (legacy `com.spotify.music` vs Universal `com.valzevox.eclipsemobile`) are independent release gates and must both pass owner sign-off, security remediation (**P0/P1**), and real-device migration QA before publishing a stable release.
+
+10. **Branches: only `dev` and `main` stay**
+   - Every change starts on a branch of its own, made from the newest `dev` (`feat/...`, `fix/...`, `docs/...`).
+   - Test it there. Only when it works, open a pull request into `dev`; merge it when CI is green and there are no conflicts.
+   - Delete the branch right after the merge. Before deleting, check that `git rev-list --count origin/dev..origin/<branch>` is `0`; a branch that still has commits of its own is not deleted.
+   - `main` gets changes only from `dev`: when `dev` holds everything for a release and has been tested as a whole, open one pull request `dev` -> `main`. A person other than its author approves it; merge with a merge commit, never squash.
