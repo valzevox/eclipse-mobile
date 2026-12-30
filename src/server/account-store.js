@@ -7,7 +7,7 @@
 // overwrites; removing it takes it off this profile only (the session is dropped once no profile has it).
 // A file from before is moved in: one account (the session itself), or accounts without profiles, go to 'default'.
 // File access and encryption are injected: opts = { read() -> string|null, write(string), remove(), encrypt(plain) -> obj,
-// decrypt(obj) -> plain|null, legacyRead() -> string|null, legacyRemove(), valid(account) -> bool }
+// decrypt(obj) -> plain|null, outdated(obj) -> bool (optional), legacyRead() -> string|null, legacyRemove(), valid(account) -> bool }
 
 const FIRST_PROFILE = 'default';
 
@@ -32,12 +32,15 @@ class AccountStore {
   load() {
     if (this.loaded) return this;
     this.loaded = true;
-    const saved = this._parse(this.opts.read());
+    const raw = this.opts.read();
+    const saved = this._parse(raw);
     if (saved && Array.isArray(saved.accounts)) {
       const accounts = saved.accounts.filter((a) => a && a.id && this.opts.valid(a))
         .map((a) => ({ ...a, profiles: Array.isArray(a.profiles) && a.profiles.length ? a.profiles.map(String) : [FIRST_PROFILE] }));
       const active = saved.active && typeof saved.active === 'object' ? { ...saved.active } : (saved.active ? { [FIRST_PROFILE]: String(saved.active) } : {});
       this.data = { active, accounts };
+      // written before phones could encrypt: again, now encrypted (if that fails the old file stays)
+      if (this.opts.outdated && this.opts.outdated(JSON.parse(raw))) this.save();
     } else if (this.opts.legacyRead) {
       const old = this._parse(this.opts.legacyRead());
       if (old && this.opts.valid(old)) {

@@ -34,18 +34,18 @@ function load(answers = {}) {
 }
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
-test('words and songs are kept newest first, each once, at most 20', () => {
+test('words and songs are kept newest first, each once, at most 50', () => {
   const c = load();
   c.rememberSearch('  Sơn   Tùng ');
   c.rememberSearch({ id: 'abc', title: 'Lạc Trôi', artist: 'Sơn Tùng', platform: 'youtube', streamUrl: 'https://x', _audio: {} });
   c.rememberSearch('sơn tùng');
   assert.deepEqual(plain(c.recentSearches()), [{ q: 'sơn tùng' }, { track: { id: 'abc', title: 'Lạc Trôi', artist: 'Sơn Tùng', platform: 'youtube' } }]);
-  for (let i = 0; i < 30; i++) c.rememberSearch(`word ${i}`);
-  assert.equal(c.recentSearches().length, 20);
-  assert.equal(c.recentSearches()[0].q, 'word 29');
+  for (let i = 0; i < 60; i++) c.rememberSearch(`word ${i}`);
+  assert.equal(c.recentSearches().length, 50);
+  assert.equal(c.recentSearches()[0].q, 'word 59');
   c.rememberSearch('   ');
   c.rememberSearch({ title: 'no id' });
-  assert.equal(c.recentSearches()[0].q, 'word 29');
+  assert.equal(c.recentSearches()[0].q, 'word 59');
 });
 
 test('a chart song that got its video id later is still the same entry', () => {

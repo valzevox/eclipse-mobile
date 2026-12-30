@@ -299,7 +299,8 @@
     const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const inline = (s) => esc(s)
       .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-      .replace(/`([^`]+)`/g, '<code style="background:rgba(var(--ink-rgb,255,255,255),0.1);padding:2px 6px;border-radius:5px;font-size:0.92em;font-family:monospace;">$1</code>');
+      .replace(/`([^`]+)`/g, '<code style="background:rgba(var(--ink-rgb,255,255,255),0.1);padding:2px 6px;border-radius:5px;font-size:0.92em;font-family:monospace;">$1</code>')
+      .replace(/(?:\[([^\]]+)\]\()?(https:\/\/[^\s<>"')]+)\)?/g, (all, name, url) => '<a href="#" data-url="' + url + '" style="color:var(--md-sys-color-primary,#B69DF8);word-break:break-word;">' + (name || url) + '</a>');
 
     const lines = String(md).split(/\r?\n/);
     let out = '';
@@ -539,6 +540,12 @@
     html += '</div></div>';
     modalEl.innerHTML = html;
     document.body.appendChild(modalEl);
+    modalEl.addEventListener('click', (e) => {
+      const a = e.target.closest && e.target.closest('a[data-url]');
+      if (!a) return;
+      e.preventDefault();
+      openExternal(a.dataset.url);
+    });
 
     const laterBtn = modalEl.querySelector('#eclipse-upd-later');
     if (laterBtn) {
@@ -555,6 +562,7 @@
       window.EclipseNative.updater.status().then((st) => { if (st && st.state !== 'idle') paintNative(st); });
     }
     goBtn.addEventListener('click', async () => {
+      if (goBtn.dataset.step === 'guide') { openExternal(MIGRATION_GUIDE_URL); return; }
       if (isChangelogOnly || isNoSafeTarget || isLegacyVivo || isUnsupportedPackage) {
         modalEl.remove();
         modalEl = null;
@@ -585,8 +593,14 @@
   let nativeWanted = null; // update the user asked for: started again once the permission is granted
   let nativeSubscribed = false;
 
+  // Android never puts an app signed with another key, or under another name, over this one: trying again is no use
+  const needsReinstall = (err) => /signature mismatch|packageName mismatch/i.test(String(err || ''));
+
   function formatNativeFailure(err) {
     const errMsg = String(err || Tf('The download failed'));
+    if (needsReinstall(errMsg)) {
+      return Tm('This version cannot go over the one you have. Back up every profile in Settings > Storage first, then uninstall Eclipse, install the new version and restore.');
+    }
     if (errMsg.includes('PERMISSION_NEEDED')) {
       return Tm('Allow “Install unknown apps”, then press Try again.');
     }
@@ -601,10 +615,12 @@
     const u = nativeUi;
     if (st && st.state === 'failed') {
       const msg = formatNativeFailure(st.error);
-      I18N.text(u.goBtn, 'Try again');
+      const guide = needsReinstall(st.error);
+      if (guide) I18N.text(u.goBtn, 'Open the guide');
+      else I18N.text(u.goBtn, 'Try again');
       u.goBtn.disabled = false;
       u.goBtn.style.opacity = '1';
-      u.goBtn.dataset.step = 'download';
+      u.goBtn.dataset.step = guide ? 'guide' : 'download';
       if (u.laterBtn) {
         I18N.text(u.laterBtn, 'Later');
         u.laterBtn.style.display = 'inline-block';
@@ -613,7 +629,7 @@
       if (u.statusTxt) I18N.text(u.statusTxt, msg);
       if (u.pctTxt) u.pctTxt.textContent = '';
       if (u.bar) u.bar.style.width = '0%';
-      return { step: 'download', button: 'Try again', busy: false, percent: 0, text: String(msg) };
+      return { step: guide ? 'guide' : 'download', button: guide ? 'Open the guide' : 'Try again', busy: false, percent: 0, text: String(msg) };
     }
     const flow = window.EclipseUpdateFlow;
     if (!flow) return null;
@@ -639,6 +655,7 @@
     if (st && st.state === 'ready') persistPlaybackState(); // saved (commit) as soon as the file is ready
     if (st && st.state === 'ready') setStatus(Tm('Eclipse v{0} is ready to install', st.version || ''), current);
     if (st && st.state === 'failed') setStatus(formatNativeFailure(st.error), current);
+    if (st && st.state === 'failed' && needsReinstall(st.error)) nativeWanted = null; // or it is downloaded again on the way back from the guide
     paintNative(st);
   }
 

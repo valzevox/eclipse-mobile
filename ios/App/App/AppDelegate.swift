@@ -3,6 +3,7 @@ import AVFoundation
 import WebKit
 import Network
 import Capacitor
+import Security
 
 @UIApplicationMain
 class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -125,6 +126,41 @@ public class EclipseAudioSessionPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 }
 
+// A random key in the Keychain of this iPhone: not in the Files app, not in backups, readable with the screen locked
+// once the phone was unlocked after a restart (music goes on in the background).
+enum SessionKey {
+    struct Failure: Error { let status: OSStatus }
+
+    private static let item: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: "com.valzevox.eclipsemobile.sessions",
+        kSecAttrAccount as String: "key"
+    ]
+
+    static func load() -> Result<String, Failure> {
+        var query = item
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var found: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &found)
+        if status == errSecSuccess, let data = found as? Data, data.count == 32 { return .success(hex(data)) }
+        // only when there is none: with any other answer a new key would lock the saved accounts away
+        guard status == errSecItemNotFound else { return .failure(Failure(status: status)) }
+        var bytes = [UInt8](repeating: 0, count: 32)
+        let random = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        guard random == errSecSuccess else { return .failure(Failure(status: random)) }
+        var add = item
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        add[kSecValueData as String] = Data(bytes)
+        let saved = SecItemAdd(add as CFDictionary, nil)
+        return saved == errSecSuccess ? .success(hex(Data(bytes))) : .failure(Failure(status: saved))
+    }
+
+    private static func hex(_ data: Data) -> String {
+        data.map { String(format: "%02x", $0) }.joined()
+    }
+}
+
 @objc(EclipseMediaControlsPlugin)
 public class EclipseMediaControlsPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "EclipseMediaControlsPlugin"
@@ -133,8 +169,17 @@ public class EclipseMediaControlsPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "openGoogleLogin", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openSpotifyLogin", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openSoundcloudLogin", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "fetchWithCookie", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "fetchWithCookie", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "sessionKey", returnType: CAPPluginReturnPromise)
     ]
+
+    // mobile/session-vault.js: the key the signed-in accounts are encrypted with
+    @objc func sessionKey(_ call: CAPPluginCall) {
+        switch SessionKey.load() {
+        case .success(let key): call.resolve(["key": key])
+        case .failure(let error): call.reject("key store: \(error.status)")
+        }
+    }
 
     // Same answers as Android (MediaControlsPlugin): Spotify { success, cookie: <sp_dc> }, SoundCloud { success, token, refresh }.
     // The sign-in page runs in its own throw-away web view store, so nothing of it stays on the phone.

@@ -47,7 +47,8 @@ test('quality: less on mobile data and on phones with little memory, unless chos
   assert.equal(Sync.heightFor({ type: 'wifi', memory: 8 }), 480);
   assert.equal(Sync.heightFor({ type: 'cellular', memory: 8 }), 360);
   assert.equal(Sync.heightFor({ type: 'wifi', memory: 2 }), 360);
-  assert.equal(Sync.heightFor({ want: '1080', type: 'cellular', memory: 2 }), 1080);
+  assert.equal(Sync.heightFor({ type: 'wifi', memory: 8, perf: true }), 240);
+  assert.equal(Sync.heightFor({ want: '1080', type: 'cellular', memory: 2, perf: true }), 1080, 'a size picked by hand stays');
 });
 
 test('the ID3 tag before the AAC frames is dropped', () => {

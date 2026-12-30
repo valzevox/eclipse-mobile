@@ -1249,11 +1249,12 @@ function noteShuffleSkip() {
 }
 
 // With repeat off, the queue plays once: true while the last song of it plays (with shuffle on, the last
-// one not heard yet). Repeat 'all' starts over instead, and My Wave keeps adding songs.
+// one not heard yet). Repeat 'all' starts over instead, My Wave keeps adding songs, and without a connection the
+// songs saved on the phone follow (modules/offline-play.js).
 function queueFinished() {
   const q = state.queue;
   if (state.repeatMode !== 'off' || state.myWaveActive || !q.length) return false;
-  return queueAtEnd();
+  return queueAtEnd() && !offlineNextSong();
 }
 
 // the same whatever repeat says: the sleep timer's "End of queue" stops here
@@ -1725,7 +1726,7 @@ function switchView(viewName) {
         } else if (viewName === 'local') {
           if (el.viewLocal) el.viewLocal.classList.add('active');
           if (el.navLocal) el.navLocal.classList.add('active');
-          renderLocalView();
+          renderLocalView().then(() => scanPhoneSongs()).then(() => fillLocalSongs());
         } else if (viewName === 'history') {
           if (el.viewHistory) el.viewHistory.classList.add('active');
           if (el.navHistory) el.navHistory.classList.add('active');
@@ -2222,7 +2223,7 @@ function applyGlass() {
 }
 
 // the English of the names in the settings list, for headings that must follow the language
-const SETTINGS_CATS = { interface: 'Interface', theme: 'Theme', tracks: 'Tracks', integrations: 'Integrations', storage: 'Storage', advanced: 'Advanced', plugins: 'Plugins', about: 'About' };
+const SETTINGS_CATS = { integrations: 'Accounts & import', tracks: 'Playback', lyrics: 'Lyrics', video: 'Video & Canvas', theme: 'Colors & background', interface: 'Screen & language', storage: 'Downloads & storage', performance: 'Performance', advanced: 'Advanced', plugins: 'Plugins', about: 'About' };
 
 function settingsCatLabel(cat) {
   const b = document.querySelector(`#settings-nav .settings-nav-btn[data-cat="${cat}"] span`);

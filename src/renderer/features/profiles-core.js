@@ -20,7 +20,7 @@
     // what this device can handle
     'eclipse_perf_mode', 'eclipse_battery_saver', 'eclipse_fps_cap', 'eclipse_cache_limit_mb', 'eclipse_stream_timeout', 'eclipse_audio_output_device',
     // asked, shown or done once per device
-    'eclipse_update_found', 'eclipse_update_last', 'eclipse_update_snooze', 'eclipse_welcome_done', 'eclipse_bg_asked', 'eclipse_holiday_seen',
+    'eclipse_update_found', 'eclipse_update_last', 'eclipse_update_snooze', 'eclipse_welcome_done', 'eclipse_bg_asked', 'eclipse_holiday_seen', 'eclipse_new_seen',
     'eclipse_scale_rebased_v2', 'eclipse_debug_log',
     // installation-specific state, exit diagnostics, and durable storage migration markers
     'eclipse_exit_reports', 'eclipse_installed_flavor', 'eclipse_installed_asset_pattern',

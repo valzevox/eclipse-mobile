@@ -141,9 +141,10 @@
   const offsetAt = (map, sec) => { let o = 0; for (const [from, off] of map || []) { if (from > sec && from > 0) break; o = off; } return o; };
 
   // the height to ask for: 'auto' depends on the connection and the phone's memory
-  function heightFor({ want = 'auto', type = '', memory = 0 }) {
+  function heightFor({ want = 'auto', type = '', memory = 0, perf = false }) {
     const n = Number(want);
     if (n > 0) return n;
+    if (perf) return 240;
     if (memory > 0 && memory <= 3) return 360;
     return type === 'cellular' ? 360 : 480;
   }

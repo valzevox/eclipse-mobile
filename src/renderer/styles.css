@@ -2349,8 +2349,9 @@ body.no-page-glow .artist-hero { background: var(--md-sys-color-surface-containe
 .track-context-item:hover {
   background: var(--md-sys-color-surface-container-high);
 }
+/* bright like the rest: the error colour is a grey here (theme.js) and the item looked switched off */
 .track-context-item.danger {
-  color: var(--md-sys-color-error);
+  color: var(--md-sys-color-on-surface);
 }
 
 .playbar {
@@ -8942,29 +8943,35 @@ body.mini #btn-playbar-radio { display: none !important; }
   .lyrics-header-actions .lyrics-action-btn { flex-shrink: 0; }
 }
 
-/* ---------- Christmas theme (features/holiday.js) ---------- */
-#holiday-bg { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; contain: strict; --holiday-fir: #0d2a2b; --holiday-fir-far: #12363a; --holiday-near: #cfdcf0; --holiday-far: #7f97bd; }
-.holiday-sky { position: absolute; inset: 0; background: radial-gradient(120% 60% at 80% 0%, rgba(92, 70, 170, 0.45), transparent 70%), linear-gradient(180deg, #0a1230 0%, #14264f 55%, #2b4a7c 100%); opacity: 0.8; }
-.holiday-hills { position: absolute; left: 0; bottom: 0; width: 100%; height: 150px; opacity: 0.32; }
+/* ---------- Lunar New Year theme (features/holiday.js) ---------- */
+#holiday-bg { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; contain: strict; --holiday-near: #7a1f1a; --holiday-far: #5a1518; --holiday-leaf: #2f7d3b; --holiday-fruit: #ff9f1c; --holiday-pot: #d9a441; --holiday-tie: #e8d9a0; --holiday-wood: #7a4a2b; }
+.holiday-sky { position: absolute; inset: 0; background: radial-gradient(110% 50% at 80% 0%, rgba(240, 160, 40, 0.34), transparent 70%), linear-gradient(180deg, #4a0d10 0%, #3a0b0e 50%, #5c1712 100%); opacity: 0.8; }
+.holiday-hills { position: absolute; left: 0; bottom: 0; width: 100%; height: 150px; opacity: 0.5; }
 .holiday-hills .near { fill: var(--holiday-near); }
 .holiday-hills .far { fill: var(--holiday-far); }
-.holiday-snow { position: absolute; inset: 0; width: 100%; height: 100%; }
+.holiday-branch { position: absolute; top: 40px; width: min(46vw, 230px); height: auto; opacity: 0.42; }
+.holiday-branch.right { right: 0; }
+.holiday-branch.left { left: 0; top: 46%; transform: scaleX(-1); width: min(36vw, 190px); opacity: 0.28; }
+.holiday-petals { position: absolute; inset: 0; width: 100%; height: 100%; }
 .holiday-lights { position: absolute; left: 0; top: 0; width: 100%; height: auto; }
-.holiday-bulb { animation: holidayBulb 3.6s steps(6) infinite; }
-.holiday-bulb.b1 { animation-delay: -1.2s; }
-.holiday-bulb.b2 { animation-delay: -2.4s; }
-@keyframes holidayBulb { 0%, 60%, 100% { opacity: 1; } 80% { opacity: 0.35; } }
-#holiday-bg.still .holiday-bulb, body.np-open .holiday-bulb { animation: none; }
-body.theme-light #holiday-bg { --holiday-fir: #3f7a6a; --holiday-fir-far: #86b3a6; --holiday-near: #ffffff; --holiday-far: #dfe9f7; }
-body.theme-light .holiday-sky { background: linear-gradient(180deg, #cfe0f7 0%, #e6eefa 60%, #f7faff 100%); }
+.holiday-lantern { animation: holidaySwing 4s steps(12) infinite; }
+.holiday-lantern.b1 { animation-delay: -1.3s; }
+.holiday-lantern.b2 { animation-delay: -2.6s; }
+@keyframes holidaySwing { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(5deg); } }
+#holiday-bg.still .holiday-lantern, body.np-open .holiday-lantern { animation: none; }
+body.theme-light #holiday-bg { --holiday-near: #f6c9a8; --holiday-far: #fbdcc4; --holiday-leaf: #5da563; --holiday-wood: #a0714a; }
+body.theme-light .holiday-sky { background: linear-gradient(180deg, #ffe1d6 0%, #fff0e2 60%, #fffaf0 100%); }
 /* someone's own background, and the pure black theme, keep their own sky */
 body:has(#custom-bg > *) .holiday-sky, html.pure-black-mode body:not(.theme-light) .holiday-sky { display: none; }
-/* high enough that the bulbs hang above the logo and the profile name */
+/* high enough that the lanterns hang above the logo and the profile name */
 html.is-mobile #holiday-bg .holiday-lights { top: calc(var(--safe-top, 0px) - 4px); }
+/* upright only half of the cord fits, so the lanterns are the same size both ways up */
+@media (orientation: portrait) { html.is-mobile #holiday-bg .holiday-lights { width: 200%; } }
+html.is-mobile #holiday-bg .holiday-branch.right { top: calc(var(--safe-top, 0px) + 40px); }
 html.is-mobile #holiday-bg .holiday-hills { bottom: var(--chrome-bottom, 0px); }
 .holiday-toast { position: relative; overflow: hidden; padding: 6px 6px 6px 18px; }
 .holiday-toast-off { flex: none; min-height: 44px; padding: 0 18px; border: none; border-radius: 22px; background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); font: inherit; font-weight: 600; cursor: pointer; }
-.holiday-toast-time { position: absolute; left: 0; bottom: 0; width: 100%; height: 3px; background: linear-gradient(90deg, #a855f7, #ec4899); transform-origin: left; animation: holidayTime var(--holiday-popup, 10s) linear forwards; }
+.holiday-toast-time { position: absolute; left: 0; bottom: 0; width: 100%; height: 3px; background: linear-gradient(90deg, #e5382c, #f6c945); transform-origin: left; animation: holidayTime var(--holiday-popup, 10s) linear forwards; }
 .holiday-toast.waiting .holiday-toast-time { animation-play-state: paused; }
 @keyframes holidayTime { to { transform: scaleX(0); } }
 

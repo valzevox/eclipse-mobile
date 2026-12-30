@@ -13,6 +13,7 @@ const { createLanes } = require('./fetch-lanes');
 const { createFreeMemory } = require('./free-memory');
 const { createFetchBytes } = require('./fetch-bytes');
 const { createLazyImages } = require('./lazy-images');
+const { createSessionVault } = require('./session-vault');
 
 // ---- error log ("Fehlerlog teilen" in Settings): last 300 warnings/errors, kept across restarts ----
 const LOG_KEY = 'eclipse_debug_log';
@@ -128,8 +129,15 @@ globalThis.__eclipseVault = (name) => {
 // ---- the in-app "server" ----
 let ready;
 let server = null;
+// the browser harness has no key store; ytm-auth.js keeps a key file there
+const sessionVault = async () => (Capacitor.isNativePlatform() ? createSessionVault({
+  ask: () => Capacitor.nativePromise(Capacitor.getPlatform() === 'ios' ? 'MediaControls' : 'MurielMedia', 'sessionKey', {}),
+  warn: (msg) => eclipseLog('warn', msg),
+}) : null);
+
 async function start() {
-  await fs.init();
+  const [vault] = await Promise.all([sessionVault(), fs.init()]);
+  if (vault) globalThis.__eclipseHardwareVault = () => vault;
   server = require('../src/server/server.js');
   server.startServer(PORT);
 }
@@ -176,9 +184,14 @@ if (aacPack) {
   }, true);
 }
 
+// a song played from where it is on the phone (mobile/phone-songs.js): the server names the file, the WebView opens it
+const phoneFile = (r) => (r.headers && r.headers['x-phone-file'] ? Capacitor.convertFileSrc(r.headers['x-phone-file']) : '');
+
 // Turns an app.js URL like http://127.0.0.1:38472/api/local-track?id=x into something the WebView can load.
 async function resolveLocalUrl(u) {
   const r = await call(u);
+  const own = phoneFile(r);
+  if (own) return own;
   if (r.file) return fileUrlFor(aacPack ? await aacPack.forPlaying(r.file) : r.file);
   throw new Error(`no file behind ${u} (${r.status})`);
 }
@@ -200,6 +213,7 @@ window.fetch = async (input, init = {}) => {
     await new Promise((res) => setTimeout(res, 1200));
     r = await call(url, init);
   }
+  if (phoneFile(r)) return pageFetch(phoneFile(r), { signal: init.signal, headers: init.headers });
   if (r.file) return pageFetch(await fileUrlFor(r.file));
   return new Response(r.status === 204 ? null : r.body, { status: r.status, headers: r.headers });
 };
@@ -263,6 +277,7 @@ if (Capacitor.getPlatform() === 'android') {
     if (window.EclipseEncore && document.querySelector('.encore')) { window.EclipseEncore.close(); return; }
     const modal = [...document.querySelectorAll('.modal-backdrop')].reverse().find((m) => visible(m) && m.classList.contains('visible'));
     if (modal) {
+      if (modal.id === 'audio-settings-modal' && window.audioPageBack && window.audioPageBack()) return;
       const closeBtn = modal.querySelector('[id^="btn-close"], [id^="btn-cancel"], .modal-close');
       if (closeBtn) closeBtn.click(); else modal.click();
       return;
@@ -296,6 +311,14 @@ if (Capacitor.getPlatform() === 'android') {
 
 ready = start();
 window.electronAPI = electronAPI({ ready, port: PORT, fs, fileUrlFor });
+if (Capacitor.isNativePlatform()) {
+  const { Filesystem, Directory } = require('@capacitor/filesystem');
+  window.EclipsePhoneSongs = require('./phone-songs').createPhoneSongs({
+    platform: Capacitor.getPlatform(),
+    plugin: { phoneSongs: (o) => Capacitor.nativePromise('MurielMedia', 'phoneSongs', o), phoneSongCover: (o) => Capacitor.nativePromise('MurielMedia', 'phoneSongCover', o) },
+    Filesystem, Directory, sha1: require('crypto')._sha1, convert: (u) => Capacitor.convertFileSrc(u),
+  });
+}
 require('./ios-audio-effects')();
 require('./live-activity')();
 require('./media-controls')();

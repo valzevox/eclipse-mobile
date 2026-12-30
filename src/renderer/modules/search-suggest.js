@@ -4,12 +4,14 @@
 // Loaded as a classic script before app.js; shares the page's global scope with it.
 
 const SEARCH_RECENT_KEY = 'eclipse_search_recent'; // per profile, like every other setting (profiles-core.js)
-const SEARCH_RECENT_MAX = 20;
+const SEARCH_RECENT_MAX = 50;
 const SEARCH_RECENT_SHOWN = 5;
-const SEARCH_RECENT_TYPING = 3;
+const SEARCH_RECENT_TYPING = 5;
+const SEARCH_TYPED_MIN = 3; // words left unfinished in the box are kept only from this length
 const SEARCH_HOT_SHOWN = 10;
 const SEARCH_HOT_TTL = 3600e3;
 const searchHot = { region: null, at: 0, tracks: [], loading: null, failed: false };
+let searchTypedText = ''; // what the fingers put into the box, not what a chip or a suggestion did
 let searchRecentAll = false; // "Show all" was tapped
 const SEARCH_TYPE_WAIT_MS = 120; // after the last key
 const SEARCH_ANSWERS_MAX = 60;
@@ -45,7 +47,10 @@ function validSearchEntry(e) {
 
 function addSearchEntry(list, entry) {
   const key = searchEntryKey(entry);
-  return [entry, ...list.filter((e) => searchEntryKey(e) !== key)].slice(0, SEARCH_RECENT_MAX);
+  let rest = list.filter((e) => searchEntryKey(e) !== key);
+  // "son tun" kept a moment ago gives way to "son tung"
+  if (entry.q && rest[0] && rest[0].q && searchFold(entry.q).startsWith(searchFold(rest[0].q)) && !/\s/.test(searchFold(entry.q).slice(searchFold(rest[0].q).length))) rest = rest.slice(1);
+  return [entry, ...rest].slice(0, SEARCH_RECENT_MAX);
 }
 
 function searchTrackMatches(track, folded) {
@@ -77,6 +82,12 @@ function saveRecentSearches(list) {
 function rememberSearch(what) {
   const entry = searchEntry(what);
   if (entry) saveRecentSearches(addSearchEntry(recentSearches(), entry));
+}
+
+// the words typed before a song, an artist or an album was opened: they were a search too
+function rememberTyped() {
+  const typed = el.searchInput ? el.searchInput.value.trim() : '';
+  if (typed.length >= SEARCH_TYPED_MIN && typed === searchTypedText) rememberSearch(typed);
 }
 
 // ---- suggestions while typing ----
@@ -231,7 +242,7 @@ function searchSuggestRow({ icon, track, title, sub, typed, onPick, onRemove, on
 function searchSuggestHead(title, isNew, action) {
   const head = document.createElement('div');
   head.className = 'ss-head';
-  head.innerHTML = `<h3><span data-i18n>${escapeHtml(title)}</span>${isNew ? ' <span class="eclipse-new-badge" data-i18n>New</span>' : ''}</h3>`;
+  head.innerHTML = `<h3><span data-i18n>${escapeHtml(title)}</span>${isNew ? ' <span class="eclipse-new-badge" data-new="search-page" data-i18n>New</span>' : ''}</h3>`;
   if (action) {
     const b = document.createElement('button');
     b.type = 'button';
@@ -260,6 +271,7 @@ function fillSearchBox(q) {
 }
 
 function playSuggested(track, list) {
+  rememberTyped();
   rememberSearch(track);
   closeSearchSuggest();
   state.myWaveActive = false;
@@ -274,12 +286,11 @@ function renderSearchSuggest() {
   const folded = searchFold(typed);
   const page = document.createDocumentFragment();
 
-  if (typed) page.appendChild(searchSuggestRow({ title: Tf('Search for "{0}"', typed), onPick: () => runSuggestedSearch(typed) }));
-
   const saved = recentSearches().filter((e) => !e.track || !isBlocked(e.track));
   const recent = folded ? saved.filter((e) => searchEntryMatches(e, folded)) : saved;
   if (recent.length) {
-    if (!folded) page.appendChild(searchSuggestHead('Recent searches', true, { label: 'Clear all', run: () => { saveRecentSearches([]); renderSearchSuggest(); } }));
+    if (folded) page.appendChild(searchSuggestHead('Searched before'));
+    else page.appendChild(searchSuggestHead('Recent searches', false, { label: 'Clear all', run: () => { saveRecentSearches([]); renderSearchSuggest(); } }));
     for (const e of searchRecentAll && !folded ? recent : recent.slice(0, folded ? SEARCH_RECENT_TYPING : SEARCH_RECENT_SHOWN)) {
       const remove = () => {
         const key = searchEntryKey(e);
@@ -299,6 +310,8 @@ function renderSearchSuggest() {
       page.appendChild(more);
     }
   }
+
+  if (typed) page.appendChild(searchSuggestRow({ title: Tf('Search for "{0}"', typed), onPick: () => runSuggestedSearch(typed) }));
 
   if (folded) {
     const offer = typedSuggestions(typed);
@@ -343,11 +356,14 @@ function wireSearchSuggest() {
   el.searchInput.addEventListener('focus', openSearchSuggest);
   el.searchInput.addEventListener('click', openSearchSuggest); // still focused after a song was picked
   el.searchInput.addEventListener('input', () => {
+    searchTypedText = el.searchInput.value.trim();
     if (document.activeElement !== el.searchInput) return;
     openSearchSuggest();
     document.getElementById('search-suggest').scrollTop = 0;
     if (el.searchClearBtn) el.searchClearBtn.classList.remove('hidden');
   });
+  const results = document.getElementById('search-results-container');
+  if (results) results.addEventListener('click', (e) => { if (e.target.closest('.track-row, [role="button"], button, a, .album-card, .artist-card')) rememberTyped(); }, true);
   // anything outside it (tabs, the player, the avatar) closes it; the source buttons beside the box do not
   document.addEventListener('click', (e) => {
     if (searchSuggestOpen() && e.target.isConnected && !e.target.closest('#search-suggest, .top-nav')) closeSearchSuggest();

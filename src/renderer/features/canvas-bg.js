@@ -45,7 +45,10 @@
     return `${t.id || ''}|${(t.title || '').toLowerCase()}|${(t.artist || '').toLowerCase()}`;
   }
 
-  // only real songs: local files, imports and pages without a title get nothing
+  // a file of the user's own goes by the song it was matched with (modules/local-songs.js)
+  const known = (t) => (t && t.platform === 'local' && root.localTwin ? root.localTwin(t) || t : t);
+
+  // only real songs: files without a match, imports and pages without a title get nothing
   function canLookUp(t) {
     if (!t || !t.title) return false;
     return !['local', 'facebook', 'tiktok'].includes(t.platform);
@@ -164,7 +167,7 @@
     dropVideo();
     if (++fails > MAX_FAILS) { sync(); return; }
     const c = root.EclipseCore;
-    const t = c && c.state && c.state.currentTrack;
+    const t = known(c && c.state && c.state.currentTrack);
     if (from === 'itunes' && t && trackKey(t) === key) { askSpotify(t, asked); return; }
     mv = kind === 'file' || kind === 'hls' ? 'wanted' : mv;
     sync();
@@ -248,7 +251,7 @@
     const fits = videoFits({ memory: navigator.deviceMemory });
     const network = networkAllows(conn, w);
     const c = root.EclipseCore;
-    const t = c && c.state && c.state.currentTrack;
+    const t = known(c && c.state && c.state.currentTrack);
     if (askMv({ move, fits, network, hls: hlsOk(), hasVideo: !!videoUrl, mv }) && t && trackKey(t) === key) askForMv(key, t);
     if (move && videoUrl && fits && network) {
       if (releaseTimer) { clearTimeout(releaseTimer); releaseTimer = 0; }
@@ -291,7 +294,8 @@
     root.eclipseShowToast(i18n && i18n.T ? i18n.T(text) : text, 'info');
   }
 
-  async function onTrack(t) {
+  async function onTrack(song) {
+    const t = known(song);
     const k = trackKey(t);
     if (k === key) return;
     key = k;

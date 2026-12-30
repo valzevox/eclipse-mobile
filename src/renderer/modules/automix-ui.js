@@ -15,6 +15,7 @@ const mixTempoOn = () => localStorage.getItem('eclipse_automix_mode') !== 'equal
 // the song playNext() goes on to
 function mixNextTrack() {
   const q = state.queue || [];
+  if (offlineNow()) return (offlineNextSong() || {}).track || null;
   if (state.isShuffle) return planShuffleNext();
   return q.slice(state.queueIndex + 1).find((t) => !isBlocked(t)) || (state.repeatMode === 'all' ? q.find((t) => !isBlocked(t)) : null) || null;
 }

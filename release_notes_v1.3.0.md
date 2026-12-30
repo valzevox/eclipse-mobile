@@ -1,105 +1,48 @@
-# Eclipse Mobile v1.3.0 Release Notes (Pre-Release Draft)
+# Eclipse Mobile v1.3.0
 
-## Release Status Notice
-This document prepares release notes for **Eclipse Mobile `v1.3.0`** (`versionCode 10300`). **`v1.3.0` is NOT released yet.** No `v1.3.0` tag, signed production APK, macOS-built IPA, or Draft Release exists yet. Publication remains blocked pending production signing-key rotation and missing GitHub Actions signing secrets (`P0-1`, `P0-2`), open pre-migration security gates (`P1-1` Last.fm credential ownership, `P1-3` Genius client token ownership, `P1-4` mobile credential vault hardening), PR #11 promotion to `main` (for the independent manual `Eclipse iOS Preview` workflow), Draft Release verification, and real-device QA across all migration paths.
+## Before you update (Android)
+This version is signed with a new key, so Android cannot install it over v1.2.0 or older.
 
-## Summary
-Eclipse Mobile `v1.3.0` builds on the published remote tag `v1.2.0` (`b87fe681ebe12a9b87128c2aad01df2a0e4b2078`) with **66 total commits / 55 non-merge commits** in `b87fe68..91273e7` (`origin/dev` tip `91273e76d27c601363705484080d82e99039f012`). Local lightweight tag `v1.2.0` sits one commit ahead at `92a1a8d5b1b382df4bc684f214973993feb2b231` (**65 total / 54 non-merge** in `92a1a8d..91273e7`). Merging this documentation refresh PR will add commit(s) to `dev` on top of `91273e7`.
+1. Make a backup in Settings, once for each profile you use.
+2. Uninstall the old Eclipse. If you use the separate vivo edition, uninstall that one: there is now one app for every phone.
+3. Install `Eclipse.apk`, open it and restore your backups.
+4. Sign in to your accounts again. Backups do not hold sign-ins.
 
-- **Already promoted to `main` (PR #4 merged):** PR #4 merged `dev` into `main` at `ebcc653ffe946be289e5a375baee659bc35d9c6f` on `2026-12-26T05:29:41Z`, including PR #1 (`4667ce6`), PR #2 (`a28888e`), PR #3 (`2656d50`), security/release remediation PRs #5 (`ea6703a`), #6 (`062ceaf`), #7 (`b3e2cd3`), and #8 (`429d694`), and docs refresh PR #9 (`9b79c9e`). `origin/main` is `65` total commits ahead of `v1.2.0` (`b87fe68..ebcc653`, with `v1.2.0` fully contained in `origin/main`).
-- **On `dev`, pending promotion to `main` (PR #11 open):** PR #10 (`91273e7`) added the independent, zero-secret, unsigned `Eclipse iOS Preview` manual workflow (`.github/workflows/ios-preview.yml`), guide (`docs/release/ios-preview-build-v1.3.0.md`), and workflow regression tests (`test/ios-preview-workflow.test.js`). PR #11 (`dev` to `main`) is currently **OPEN** pending review.
-- **Prior baseline:** Earlier work between `v1.1.0` (`049f48f`) and `v1.2.0` (`b87fe68`) totals **160 commits** and already shipped in `v1.2.0`.
+Songs saved in Music/Eclipse stay on the phone. Find them again in Settings > Storage > Songs from an earlier install. More help: [moving to v1.3.0](https://github.com/valzevox/eclipse-mobile/blob/main/docs/release/universal-apk-migration-v1.3.0.md).
 
-## Important Universal APK & Signing Notice
-Starting with `v1.3.0`, Eclipse Mobile transitions Android distribution from two flavor APKs to **one Universal Android APK** (`Eclipse.apk` / `Eclipse-v1.3.0.apk`, package ID `com.valzevox.eclipsemobile`). Runtime Vivo and iQOO OriginOS hardware Island support stays built into the Universal APK.
+If you already use a Dev Build, v1.3.0 has the same version number, so install it by hand over the one you have.
 
-- **Existing Standard install (`com.valzevox.eclipsemobile`) with the SAME signing certificate:** Supports in-place update without uninstalling (pending real-device QA).
-- **Existing Standard install (`com.valzevox.eclipsemobile`) with a NEW signing certificate (key cutover):** Android rejects in-place updates on signature mismatch. Because the historical release keystore remains reachable in public Git history, a clean-break cutover to a new offline-generated signing key is required before production release. Back up each profile first, uninstall the old app, install `Eclipse.apk`, and restore your backups.
-- **Legacy Vivo package install (`com.spotify.music`):** Uses a different Android package ID and **cannot** update in place to `com.valzevox.eclipsemobile`. The in-app updater refuses to install the Universal APK over `com.spotify.music` and displays migration guidance. You must complete **Backup -> Uninstall -> Install Universal APK -> Restore** (see `docs/release/universal-apk-migration-v1.3.0.md`).
-- **Backup credential safety verified (PR #2 and PR #8):** `src/renderer/features/backup-core.js` excludes the ListenBrainz scrobble token (`eclipse_listenbrainz_token`), Last.fm credential/session/vault keys (`eclipse_lastfm_` except `eclipse_lastfm_enabled`), `eclipse_secret_` vault entries, `eclipse_sync_` links, profile lists, custom CSS/backgrounds, and device-bound/installation-specific keys from JSON profile exports, and strips legacy mapped equivalents into `skipped` during restore while preserving `eclipse_lastfm_enabled`. `eclipse_listenbrainz_token` remains **per-profile** on device. After a clean-break uninstall (key cutover or legacy `com.spotify.music` migration), reconnect your music accounts and re-enter your ListenBrainz token manually.
-- **Multi-profile & excluded data reminder:** Each JSON backup (`version: 1`) exports the **currently active profile only**. Connected account sessions, custom CSS/backgrounds, Sync group links, private downloads/caches, local audio bytes, widgets, and Android permissions are excluded from backups.
+## New
+- **Lunar New Year theme:** lanterns, apricot and peach branches and falling blossoms, from 40 days before Tet to the 15th day of the new year. It takes the place of the Christmas theme and can be switched off.
+- **Music videos:** a Song | MV switch, a video page, a small window over other apps, and a choice of quality. The song keeps playing while the video follows it.
+- **Songs on your phone:** My files finds the music on your phone and matches it with covers, moving backgrounds and videos. Your own file is what plays. On iPhone, put songs in the Eclipse folder of the Files app.
+- **More lyrics:** three more sources, one of them word by word. The translation follows the language of the app.
+- **Goes on without a connection:** the next songs are fetched ahead, and playback continues with what is on the phone.
+- **Picks up where you left off:** the last song, queue and position come back after the app was closed.
+- **Search:** suggestions while you type, recent searches and popular songs.
+- **Island on more Android phones:** a small player over other apps.
 
-## Music Video & Fullscreen
-- **Music Video Mode & Sync:** Added Song | MV switching, dedicated video page, compact mini window, Picture-in-Picture support, version selection, quality controls, and synced lyrics alongside the video while audio keeps playing continuously (`e1f305e`).
-- **Original Recording Matching:** Improved music-video audio matching so videos play the original studio recording instead of live, remix, or cover uploads (`7c8d44c`).
-- **Adaptive Video Framing:** Video frame matches each clip's natural aspect ratio and avoids horizontal clipping in landscape orientation (`951c039`).
-- **Fullscreen Redesign & Controls:** Unified portrait and landscape fullscreen layout with moving background clips sharing one video element, clearer status-bar spacing, shorter titles, video quality selector, shade-free playback presentation with text/button shadows, broken/slow cover replacement, and removed the fullscreen settings button (`a1f19ac`, `f96baa1`, `02fa773`, `b822349`, `22d6e4f`).
+## Better
+- Settings are sorted by topic, and Audio opens as tiles with a page for each part.
+- New layouts for the fullscreen player and for the phone held sideways.
+- Moving backgrounds are sharper and match the song more often.
+- The app opens in the language of your phone or country, and switches completely when you change it.
+- Uses less memory, and long lists scroll more smoothly.
+- "New" labels go away once you have used the feature.
 
-## Audio Effects & Playback
-- **Roomier Audio Page & Presets:** Redesigned the Audio page with effect presets, audible reverb tuning, drawn vector like/dislike icons, and uninterrupted audio playback when switching effects (`8842af7`).
-- **Simpler Repeat Controls:** Streamlined the Repeat tab on both Android and iOS (`8842af7`).
-- **Strict Release Matching:** Official-audio selection preserves exact release variants (such as lo-fi, piano, chill, vinahouse, or numbered editions) instead of swapping unrelated uploads (`a57ce5f`).
-- **Home Discovery Lists:** Mood chips, featured cards, and chart rows now open full track lists of up to 50 songs with covers and artists, queuing taps made during startup (`bcee4d2`).
+## Fixed
+- Lyrics running ahead of or behind the music on many songs.
+- Live, remix or cover versions playing instead of the original.
+- Covers that were missing at random.
+- Accounts that asked to sign in again after about an hour.
+- The end of the queue stopping the music when there is no connection.
 
-## Queue, Offline Playback & Preload
-- **Adaptive Preload:** Fetches upcoming tracks ahead based on connection type (5 on Wi-Fi, 3 when unknown, 2 on mobile data) and upgrades reserve copies to higher quality on Wi-Fi (`45dea29`).
-- **Offline Continuity:** When disconnected, playback continues using downloaded tracks on device followed by other saved tracks (`45dea29`).
-- **Session Resume & Smart Play:** Restores the last track, queue, and playback position even after forced termination while playing, pre-opens on-device tracks, and starts playback from frequently played playlists or albums when Play is pressed with nothing loaded (`e31e471`).
-- **Queue Reservation Fix:** Fixed a race where clearing an in-flight `reserve()` promise too early left next-track planning stuck on the first planned song (`6d69666`).
+## Security
+- Signed-in accounts are encrypted with a key kept by the phone.
+- Downloaded updates are checked before they are installed.
 
-## Lyrics Synchronization
-- **Distance-Based Fade:** Lyrics lines fade smoothly based on distance from the currently sung line (`02fa773`).
-- **Accurate Duration & Lead-In Timing:** Picks lyrics using measured track duration, stores tracks as `.m4a` for accurate raw AAC timing on iOS, and applies silent lead-in offset only when the upload runs longer than the official release (`45dea29`).
-- **Artist Credit & Song Memory:** Looks up lyrics and official audio using credited video artists, remembers chosen lyric source and timing offset per song across uploads, and prefetches lyrics for the next 10 queued songs unless Data Saver is enabled (`9dcca3e`).
-- **Expanded Title & CJK Parsing:** Improved accent-insensitive comparisons, Vietnamese tone-placement equivalence, parenthetical feature stripping, multi-dash/pipe title shapes, and Chinese/Japanese lookup ordering (`1171e18`, `a57ce5f`).
+## Downloads
+- **Android 7 or newer:** `Eclipse.apk`
+- **iPhone, iOS 16.2 or newer:** `Eclipse.ipa`, not signed; install it with SideStore, AltStore or Sideloadly.
 
-## Account & Session Handling
-- **Per-Profile Accounts & Encrypted Storage:** Supports connecting multiple accounts per profile across three music services with in-app login windows, library import selection, account-aware Home feeds with "Jump back in" source badges, and multi-account storage (`c36b386`; see Known Limitations below regarding mobile vault hardening `P1-4`).
-- **Automatic Token Renewal:** Preserves renewal tokens on Android and iOS, refreshes expiring sessions serially before expiry or on rejection, saves rotated tokens first, and only prompts re-login on confirmed auth rejection rather than transient network failures (`4bd202a`).
-- **Network-Block Resilience:** Automatically routes around blocked nearest servers on Android and iOS 17+ (`04b4096`), and displays loading/error states with Retry and Close controls instead of a blank login screen (`e717fc1`).
-- **Request & Form Reliability:** Avoids duplicate POST retries on slow networks and preserves form encoding across native requests (`4bd202a`).
-- **Cleaner Sign-In Flow:** Removed manual token-paste prompts and legacy developer-key setup screens (`69b9011`, `7379d12`).
-- **Last.fm Ownership Hooks & Setup Handling (PR #8):** `resolveLastfmDefaultPair()` in `src/server/server.js` adds fail-closed `ECLIPSE_LASTFM_API_KEY` / `ECLIPSE_LASTFM_API_SECRET` override support and the `ECLIPSE_LASTFM_DISABLE_DEFAULT=1` switch, `503` / `not_configured` guards that preserve stored sessions, localized setup guidance in `src/renderer/features/lastfm.js`, and secret input clearing on dialog close (PR #8 merged at `429d694`).
-
-## Search Improvements
-- **Live Suggestions & History:** Added type-ahead search suggestions, recent searches, and trending song discovery (`0f0d009`).
-- **Faster First Search & Artist Priority:** First search after launch no longer waits behind Home requests, and explicitly typed artist names outrank same-title tracks by other artists (`e1f305e`).
-
-## Now Playing Backgrounds & Canvas
-- **Multi-Source Background Order & Caching:** Prioritizes looping background clips with deterministic per-song selection across uploads, CJK title matching, transient retry handling, sharper 1080p video-derived clips (480p on mobile data), disk-cached scan hash with 30-minute failure backoff, and proper fallback order without stale expired flags (`9d37afa`, `c6bbaf3`, `147249d`, `4bd202a`, `e1f305e`).
-- **Landscape Presentation:** Added two-column landscape Now Playing layout across phones and tablets, refined controls/lyrics balance, top-bar search and right-column queue, seek-bar resize redraw while paused, and centered upright clips against cover-derived colors when rotated sideways (`ddf3d31`, `6da3811`, `bdfd04e`, `01f71f1`, `13492ff`, `bf0a298`, `e1f305e`).
-
-## Android Island, Widgets & Media Controls
-- **Vivo / iQOO Runtime Island Support:** Built-in `VivoIsland` notification handling for supported Vivo/iQOO OriginOS devices, retained inside the single Universal APK via runtime vendor detection (`608abc8`).
-- **Universal Android Overlay Island:** Added an overlay Island pill over other apps across Android devices with vendor-aware policy controls and Settings toggles (`608abc8`).
-- **Widgets & First-Run Permissions:** Refined home-screen widget layout (`cedb509`) and added a first-run permission screen covering notifications, install permission, and background playback (`c36b386`).
-
-## iOS Sign-In, Preview Workflow & Build Improvements
-- **Unsigned IPA Distribution:** Release packages `Eclipse.ipa` and `Eclipse-v1.3.0.ipa` are **unsigned** iOS packages intended for sideloading via **SideStore**, **AltStore**, or **Sideloadly**. Note that `.github/sidestore-source.js` currently still specifies `minOSVersion: '15.0'` while Xcode targets `IPHONEOS_DEPLOYMENT_TARGET = 16.2`; iOS testers should use **iOS 16.2 or newer**.
-- **Independent Unsigned iOS Preview Workflow (PR #10, pending PR #11):** Added `.github/workflows/ios-preview.yml` (`Eclipse iOS Preview`), a zero-secret, `workflow_dispatch`-only workflow on `macos-15-intel` (`contents: read`, `refs/heads/main` or `refs/heads/dev` only, `7`-day artifact retention) that verifies unsigned packaging (`_CodeSignature` and `.mobileprovision` absent, `codesign --verify --strict` fails, `unzip -t`, `Info.plist` metadata match) and emits `Eclipse-iOS-preview-1.3.0.ipa` without creating tags or releases (`c392021`, merged at `91273e7`). Live macOS IPA execution is **`PENDING_PROMOTION_TO_MAIN` / `UNVERIFIED`**.
-- **Native iOS Sign-In Windows:** Added native in-app sign-in windows using isolated ephemeral web view stores, plus dedicated child web views for third-party OAuth pop-up sign-in buttons (`7379d12`, `927259c`).
-- **iOS Playback & Canvas Fixes:** Stored tracks as `.m4a` for accurate lyric timing (`45dea29`), restored connected-account Canvas fetching on iOS (`26cee17`), enabled reachable server fallback on iOS 17+ (`04b4096`), and built on `macos-15-intel` CI runners (`523a9b2`, `30b9f7d`, `ce22342`).
-- **SideStore Source Alignment:** Updated `.github/sidestore-source.js` so `downloadURL` matches the exact packaged IPA filename (`44b4504`), with a valid `1024x1024` app icon asset (`53524` bytes).
-
-## Memory & Performance Improvements
-- **Lazy Off-Screen Image Unloading:** Releases off-screen list artwork addresses so WebView memory does not grow continuously when navigating between Home and lists, and removes unnecessary compositor layers on animations and closed dialogs (`a6ebbf6`).
-- **Decoder & Cache Cleanup:** Releases video decoders 2 seconds after closing the player sheet and frees temporary caches after video playback or when the app enters the background (`9d37afa`, `e1f305e`).
-- **Reduced Peak Memory:** Pre-blurred small cover backgrounds, stream-to-disk downloads, trimmed page/store overhead, and smaller scripts (`13492ff`).
-
-## Bug Fixes & Security / Updater Hardening
-- **Library Hub & Artwork Fixes:** Restored `hubSongPool` for Liked, Downloaded, Cached, and Top 50 views, prevented hung `decode()` calls on 404 covers (1.5 s fallback), treated 120x90 grey placeholder thumbnails as missing art, and fixed Vietnamese translation labels (`059d724`).
-- **Modular Core Split & Version Alignment:** Split `app.js` into `src/renderer/modules/core/` modules with preserved startup order and derived Android `versionName`/`versionCode` from `package.json` (`c36b386`, `cedb509`). `package.json`, `package-lock.json`, `android/app/build.gradle`, `ios/App/App.xcodeproj/project.pbxproj`, and `src/renderer/build-info.js` all align to `1.3.0` / `10300`.
-- **Strict TLS Verification & Redirect Refusal (PR #6, `P1-2` CLOSED):** Removed both `rejectUnauthorized: false` bypasses from ZingMP3 search and lyrics requests (`0` `rejectUnauthorized` or `NODE_TLS_REJECT_UNAUTHORIZED` hits across production sources), refused `3xx` redirects across all 5 ZingMP3 `https.get` calls (including `fetchZingCookies`, primary search, fallback search, lyrics JSON, and `.lrc` fetch), omitted empty `Cookie` headers, enforced `https:` and timeouts on lyric file fetches, and added ephemeral ECDSA TLS regression tests (`ad75f39`, merged `062ceaf`).
-- **Mobile Crypto Shim Hardening (PR #7):** Hardened `mobile/shims/crypto.js` (`timingSafeEqual` requires `ArrayBuffer.isView` and compares raw `byteLength`, fail-closed integer/CSPRNG checks and 65,536-byte chunking in `randomBytes`, null-prototype `HASHES` lookup, strict UTF-8/output encoding, raw-byte copy isolation, post-`digest()` guard, and transient buffer zeroing) with 9 regression tests in `test/crypto-shim-security.test.js` (`8321fbb`, merged `b3e2cd3`).
-- **Backup Credential Safety (PR #2 & PR #8):** Excluded `eclipse_listenbrainz_token`, Last.fm credential/session/vault keys, and device-bound/installation-specific keys from backup/restore (stripping legacy mapped equivalents into `skipped`) while preserving backup `version: 1` compatibility, `eclipse_lastfm_enabled`, and per-profile isolation (`76cffc9`, merged `a28888e`; regression coverage expanded in `c13c80b`, merged `429d694`).
-- **Android Auto-Updater Hardening:** Background APK downloads with notification progress, user-tapped install flow, strict 64-byte Base64 SHA-512 digest and exact byte-size checks, re-hashing before install, HTTPS-only redirect validation (`MAX_REDIRECTS = 5`), strict HTTP `200`/`206` `Content-Range` resume checks, `packageName`/`versionCode`/`sameSigner` verification, `minSupportedVersion` fallback, localized Vietnamese UI with Retry, and zero `openExternal` bypass inside the native Android `.apk` download flow (`c36b386`, `cedb509`, `44b4504`).
-- **Universal Package Guard:** Rejects automatic Universal APK download/install on legacy `com.spotify.music` installs and unknown package IDs, serving `packages.universal` (with `packages.standard` compatibility alias only) for `com.valzevox.eclipsemobile` (`2fb6f23`).
-- **Tag-Push-Only Release Pipeline & CI Metadata Gates (PR #1, #3, #5, `P1-5` CLOSED):** Removed plaintext keystore defaults so release builds fail closed without secrets, enforced strict `vX.Y.Z` tag and `origin/main` ancestry checks plus mandatory `release_notes_<tag>.md` validation before JDK/build/keystore decode, removed `workflow_dispatch` completely from `release.yml` (manual branch verification stays in zero-secret `ci.yml`, manual unsigned iOS previews live in separate `ios-preview.yml`), added `umask 077` keystore decode, `if: always()` cleanup, `concurrency` serialization, exact-boundary `aapt2`/`aapt`/`apkanalyzer` metadata inspection for both Debug CI and Release builds (plus `apksigner verify` and non-debug cert enforcement on Release), exact `.apk` allowlist for `latest.json`, `draft: true`, `make_latest: 'false'`, `prerelease: false`, `npm ci`, and zero `${{ }}` shell interpolations in `run:` blocks (`cedb509`, `44b4504`, `30ec052`, `2fb6f23`, `9c6f30c`, `5f81608`, `2656d50`, `7833378`, `ea6703a`).
-- **Release Docs Refresh (PR #9):** Updated readiness dossier, migration guide, security audit, and pre-release notes (`f6c1dcc`, merged `9b79c9e`).
-
-## Known Limitations & Pre-Release Security Status
-- **Production release blockers (`P0-1`, `P0-2` — OPEN):** Legacy `android/eclipse-release.jks` remains reachable in public Git history (absent from current `main`/`dev` trees), and offline replacement keystore rotation is unverified (`P0-1`). Only `RELEASE_KEYSTORE_BASE64` is present in GitHub Secrets (dated `2026-11-29`, predating `2026-11-30` history events); `ECLIPSE_KEYSTORE_PASSWORD`, `ECLIPSE_KEY_PASSWORD`, and `ECLIPSE_KEY_ALIAS` are missing (`P0-2`).
-- **Open pre-migration security gates (`P1-1`, `P1-3`, `P1-4` — OPEN):** Fallback Last.fm app credentials remain temporarily active at `src/server/server.js:7943-7944` pending owner Model A/B decision (`P1-1`), embedded `GENIUS_CLIENT_TOKEN` (`src/server/server.js:3824`, `scripts/probe-genius.js:9`) requires ownership review/rotation (`P1-3`), and mobile `src/server/ytm-auth.js:144-146` Base64 fallback labeled `enc: true` (no `createCipheriv` in `mobile/shims/crypto.js`, no `__eclipseHardwareVault` native provider) plus iOS Files-visible `Directory.Documents` storage (`mobile/shims/store.js:11`) remain open (`P1-4`). Resolved gates: **`P1-2`** (ZingMP3 TLS verification) and **`P1-5`** (`release.yml` `workflow_dispatch` removal) are **CLOSED**.
-- **Release workflow & SideStore follow-ups:** `release.yml` `build-apk` does not yet pin against the historic compromised keystore certificate fingerprint, `release.yml` `build-ipa` does not yet run `unzip -t`/`_CodeSignature`/`.mobileprovision`/`codesign --verify`/`Info.plist` checks (unlike `ios-preview.yml`), and `.github/sidestore-source.js:90` still declares `minOSVersion: '15.0'` (vs `16.2` in Xcode) and uses `github.run_number` for `buildVersion` instead of `10300`.
-- **On-device token storage limitation (`P2-1`, `P2-2`):** Although excluded from backups, `eclipse_listenbrainz_token` (`mobile/listenbrainz.js:4,26,29`) and mobile session vault entries (`eclipse_secret_` in `mobile/bridge.js:116-124`) currently remain in device WebView `localStorage` rather than hardware-backed Android Keystore or iOS Keychain storage.
-
-## Verification & QA Status
-- **Live GitHub Actions CI (`main` @ `ebcc653`, push run `51903166799`):** `success` (**980 tests | 979 pass | 0 fail | 0 cancelled | 1 skipped**, bridge smoke **5/5 pass**, exact-1 Universal Debug APK `com.valzevox.eclipsemobile` / `10300` / `1.3.0`, fail-closed `:app:validateSigningRelease` verified).
-- **Live GitHub Actions CI (`dev` @ `91273e7`, push run `51905537322`):** `success` (**988 tests | 987 pass | 0 fail | 0 cancelled | 1 skipped**, bridge smoke **5/5 pass**, exact-1 Universal Debug APK `com.valzevox.eclipsemobile` / `10300` / `1.3.0`, fail-closed `:app:validateSigningRelease` verified).
-- **Live PR #11 CI (`dev` -> `main` @ `91273e7`, pull_request run `51905566837`):** `success` (**988 tests | 987 pass | 0 fail | 0 cancelled | 1 skipped**, bridge smoke **5/5 pass**, exact-1 Universal Debug APK `com.valzevox.eclipsemobile` / `10300` / `1.3.0`, fail-closed `:app:validateSigningRelease` verified).
-- **PR #11 ECC Tools audit (`91273e7`, comment `8085967692`, comment-only due to missing `Checks: read and write`):** **4 passed | 2 neutral | 0 failed | 0 pending | 0 errored** (`PR Config Audit`, `PR Harness Audit`, `Security Evidence`, `Hosted Promotion Readiness` passed; `PR Risk Taxonomy` and `Reference Set Readiness` neutral).
-- **macOS `Eclipse iOS Preview` IPA build:** **`PENDING_PROMOTION_TO_MAIN` / `UNVERIFIED`** (requires PR #11 merged to `main` before manual `workflow_dispatch` appears in GitHub Actions UI).
-- **Signed release APK, `release.yml` Draft Release, & physical-device QA:** All **9** real-device upgrade, migration, Vivo/iQOO runtime Island, OEM runtime, signed release APK, live auto-updater E2E, and physical iOS sideload scenarios remain **`UNVERIFIED`**.
-
-## Full Changelog
-https://github.com/valzevox/eclipse-mobile/compare/v1.2.0...v1.3.0
+All changes: https://github.com/valzevox/eclipse-mobile/compare/v1.2.0...v1.3.0

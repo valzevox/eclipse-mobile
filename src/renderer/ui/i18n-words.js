@@ -395,6 +395,16 @@ This song plays {0} times|Bài này sẽ phát {0} lần
 Live streams can't be looped|Không lặp được buổi phát trực tiếp
 Into the language of the app|Sang ngôn ngữ của ứng dụng
 These lyrics are already in your language|Lời bài này đã đúng ngôn ngữ bạn đang dùng
+Songs from an earlier install|Bài hát từ lần cài trước
+Finds the songs Eclipse saved in Music/Eclipse before you installed it again. The phone asks if Eclipse may read music|Tìm các bài Eclipse đã lưu trong Music/Eclipse trước khi bạn cài lại. Điện thoại sẽ hỏi có cho Eclipse đọc nhạc không
+Find|Tìm
+Allow Music and audio for Eclipse in the phone's settings, then press Find again|Hãy cho Eclipse quyền Nhạc và âm thanh trong cài đặt điện thoại, rồi bấm Tìm lại
+Eclipse restarts to find your songs|Eclipse khởi động lại để tìm bài hát của bạn
+Did Eclipse save songs on this phone before you installed it again? It can find them if you let it read music.|Trước khi cài lại, Eclipse có lưu bài hát nào trên máy này không? Nếu bạn cho phép đọc nhạc, Eclipse sẽ tìm lại được.
+Backup restored. Sign in to your music accounts again|Đã khôi phục bản sao lưu. Hãy đăng nhập lại các tài khoản nhạc
+Backup of "{0}" saved. Switch to your other profiles and back them up too|Đã lưu bản sao lưu của "{0}". Hãy chuyển sang các hồ sơ khác và sao lưu nữa
+This version cannot go over the one you have. Back up every profile in Settings > Storage first, then uninstall Eclipse, install the new version and restore.|Bản này không cài đè lên bản đang có được. Hãy sao lưu từng hồ sơ trong Cài đặt > Lưu trữ trước, rồi gỡ Eclipse, cài bản mới và khôi phục.
+Open the guide|Mở hướng dẫn
 Words|Từ
 Lyrics removed|Đã xóa lời bài hát
 {0} / {1} lines synced|Đã khớp {0} / {1} dòng
@@ -582,7 +592,7 @@ Sets interface opacity to {0}% when you add a background. You can change it afte
 Apply intensity to background|Áp dụng độ đậm màu cho nền
 Tint background and surface panels with the accent color and intensity|Nhuộm nền và các bảng theo màu nhấn và độ đậm
 Transparency|Độ trong suốt
-Falling snow, string lights and a winter sky. Turns on by itself from December {0} to January {1}. The snow rests in performance mode and with Reduce motion|Tuyết rơi, dây đèn và bầu trời mùa đông. Tự bật từ {0} tháng 12 đến {1} tháng 1. Tuyết ngừng ở chế độ hiệu suất và khi bật Giảm chuyển động
+Falling blossoms, lanterns and a warm red sky. Turns on by itself {0} days before the Lunar New Year and off {1} days after it. The blossoms rest in performance mode and with Reduce motion|Hoa mai hoa đào rơi, đèn lồng và bầu trời đỏ ấm. Tự bật trước Tết {0} ngày và tự tắt sau mùng một {1} ngày. Hoa ngừng rơi ở chế độ hiệu suất và khi bật Giảm chuyển động
 Moving background|Nền chuyển động
 Canvas|Nền video (Canvas)
 Canvas videos on Wi-Fi only|Nền video chỉ khi có Wi-Fi
@@ -718,7 +728,8 @@ Amber|Hổ phách
 Red|Đỏ
 Pink|Hồng
 Gray|Xám
-Christmas theme|Chủ đề Giáng sinh
+Lunar New Year theme|Giao diện Tết
+The Lunar New Year theme is on|Giao diện Tết đang bật
 Fullscreen karaoke|Karaoke toàn màn hình
 Loop|Lặp
 Start: half a second later|Bắt đầu: muộn hơn nửa giây
@@ -792,6 +803,38 @@ Artist not found|Không tìm thấy nghệ sĩ
 Playlist not found|Không tìm thấy danh sách phát
 SoundCloud sign-in expired. Connect again.|Phiên đăng nhập SoundCloud đã hết hạn. Hãy kết nối lại.
 Spotify sign-in expired. Connect again.|Phiên đăng nhập Spotify đã hết hạn. Hãy kết nối lại.
+Accounts & import|Tài khoản & nhập nhạc
+Video & Canvas|Video & nền động
+Colors & background|Màu sắc & nền
+Screen & language|Màn hình & ngôn ngữ
+Downloads & storage|Tải về & bộ nhớ
+You|Của bạn
+Look|Giao diện
+This phone|Máy này
+Between songs|Giữa hai bài
+Outside the app|Khi rời ứng dụng
+Searched before|Đã tìm
+{0} on|Đang bật {0}
+One part|Lặp một đoạn
+{0} st|{0} nửa cung
++{0} st|+{0} nửa cung
+Find songs|Tìm bài hát
+Bring back removed songs ({0})|Hiện lại bài đã xóa ({0})
+Found {0} songs on this phone|Tìm thấy {0} bài trong máy
+No new songs on this phone|Không có bài mới trong máy
+Could not read the phone's music|Không đọc được nhạc trong máy
+Put songs into the Eclipse folder in the Files app and they show up here|Bỏ nhạc vào thư mục Eclipse trong ứng dụng Tệp, bài hát sẽ hiện ở đây
+Eclipse finds the songs on this phone by itself once it may read music. They stay where they are.|Cho phép đọc nhạc thì Eclipse tự tìm bài hát trong máy. Tệp vẫn nằm nguyên chỗ cũ.
+The file could not be played, so it plays online|Tệp không phát được nên đang phát bản trực tuyến
+Matched with "{0}"|Đã ghép với "{0}"
+No song is matched with this file|Tệp này không ghép với bài nào
+Change the matched song|Đổi bài được ghép
+Choose the matching song|Chọn bài khớp với tệp
+Which song is this file?|Tệp này là bài nào?
+Its cover, moving background and music video come from the song you choose. The sound stays your file.|Ảnh bìa, nền động và MV lấy theo bài bạn chọn. Tiếng vẫn là tệp của bạn.
+None of these|Không phải bài nào ở đây
+Searching…|Đang tìm…
+No songs found|Không tìm thấy bài nào
 `;
 
   // simplified Chinese | traditional Chinese | Japanese | Korean
@@ -809,6 +852,8 @@ Next|下一首|下一首|次の曲|다음 곡
 Next / Previous|下一首 / 上一首|下一首 / 上一首|次の曲 / 前の曲|다음 곡 / 이전 곡
 Up next|接下来播放|接下來播放|次に再生|다음 곡
 Playback|播放|播放|再生|재생
+Lunar New Year theme|春节主题|春節主題|旧正月テーマ|설날 테마
+The Lunar New Year theme is on|春节主题已开启|春節主題已開啟|旧正月テーマがオンです|설날 테마가 켜져 있습니다
 Shuffle play|随机播放|隨機播放|シャッフル再生|셔플 재생
 Recently played|最近播放|最近播放|最近再生した曲|최근 재생한 곡
 Most played|播放最多|最常播放|再生回数順|가장 많이 재생
@@ -913,6 +958,16 @@ Seek|调整进度|調整進度|シーク|탐색
 Seek ±{0}s|快进/快退 {0} 秒|快轉/倒轉 {0} 秒|{0} 秒進む/戻る|{0}초 앞/뒤로
 Volume ±{0}%|音量 ±{0}%|音量 ±{0}%|音量 ±{0}%|볼륨 ±{0}%
 These lyrics are already in your language|歌词已经是你当前使用的语言|歌詞已經是你目前使用的語言|この歌詞はすでに使用中の言語です|이 가사는 이미 사용 중인 언어입니다
+Songs from an earlier install|以前安装时保存的歌曲|以前安裝時儲存的歌曲|以前のインストールの曲|이전 설치에서 저장한 곡
+Finds the songs Eclipse saved in Music/Eclipse before you installed it again. The phone asks if Eclipse may read music|查找重新安装前 Eclipse 保存在 Music/Eclipse 中的歌曲。手机会询问是否允许 Eclipse 读取音乐|尋找重新安裝前 Eclipse 儲存在 Music/Eclipse 中的歌曲。手機會詢問是否允許 Eclipse 讀取音樂|再インストール前に Eclipse が Music/Eclipse に保存した曲を探します。音楽の読み取りを許可するか確認されます|다시 설치하기 전에 Eclipse가 Music/Eclipse에 저장한 곡을 찾습니다. 휴대폰에서 음악 읽기 허용 여부를 묻습니다
+Find|查找|尋找|探す|찾기
+Allow Music and audio for Eclipse in the phone's settings, then press Find again|请在手机设置中允许 Eclipse 访问音乐和音频，然后再次点击“查找”|請在手機設定中允許 Eclipse 存取音樂和音訊，然後再次點選「尋找」|端末の設定で Eclipse に「音楽とオーディオ」を許可してから、もう一度「探す」を押してください|휴대폰 설정에서 Eclipse에 음악 및 오디오를 허용한 다음 찾기를 다시 누르세요
+Eclipse restarts to find your songs|Eclipse 将重新启动以查找你的歌曲|Eclipse 將重新啟動以尋找你的歌曲|曲を探すため Eclipse を再起動します|곡을 찾기 위해 Eclipse를 다시 시작합니다
+Did Eclipse save songs on this phone before you installed it again? It can find them if you let it read music.|重新安装之前，Eclipse 是否在这部手机上保存过歌曲？允许读取音乐后即可找回。|重新安裝之前，Eclipse 是否在這支手機上儲存過歌曲？允許讀取音樂後即可找回。|再インストール前に、Eclipse はこの端末に曲を保存していましたか？音楽の読み取りを許可すると見つけられます。|다시 설치하기 전에 Eclipse가 이 휴대폰에 곡을 저장했나요? 음악 읽기를 허용하면 찾을 수 있습니다.
+Backup restored. Sign in to your music accounts again|备份已恢复。请重新登录你的音乐账号|備份已還原。請重新登入你的音樂帳號|バックアップを復元しました。音楽アカウントにもう一度ログインしてください|백업을 복원했습니다. 음악 계정에 다시 로그인하세요
+Backup of "{0}" saved. Switch to your other profiles and back them up too|已保存“{0}”的备份。请切换到其他个人资料并同样备份|已儲存「{0}」的備份。請切換到其他個人檔案並同樣備份|「{0}」のバックアップを保存しました。ほかのプロフィールに切り替えて同じように保存してください|"{0}" 백업을 저장했습니다. 다른 프로필로 전환해 함께 백업하세요
+This version cannot go over the one you have. Back up every profile in Settings > Storage first, then uninstall Eclipse, install the new version and restore.|此版本无法覆盖安装。请先在“设置 > 存储”中备份每个个人资料，然后卸载 Eclipse，安装新版本并恢复。|此版本無法覆蓋安裝。請先在「設定 > 儲存空間」中備份每個個人檔案，然後解除安裝 Eclipse，安裝新版本並還原。|このバージョンは上書きできません。先に「設定 > ストレージ」で各プロフィールをバックアップし、Eclipse をアンインストールしてから新しいバージョンを入れて復元してください。|이 버전은 기존 앱 위에 설치할 수 없습니다. 먼저 설정 > 저장공간에서 모든 프로필을 백업한 뒤 Eclipse를 삭제하고 새 버전을 설치해 복원하세요.
+Open the guide|打开指南|開啟指南|ガイドを開く|가이드 열기
 Words|字词|字詞|単語|단어
 Pitch|音高|音高|ピッチ|음높이
 Speed & Pitch|速度与音高|速度與音高|速度とピッチ|속도와 음높이
@@ -1021,6 +1076,29 @@ New|新|新|新着|신규
 Sleep|睡眠定时|睡眠定時|おやすみ|취침 타이머
 Sleep timer|睡眠定时|睡眠定時|スリープタイマー|취침 타이머
 No lyrics|暂无歌词|沒有歌詞|歌詞なし|가사 없음
+Accounts & import|账号与导入|帳號與匯入|アカウントと取り込み|계정 및 가져오기
+Video & Canvas|视频与动态背景|影片與動態背景|動画と動く背景|동영상 및 배경
+Colors & background|颜色与背景|顏色與背景|色と背景|색상 및 배경
+Screen & language|屏幕与语言|螢幕與語言|画面と言語|화면 및 언어
+Downloads & storage|下载与存储|下載與儲存|ダウンロードと保存|다운로드 및 저장공간
+You|你的|你的|あなた|내 정보
+Look|外观|外觀|見た目|모양
+This phone|本机|本機|この端末|이 휴대폰
+Between songs|歌曲之间|歌曲之間|曲と曲の間|곡 사이
+Outside the app|离开应用时|離開 App 時|アプリの外|앱 밖에서
+Searched before|搜索过|搜尋過|以前の検索|이전 검색
+{0} on|已开启 {0} 项|已開啟 {0} 項|{0} 件オン|{0}개 켜짐
+One part|循环片段|循環片段|一部分|한 부분
+{0} st|{0} 半音|{0} 半音|{0} 半音|{0} 반음
++{0} st|+{0} 半音|+{0} 半音|+{0} 半音|+{0} 반음
+Bring back removed songs ({0})|恢复已移除的歌曲（{0}）|恢復已移除的歌曲（{0}）|削除した曲を戻す（{0}）|삭제한 노래 다시 표시 ({0})
+Find songs|查找歌曲|尋找歌曲|曲を探す|노래 찾기
+Found {0} songs on this phone|在本机找到 {0} 首歌曲|在本機找到 {0} 首歌曲|この端末で {0} 曲見つかりました|이 휴대폰에서 {0}곡을 찾았습니다
+No new songs on this phone|本机没有新歌曲|本機沒有新歌曲|この端末に新しい曲はありません|이 휴대폰에 새 노래가 없습니다
+Change the matched song|更换匹配的歌曲|更換配對的歌曲|対応する曲を変更|연결된 노래 변경
+Choose the matching song|选择匹配的歌曲|選擇配對的歌曲|対応する曲を選ぶ|맞는 노래 선택
+Which song is this file?|这个文件是哪首歌？|這個檔案是哪首歌？|このファイルはどの曲ですか？|이 파일은 어떤 노래인가요?
+None of these|都不是|都不是|どれでもない|해당 없음
 `;
 
   // the short word | what the translator gets
@@ -1110,6 +1188,15 @@ Customize track art|Change the picture of this song
 Read|Read this text
 View|View this page
 Set up sync|Set up synchronization
+You|Your account
+Look|Appearance
+Outside the app|When the app is not open
+Searched before|Previously searched
+{0} on|{0} switched on
+One part|One part of the song
+{0} st|{0} semitones
++{0} st|+{0} semitones
+Find songs|Look for songs
 `;
 
   // names and sample text: the same in every language

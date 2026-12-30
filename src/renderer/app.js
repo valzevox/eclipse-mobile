@@ -306,6 +306,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (tryProxyFallback(state.loadToken, state.currentTrack)) return;
       if (retryFresh(state.loadToken, state.currentTrack)) return;
       updatePlayPauseButton(false, false);
+      if (playLocalOnline(state.loadToken, state.currentTrack)) return;
       if (skipUnplayable(state.loadToken, state.currentTrack)) return;
       if (state.currentTrack.platform === 'local') eclipseShowToast(Tm('File missing from library'));
       else eclipseShowToast(Tm('Could not play this song. Try again or skip.'), 'error');
@@ -1520,8 +1521,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   wireSettingDropdown('lyrics-source', 'eclipse_lyrics_source', 'lrclib', reloadLyrics);
   wireSettingDropdown('word-source', 'eclipse_word_source', 'auto', reloadLyrics);
 
-  LYRICS_SOURCES = ['lrclib', 'synclrc', 'zingmp3', 'nhaccuatui', 'genius', 'netease', 'kugou']; // shared with modules (modules/core/app-state.js)
-  LYRICS_SOURCE_NAMES = { custom: 'Custom', lrclib: 'LRCLIB', synclrc: 'SyncLRC', zingmp3: 'Zing MP3', nhaccuatui: 'NhacCuaTui', genius: 'Genius', musixmatch: 'Musixmatch', netease: 'NetEase', kugou: 'KuGou' }; // shared with modules (modules/core/app-state.js)
+  LYRICS_SOURCES = ['lrclib', 'synclrc', 'zingmp3', 'nhaccuatui', 'genius', 'netease', 'kugou', 'betterlyrics', 'qqmusic', 'ytmusic']; // shared with modules (modules/core/app-state.js)
+  LYRICS_SOURCE_NAMES = { custom: 'Custom', lrclib: 'LRCLIB', synclrc: 'SyncLRC', zingmp3: 'Zing MP3', nhaccuatui: 'NhacCuaTui', genius: 'Genius', musixmatch: 'Musixmatch', netease: 'NetEase', kugou: 'KuGou', betterlyrics: 'Better Lyrics', qqmusic: 'QQ Music', ytmusic: 'YouTube Music' }; // shared with modules (modules/core/app-state.js)
 
   btnCycleSource = el.btnCycleLyricsSource || document.getElementById('btn-cycle-lyrics-source'); // shared with modules (modules/core/app-state.js)
   wireBtnCycleSource();

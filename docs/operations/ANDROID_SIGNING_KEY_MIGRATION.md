@@ -7,6 +7,18 @@
 
 ---
 
+## 0. Changes after Wave 8 (`RELEASE_BLOCKED` stays)
+
+The sections below describe `95d6f6e`. Since then, in code, **not verified on physical devices**:
+
+- **`READ_MEDIA_AUDIO` gap (gap 5):** declared, with `READ_EXTERNAL_STORAGE` up to Android 12 (`maxSdkVersion="32"`). Asked for only from `Settings -> Storage -> Songs from an earlier install` or once after a restore. It gives back reading; Android still does not let the new install overwrite those files, so the fallback to private storage stays.
+- **Signer mismatch:** the update window tells people to back up every profile and reinstall, and opens the guide. This helps updates from `v1.3.0` on; people on `v1.2.0` do not have it, so release notes and the website must still tell them.
+- **Gap 1 (active profile only):** the format is unchanged; the message after a backup reminds of the other profiles. After a restore Eclipse says that music accounts need a new sign-in (gap 2).
+- **Open:** gaps 3, 4 and 6 are unchanged, and so are all real-device scenarios.
+- **First signed Dev Build with the new key (run `52059031788`, `860e688`):** published to the `dev-build` pre-release. Checked after download: one APK (`com.valzevox.eclipsemobile`, `1.3.0` / `10300`), one signer `37ea7fbe...6358`, hashes and sizes equal to `dev-latest.json`; `v1.2.0` unchanged. The four obsolete assets were removed. (The run before it, `52057420597`, stopped at signing because of a wrong secret and published nothing.) Not installed on a physical device yet.
+
+---
+
 ## 1. Wave 8 Revalidation (`18db2b4..95d6f6e`) & Live `v1.2.0` (`490925650`)
 
 - **Zero drift in Android/backup/updater/migration-doc files (`PASS_VERIFIED`):** `git diff --name-only 18db2b4..95d6f6e` (`24` files: `9` PR #13 + `15` `739e170`, `0` overlap) modified **`0` files** under `android/`, `AppUpdater.java`, `MediaControlsPlugin.java`, `AndroidManifest.xml`, `build.gradle`, `backup-core.js`, `backup.js`, `store.js`, `update-notifier.js`, or `docs/release/universal-apk-migration-v1.3.0.md`.

@@ -272,9 +272,12 @@
 
   // iPhone: lyrics on the lock screen and in the Dynamic Island (mobile/live-activity.js)
   const trRow = document.getElementById('btn-tr-enabled') && document.getElementById('btn-tr-enabled').closest('.setting-item');
-  // the phone's own playback rows go to Tracks → Playback
+  // the phone's own rows go to the group they belong to (Settings > Playback when none is named)
   const playbackGroup = document.querySelector('.m3-group[data-group="playback"]');
-  const addPlaybackRow = (row) => { if (playbackGroup) playbackGroup.append(row); else trRow.parentElement.insertBefore(row, trRow); };
+  const addPlaybackRow = (row, group) => {
+    const place = (group && document.querySelector(`.m3-group[data-group="${group}"]`)) || playbackGroup;
+    if (place) place.append(row); else trRow.parentElement.insertBefore(row, trRow);
+  };
   if (playbackGroup || trRow) {
     const prefOn = localStorage.getItem('eclipse_prefer_official_audio') !== '0';
     const row = document.createElement('div');
@@ -293,7 +296,7 @@
       sw.classList.toggle('active', on);
       localStorage.setItem('eclipse_prefer_official_audio', on ? '1' : '0');
     });
-    addPlaybackRow(row);
+    addPlaybackRow(row, 'video');
     const sbOn = localStorage.getItem('eclipse_sponsorblock') === '1';
     const sbRow = document.createElement('div');
     sbRow.className = 'setting-item';
@@ -335,7 +338,7 @@
         localStorage.setItem('eclipse_status_lyrics', on ? '1' : '0');
         window.dispatchEvent(new Event('eclipse:lyrics'));
       });
-      addPlaybackRow(slRow);
+      addPlaybackRow(slRow, 'lyrics-display');
       const ovOn = localStorage.getItem('eclipse_di_overlay') === 'on';
       const ovRow = document.createElement('div');
       ovRow.className = 'setting-item';
@@ -367,7 +370,7 @@
         window.addEventListener('eclipse:overlay', showOverlay);
         showOverlay();
       }
-      addPlaybackRow(ovRow);
+      addPlaybackRow(ovRow, 'outside');
       const erRow = document.createElement('div');
       erRow.className = 'setting-item';
       erRow.dataset.setting = 'exit-report';
@@ -384,7 +387,7 @@
         if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(() => {});
         if (window.EclipseCore && typeof window.EclipseCore.toast === 'function') window.EclipseCore.toast(window.EclipseI18n.Tm('Copied exit report'));
       });
-      addPlaybackRow(erRow);
+      addPlaybackRow(erRow, 'system');
       const hrOn = localStorage.getItem('eclipse_high_refresh') !== '0';
       const hrRow = document.createElement('div');
       hrRow.className = 'setting-item';
@@ -404,7 +407,7 @@
         localStorage.setItem('eclipse_high_refresh', on ? '1' : '0');
         window.Capacitor?.Plugins?.MurielMedia?.setHighRefreshRate?.({ enabled: on }).catch(() => {});
       });
-      addPlaybackRow(hrRow);
+      addPlaybackRow(hrRow, 'performance');
     }
     const isIos = window.Capacitor?.getPlatform?.() === 'ios';
     const glOn = isIos ? localStorage.getItem('eclipse_gapless') === '1' : localStorage.getItem('eclipse_gapless') !== '0';
@@ -448,7 +451,7 @@
     la.available().then((ok) => {
       if (!ok) window.EclipseI18n.text(row.querySelector('.la-hint'), 'Turn on Live Activities for Eclipse in the iPhone Settings app first (needs iOS 16.2 or newer).');
     });
-    addPlaybackRow(row);
+    addPlaybackRow(row, 'outside');
     const cmOn = localStorage.getItem('eclipse_di_compact_mode') === 'lyric';
     const cmRow = document.createElement('div');
     cmRow.className = 'setting-item';
@@ -467,7 +470,7 @@
       cmSw.classList.toggle('active', on);
       localStorage.setItem('eclipse_di_compact_mode', on ? 'lyric' : 'wave');
     });
-    addPlaybackRow(cmRow);
+    addPlaybackRow(cmRow, 'outside');
   }
 
   // Android: let Eclipse off battery optimization so the phone doesn't stop it in the background (media-controls.js)
@@ -494,7 +497,7 @@
     // some phones send you to the battery list in Settings instead of asking
     document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
     refresh();
-    addPlaybackRow(row);
+    addPlaybackRow(row, 'outside');
   }
 
   const normalizeMiniPlayerStyle = (v) => (v === 'island' || v === 'both' ? v : 'bar');
@@ -534,7 +537,7 @@
       });
     });
     syncStyleBtns(normalizeMiniPlayerStyle((() => { try { return localStorage.getItem('eclipse_mini_player_style'); } catch { return null; } })()));
-    addPlaybackRow(mpRow);
+    addPlaybackRow(mpRow, 'playbar');
   }
 
   // Android: the song in the island at the top of the screen, as an Android 16 live update (media-controls.js).
@@ -603,12 +606,12 @@
       });
       document.addEventListener('visibilitychange', () => { if (!document.hidden) { refresh(); isl.refresh(); } });
       show(s);
-      addPlaybackRow(row);
+      addPlaybackRow(row, 'outside');
     });
   }
 
   // settings that only make sense on desktop
-  ['btn-hw-accel', 'btn-tray-on-close', 'btn-media-keys'].forEach((id) => {
+  ['btn-hw-accel', 'btn-tray-on-close', 'btn-media-keys', 'btn-no-hand-cursor', 'btn-install-tools'].forEach((id) => {
     const row = document.getElementById(id) && document.getElementById(id).closest('.setting-item');
     if (row) row.style.display = 'none';
   });
@@ -728,13 +731,13 @@
      PURE BLACK AMOLED TOGGLE IN SETTINGS
      ----------------------------------------------------------- */
   function injectPureBlackSetting() {
-    const appearanceSection = document.querySelector('#view-settings .settings-section');
+    const appearanceSection = document.querySelector('.m3-group[data-group="colors"]');
     if (!appearanceSection) return;
     if (document.getElementById('setting-row-amoled')) return;
 
     const row = document.createElement('div');
     row.id = 'setting-row-amoled';
-    row.className = 'settings-row';
+    row.className = 'setting-item settings-row';
     row.innerHTML = `
       <div>
         <div style="font-weight:600; font-size:14px; color:var(--md-sys-color-on-surface, #fff);" data-i18n>Pure Black (AMOLED)</div>
@@ -805,14 +808,6 @@
           <span data-i18n>Shuffle</span>
         </button>
       </div>
-
-      <div class="local-filter-chip" id="chip-filter-short">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="10"></circle>
-          <polyline points="12 6 12 12 16 14"></polyline>
-        </svg>
-        <span data-i18n>Hide &lt; 30s</span>
-      </div>
     `;
 
     const searchBox = document.getElementById('local-search-box');
@@ -822,13 +817,20 @@
       localView.appendChild(toolbar);
     }
 
+    // the list as it is shown (search included); -1: anywhere in it
+    const playLocal = (at) => {
+      const list = window.localSongsShown ? window.localSongsShown() : [];
+      if (!list.length) return;
+      const i = at < 0 ? Math.floor(Math.random() * list.length) : at;
+      window.EclipseCore.playTrack(list[i], list, i);
+    };
+
     // Bind Play All
     document.getElementById('btn-local-play-all')?.addEventListener('click', () => {
       if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Haptics) {
         window.Capacitor.Plugins.Haptics.impact({ style: 'medium' }).catch(() => {});
       }
-      const firstTrack = document.querySelector('#local-tracks-list .track-item');
-      if (firstTrack) firstTrack.click();
+      playLocal(0);
     });
 
     // Bind Shuffle
@@ -836,43 +838,9 @@
       if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Haptics) {
         window.Capacitor.Plugins.Haptics.impact({ style: 'medium' }).catch(() => {});
       }
-      const tracks = document.querySelectorAll('#local-tracks-list .track-item');
-      if (tracks.length > 0) {
-        const randIdx = Math.floor(Math.random() * tracks.length);
-        tracks[randIdx].click();
-      }
+      playLocal(-1);
     });
 
-    // Bind Filter < 30s
-    let hideShort = localStorage.getItem('eclipse_hide_short_tracks') === 'true';
-    const filterChip = document.getElementById('chip-filter-short');
-    if (filterChip) {
-      if (hideShort) filterChip.classList.add('active');
-      filterChip.addEventListener('click', () => {
-        if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Haptics) {
-          window.Capacitor.Plugins.Haptics.impact({ style: 'light' }).catch(() => {});
-        }
-        hideShort = !hideShort;
-        filterChip.classList.toggle('active', hideShort);
-        localStorage.setItem('eclipse_hide_short_tracks', hideShort ? 'true' : 'false');
-
-        // Apply filter to DOM list
-        const items = document.querySelectorAll('#local-tracks-list .track-item');
-        items.forEach(item => {
-          const durText = item.querySelector('.track-duration')?.textContent || '';
-          if (hideShort && durText) {
-            const parts = durText.split(':').map(Number);
-            if (parts.length === 2) {
-              const sec = parts[0] * 60 + parts[1];
-              if (sec < 30) item.style.display = 'none';
-              else item.style.display = '';
-            }
-          } else {
-            item.style.display = '';
-          }
-        });
-      });
-    }
   }
 
   window.injectLocalToolbar = injectLocalToolbar;

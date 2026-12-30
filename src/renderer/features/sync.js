@@ -515,7 +515,7 @@
     btn.className = 'settings-nav-btn';
     btn.dataset.cat = 'sync';
     btn.innerHTML = `${ICON}<span data-i18n>Sync</span>`;
-    nav.insertBefore(btn, nav.querySelector('[data-cat="storage"]') || nav.querySelector('[data-cat="about"]'));
+    (nav.querySelector('[data-cat="profiles"]') || nav.querySelector('[data-cat="integrations"]')).after(btn);
     section = document.createElement('div');
     section.className = 'settings-section sync-section';
     section.dataset.cat = 'sync';
@@ -550,7 +550,7 @@
     renderInvite();
     if (!section) return;
     const cats = catsOn();
-    const parts = [`<span class="settings-section-title" data-i18n>Sync <span class="sync-badge" data-i18n>New</span></span>`];
+    const parts = [`<span class="settings-section-title" data-i18n>Sync <span class="sync-badge" data-new="sync" data-i18n>New</span></span>`];
     // every profile on this device has its own group (its keys, device id included, are its own: profiles-core.js)
     const prof = window.EclipseProfiles;
     const profNote = prof && prof.list().length > 1

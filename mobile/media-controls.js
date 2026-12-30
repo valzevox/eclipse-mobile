@@ -136,6 +136,7 @@ module.exports = function mediaControls() {
     openSoundcloudLogin: (opts) => plugin.openSoundcloudLogin(opts || {}).catch((err) => ({ success: false, error: err?.message || String(err) })),
     openSpotifyLogin: (opts) => plugin.openSpotifyLogin(opts || {}).catch((err) => ({ success: false, error: err?.message || String(err) })),
     fetchWithCookie: (opts) => plugin.fetchWithCookie(opts),
+    savedSongs: (ask) => plugin.savedSongs({ ask: !!ask }).catch(() => null),
     isPlaybackRunning: () => plugin.isPlaybackRunning().catch(() => ({ running: false, playing: false })),
     persistPlaybackStateSync: (state) => plugin.persistPlaybackStateSync({ state: typeof state === 'string' ? state : JSON.stringify(state) }).catch(() => ({ ok: false })),
     // App update (AppUpdater.java): background download with a notification, installer opened only from a tap.

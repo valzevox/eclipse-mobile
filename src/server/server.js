@@ -296,6 +296,7 @@ function saveTrackMetadata(cleanId, meta) {
 }
 
 let libraryIndex = readJsonFile(LIBRARY_PATH);
+const localLibrary = require('./local-library');
 
 function saveLibraryIndex() {
   try {
@@ -2896,6 +2897,11 @@ const LIBRARY_MIME_TYPES = {
 
 async function handleLibraryFile(req, res, trackId) {
   const item = hasOwn(libraryIndex, trackId) ? libraryIndex[trackId] : null;
+  // found on the phone (mobile/phone-songs.js): the page opens it from where it is
+  if (item && item.uri && !item.gone) {
+    res.writeHead(200, { 'X-Phone-File': item.uri });
+    return res.end();
+  }
   if (!item || !item.file) {
     res.writeHead(404);
     return res.end('File not found in library');
@@ -3263,7 +3269,7 @@ async function processLocalCovers() {
     while (localCoverQueue.length) {
       const id = localCoverQueue.shift();
       const item = libraryIndex[id];
-      if (!item) continue;
+      if (!item || !item.file) continue;
       const dest = localCoverPath(id);
       if (fs.existsSync(dest)) continue;
       let ok = await extractEmbeddedCover(path.join(LIBRARY_DIR, item.file), dest);
@@ -4874,6 +4880,7 @@ function getFetchedLyricsPath(title, artist, source = '') {
 
 // raised when what decides whether saved lyrics belong to the song changes: older saved lyrics are looked up again
 const LYRICS_CACHE_VERSION = 3;
+const moreLyrics = require('./lyrics-more');
 
 // What YouTube Music credits a video with (artists, listed name), so lyrics and the official audio are looked up by
 // the real artist whatever the upload's title says. Answers kept; a failed lookup is asked again after 10 min.
@@ -5293,6 +5300,9 @@ async function handleLyrics(req, res, title, artist, allowOnline = true, duratio
       kugou: (t, a) => fetchKugouLyrics(t, a, duration),
       zingmp3: (t, a) => fetchZingMp3Lyrics(t, a),
       nhaccuatui: (t, a) => fetchNhaccuatuiLyrics(t, a),
+      betterlyrics: (t, a) => moreLyrics.betterLyrics(t, a, duration),
+      qqmusic: (t, a) => moreLyrics.qqMusic(t, a, isStrictLyricMatch),
+      ytmusic: () => moreLyrics.ytMusic(pid),
     };
 
     if (normSource === 'custom') {
@@ -5347,6 +5357,9 @@ async function handleLyrics(req, res, title, artist, allowOnline = true, duratio
         ['kugou', () => tryPairs((t, a) => fetchKugouLyrics(t, a, duration), pairs, duration, noteRejected('kugou'))],
         ['zingmp3', () => tryPairs((t, a) => fetchZingMp3Lyrics(t, a), pairs, duration, noteRejected('zingmp3'))],
         ['nhaccuatui', () => tryPairs((t, a) => fetchNhaccuatuiLyrics(t, a), pairs, duration, noteRejected('nhaccuatui'))],
+        ['betterlyrics', () => tryPairs((t, a) => moreLyrics.betterLyrics(t, a, duration), pairs.slice(0, 2), duration, noteRejected('betterlyrics'))],
+        ['qqmusic', () => tryPairs((t, a) => moreLyrics.qqMusic(t, a, isStrictLyricMatch), pairs.slice(0, 2), duration, noteRejected('qqmusic'))],
+        ['ytmusic', () => tryPairs(() => moreLyrics.ytMusic(pid), pairs.slice(0, 1), duration, noteRejected('ytmusic'))],
       ];
       const SOURCE_TIMEOUT_MS = 9000;
       const GRACE_MS = 1500;
@@ -6062,6 +6075,7 @@ function makeAccountStore(file, legacyFile, valid) {
     remove: () => { try { fs.rmSync(file, { force: true }); } catch (_) {} },
     encrypt: (plain) => ytmAuth._encryptData(plain),
     decrypt: (obj) => ytmAuth._decryptData(obj),
+    outdated: (obj) => ytmAuth._isUnencrypted(obj),
     legacyRead: () => readIf(legacyFile),
     legacyRemove: () => { try { fs.rmSync(legacyFile, { force: true }); } catch (_) {} },
     valid
@@ -8992,16 +9006,7 @@ const server = http.createServer(guardHandler(async (req, res) => {
           const fullPath = path.join(LIBRARY_DIR, item.file);
           if (!fs.existsSync(fullPath)) continue;
 
-          let rawName = String(item.name || '').trim();
-          let cleanName = rawName.replace(/^\d+(?:[.\s-]+)\s*/, '').trim() || rawName || 'Untitled';
-
-          const dashIdx = cleanName.indexOf(' - ');
-          let artist = 'Unknown artist';
-          let title = cleanName;
-          if (dashIdx !== -1) {
-            artist = cleanName.slice(0, dashIdx).trim() || 'Unknown artist';
-            title = cleanName.slice(dashIdx + 3).trim() || cleanName;
-          }
+          const { title, artist } = localLibrary.nameParts(item.name);
 
           libraryIndex[item.id] = {
             id: item.id,
@@ -9031,10 +9036,16 @@ const server = http.createServer(guardHandler(async (req, res) => {
     req.on('end', () => {
       try {
         const payload = JSON.parse(body || '{}');
-        const { id, duration } = payload;
+        const { id, duration, cover, match } = payload;
         // own keys only: id "__proto__" used to write `duration` onto Object.prototype for the whole process
         if (typeof id === 'string' && hasOwn(libraryIndex, id) && typeof duration === 'number' && !isNaN(duration)) {
           libraryIndex[id].duration = duration;
+          saveLibraryIndex();
+        }
+        // the picture inside the file (kept by the phone), and the song chosen by hand (null: none of them)
+        if (typeof id === 'string' && hasOwn(libraryIndex, id) && (cover !== undefined || match !== undefined)) {
+          if (cover === '' || /^(https|capacitor):\/\/localhost\/_capacitor_file_\//.test(cover || '')) libraryIndex[id].cover = cover;
+          if (match !== undefined) { libraryIndex[id].match = localLibrary.cleanMatch(match); libraryIndex[id].matchedAt = Date.now(); libraryIndex[id].byHand = true; }
           saveLibraryIndex();
         }
         res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -9048,18 +9059,63 @@ const server = http.createServer(guardHandler(async (req, res) => {
   }
 
   if (parsedUrl.pathname === '/api/library') {
-    const items = Object.values(libraryIndex).sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
-    queueLocalCovers(items.map(item => item.id));
+    const items = Object.values(libraryIndex).filter(localLibrary.listed).sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
+    queueLocalCovers(items.filter(item => item.file && !item.match).map(item => item.id));
     const list = items.map(item => ({
         id: item.id,
         platform: 'local',
         title: item.title,
-        artist: item.artist,
+        artist: (item.match && /^unknown artist$/i.test(item.artist) && item.match.artist) || item.artist,
         duration: Number(item.duration) || 0,
-        thumbnail: fs.existsSync(localCoverPath(item.id)) ? withToken(`http://127.0.0.1:${PORT}/api/local-cover?id=${encodeURIComponent(item.id)}`) : ''
+        thumbnail: fs.existsSync(localCoverPath(item.id)) ? withToken(`http://127.0.0.1:${PORT}/api/local-cover?id=${encodeURIComponent(item.id)}`) : item.cover || (item.match && item.match.thumbnail) || '',
+        ...(item.match ? { match: item.match } : {}),
+        ...(item.uri ? { phone: item.uri, coverAsked: item.cover !== undefined } : {}),
+        matchAsked: !!item.matchedAt
       }));
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify(list));
+  }
+
+  // what is on the phone now (modules/local-songs.js)
+  if (parsedUrl.pathname === '/api/library-found' && req.method === 'POST') {
+    let body = '';
+    req.on('data', chunk => { if (body.length <= MAX_BODY_BYTES * 2) body += chunk; });
+    req.on('end', () => {
+      try {
+        const added = localLibrary.mergeFound(libraryIndex, JSON.parse(body).items);
+        saveLibraryIndex();
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: true, added }));
+      } catch (err) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: err.message }));
+      }
+    });
+    return;
+  }
+
+  // songs taken out of the list that are still on the phone: how many (GET), all back into the list (POST)
+  if (parsedUrl.pathname === '/api/library-removed') {
+    const count = req.method === 'POST' ? localLibrary.restore(libraryIndex) : localLibrary.removed(libraryIndex).length;
+    if (req.method === 'POST') saveLibraryIndex();
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ success: true, count }));
+  }
+
+  // the song of the music service this file is; asked once, "none" is remembered for 30 days
+  if (parsedUrl.pathname === '/api/local-match') {
+    const id = String(parsedUrl.query.id || '');
+    const item = hasOwn(libraryIndex, id) ? libraryIndex[id] : null;
+    let result = { success: !!item, match: (item && item.match) || null };
+    if (item && !item.match && !item.byHand && !(Date.now() - (item.matchedAt || 0) < 30 * 86400e3)) {
+      try {
+        const found = await localLibrary.findMatch(item, { search: searchYtmSongs, parse: parseForLyrics, strict: isStrictLyricMatch });
+        if (!item.byHand) { item.match = found; item.matchedAt = Date.now(); saveLibraryIndex(); }
+        result.match = item.match;
+      } catch (e) { result = { success: false, match: null, error: e.message }; }
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify(result));
   }
 
   if (parsedUrl.pathname === '/api/local-cover') {
@@ -9086,7 +9142,9 @@ const server = http.createServer(guardHandler(async (req, res) => {
               if (fs.existsSync(fullPath)) fs.unlinkSync(fullPath);
             } catch (e) {}
           }
-          delete libraryIndex[id];
+          // a song found on the phone keeps its file and is only no longer shown; the next look would bring it back otherwise
+          if (item.uri) item.hidden = true;
+          else delete libraryIndex[id];
           saveLibraryIndex();
         }
         res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -9266,6 +9324,11 @@ const server = http.createServer(guardHandler(async (req, res) => {
     const allowOnline = parsedUrl.query.online !== '0';
     const duration = Number(parsedUrl.query.duration) || 0;
     const source = parsedUrl.query.source || '';
+    // a file on the phone: the lyrics of the song it was matched with, unless it has lyrics of its own
+    const file = hasOwn(libraryIndex, parsedUrl.query.id || '') ? libraryIndex[parsedUrl.query.id] : null;
+    if (file && file.match && ![customLyricsPathById(file.id), getCustomLyricsPath(title, artist)].some((p) => p && fs.existsSync(p))) {
+      return handleLyrics(req, res, file.match.title, file.match.artist || artist, allowOnline, duration, source, file.match.id, file.match.id);
+    }
     return handleLyrics(req, res, title, artist, allowOnline, duration, source, parsedUrl.query.id || '', parsedUrl.query.pid || '');
   }
 

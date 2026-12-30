@@ -23,7 +23,9 @@
   }
   const songKey = (t) => (t ? `${String(t.title || '').toLowerCase()}|${String(t.artist || '').toLowerCase()}` : '');
   const trackKey = (t) => (t ? `${t.id || ''}|${songKey(t)}` : '');
-  const canHave = (t) => !!t && !!t.title && !['local', 'facebook', 'tiktok'].includes(t.platform);
+  // a file of the user's own goes by the song it was matched with (modules/local-songs.js)
+  const known = (t) => (t && t.platform === 'local' && root.localTwin ? root.localTwin(t) || t : t);
+  const canHave = (song, t = known(song)) => !!t && !!t.title && !['local', 'facebook', 'tiktok'].includes(t.platform);
   const T = (s) => (root.EclipseI18n && root.EclipseI18n.T ? root.EclipseI18n.T(s) : s);
 
   const s = {
@@ -49,11 +51,11 @@
   const wifiOnly = () => read(KEY.wifi) !== '0';
   const metered = () => !!conn && (conn.saveData === true || conn.type === 'cellular');
   const supported = () => !!root.EclipseMvEngine && root.EclipseMvEngine.supported();
-  const height = () => Sync.heightFor({ want: read(KEY.height) || 'auto', type: conn && conn.type, memory: navigator.deviceMemory });
+  const height = () => Sync.heightFor({ want: read(KEY.height) || 'auto', type: conn && conn.type, memory: navigator.deviceMemory, perf: document.body.classList.contains('perf') });
   const get = async (path, params) => (await fetch(`${core().base()}${path}?${new URLSearchParams(params)}`)).json();
   const pickOf = (id) => s.list.find((v) => v.id === id) || null;
   // the recording that sounds: the official audio found for the song, else the song's own upload
-  const soundId = (t) => (t && t._playingAudio && t._playingAudio.id) || (t && t.id) || '';
+  const soundId = (t) => (t && t.localId) || (t && t._playingAudio && t._playingAudio.id) || (t && t.id) || '';
 
   // ---------- which video ----------
   let asking = null;
@@ -255,7 +257,7 @@
       const j = await get('/api/video/stream', { id, height: 144 }).catch(() => null);
       if (j && j.success && j.audio) return soundCurve(j.audio, mine);
     }
-    const bytes = await root.readLeadInBytes(core().audio.currentSrc, 1500 * 1024);
+    const bytes = await root.readLeadInBytes(core().audio.currentSrc, (s.track.localId ? 5000 : 1500) * 1024);
     const d = await new OfflineAudioContext(1, 8000, 8000).decodeAudioData(bytes);
     return Sync.curve(d.getChannelData(0), 8000);
   }
@@ -329,7 +331,8 @@
     else loadVideo(s.id);
   }
 
-  function onTrack(t) {
+  function onTrack(song) {
+    const t = known(song);
     if (trackKey(t) === s.key) return;
     const want = s.want;
     stop();
@@ -410,6 +413,8 @@
   function init() {
     root.addEventListener('eclipse:track', (e) => onTrack(e.detail));
     document.addEventListener('visibilitychange', seen);
+    // Performance mode switched: another size, unless one was picked by hand
+    root.addEventListener('eclipse:perf', () => { if (s.want && s.id && !(Number(read(KEY.height)) > 0)) loadVideo(s.id); });
     const a = core().audio;
     if (a) ['play', 'pause', 'seeked', 'ratechange'].forEach((n) => a.addEventListener(n, step));
     onTrack(core().state.currentTrack);

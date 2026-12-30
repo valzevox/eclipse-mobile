@@ -259,6 +259,7 @@ function loadUpdateNotifier({
           return null;
         },
         listeners,
+        addEventListener(ev, fn) { listeners[ev] = fn; },
       };
       return el;
     },

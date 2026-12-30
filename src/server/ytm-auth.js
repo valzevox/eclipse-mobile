@@ -118,6 +118,7 @@ class YtmAuthManager {
           return this._cachedMasterKey;
         }
       } catch (_) {}
+      throw new Error("The phone's key store is not available"); // never a key file instead
     }
     if (fs.existsSync(this.masterKeyPath)) {
       try {
@@ -141,9 +142,6 @@ class YtmAuthManager {
   }
 
   _encryptData(plainText, explicitKey = null) {
-    if (typeof crypto.createCipheriv !== 'function') {
-      return { enc: true, v: 2, type: 'base64', data: Buffer.from(plainText, 'utf8').toString('base64') };
-    }
     const key = explicitKey || this._cachedMasterKey || this._getOrCreateMasterKey();
     const iv = crypto.randomBytes(12);
     const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
@@ -151,6 +149,11 @@ class YtmAuthManager {
     encrypted += cipher.final('hex');
     const authTag = cipher.getAuthTag().toString('hex');
     return { enc: true, v: 2, type: 'aes-256-gcm', iv: iv.toString('hex'), tag: authTag, data: encrypted };
+  }
+
+  // what phones saved before they could encrypt: only encoded. Still read, never written; saved again at once.
+  _isUnencrypted(payload) {
+    return !!payload && payload.type === 'base64';
   }
 
   _decryptData(payload, explicitKey = null) {
@@ -181,14 +184,16 @@ class YtmAuthManager {
       // 1. Try reading encrypted storage first
       if (fs.existsSync(this.encStoragePath)) {
         try {
-          const key = await this._getOrCreateMasterKeyAsync();
           const raw = fs.readFileSync(this.encStoragePath, 'utf8');
           const parsed = JSON.parse(raw);
+          const old = this._isUnencrypted(parsed);
+          const key = old ? null : await this._getOrCreateMasterKeyAsync();
           const decryptedStr = this._decryptData(parsed, key);
           if (decryptedStr) {
             const loaded = JSON.parse(decryptedStr);
             if (Array.isArray(loaded)) {
               this.accounts = loaded;
+              if (old) await this.saveAccounts();
               if (fs.existsSync(this.storagePath)) {
                 try { fs.unlinkSync(this.storagePath); } catch (_) {}
               }
@@ -257,6 +262,11 @@ class YtmAuthManager {
       const diskDecrypted = this._decryptData(JSON.parse(diskRaw), key);
       if (diskDecrypted !== plainStr) {
         throw new Error('Disk encrypted file verification failed');
+      }
+
+      // the key is in the phone's key store: a key file from before opens nothing
+      if (this.vaultProvider && fs.existsSync(this.masterKeyPath)) {
+        try { fs.unlinkSync(this.masterKeyPath); } catch (_) {}
       }
 
       // ONLY unlink legacy plaintext after verified encrypted read-back!

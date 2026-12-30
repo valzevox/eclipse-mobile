@@ -1,3 +1,5 @@
+const { gcm } = require('@noble/ciphers/aes');
+
 // Sync `crypto.createHash('sha1')` (server.js keys lyrics files with it; WebCrypto is async-only).
 function sha1Bytes(bytes) {
   const ml = bytes.length * 8;
@@ -277,4 +279,67 @@ function timingSafeEqual(a, b) {
   return diff === 0;
 }
 
-module.exports = { createHash, createHmac, randomBytes, timingSafeEqual, _sha1: (s) => createHash('sha1').update(s).digest('hex') };
+// AES-256-GCM (the signed-in accounts, src/server/ytm-auth.js). The whole text comes out of final(): when reading,
+// nothing is handed out before the tag was checked.
+function gcmParts(alg, key, iv) {
+  if (String(alg).toLowerCase() !== 'aes-256-gcm') throw new Error(`cipher ${alg} is not available on mobile`);
+  const k = toBytes(key), n = toBytes(iv);
+  if (k.length !== 32) throw new RangeError('Invalid key length');
+  if (n.length !== 12) throw new RangeError('Invalid initialization vector');
+  return gcm(k, n);
+}
+const cipherIn = (d, enc) => {
+  if (enc !== 'hex' || typeof d !== 'string') return toBytes(d, enc);
+  if (!/^(?:[0-9a-f]{2})*$/i.test(d)) throw new TypeError('Invalid hex string');
+  return Uint8Array.from(d.match(/../g) || [], (x) => parseInt(x, 16));
+};
+const cipherOut = (u8, enc) => (!enc ? bytesOut(u8) : /^utf-?8$/i.test(enc) ? new TextDecoder().decode(u8) : bytesOut(u8).toString(enc));
+
+function createCipheriv(alg, key, iv) {
+  const aes = gcmParts(alg, key, iv);
+  const parts = [];
+  let tag = null;
+  return {
+    update(d, inEnc, outEnc) {
+      if (tag) throw new Error('Unsupported state');
+      parts.push(cipherIn(d, inEnc));
+      return cipherOut(new Uint8Array(0), outEnc);
+    },
+    final(outEnc) {
+      if (tag) throw new Error('Unsupported state');
+      const all = aes.encrypt(joinParts(parts));
+      tag = all.slice(-16);
+      return cipherOut(all.slice(0, -16), outEnc);
+    },
+    getAuthTag() {
+      if (!tag) throw new Error('Unsupported state');
+      return bytesOut(tag.slice());
+    },
+  };
+}
+
+function createDecipheriv(alg, key, iv) {
+  const aes = gcmParts(alg, key, iv);
+  const parts = [];
+  let tag = null;
+  let done = false;
+  return {
+    setAuthTag(t) {
+      tag = toBytes(t);
+      if (tag.length !== 16) throw new TypeError('Invalid authentication tag length');
+      return this;
+    },
+    update(d, inEnc, outEnc) {
+      if (done) throw new Error('Unsupported state');
+      parts.push(cipherIn(d, inEnc));
+      return cipherOut(new Uint8Array(0), outEnc);
+    },
+    final(outEnc) {
+      if (done || !tag) throw new Error('Unsupported state or unable to authenticate data');
+      done = true;
+      return cipherOut(aes.decrypt(joinParts([...parts, tag])), outEnc);
+    },
+  };
+}
+
+module.exports = { createHash, createCipheriv, createDecipheriv, createHmac, randomBytes, timingSafeEqual, _sha1: (s) => createHash('sha1').update(s).digest('hex') };
