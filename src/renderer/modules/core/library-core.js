@@ -668,7 +668,7 @@ function wireECLIPSE_COLOR_PRESETS() {
       `).join('');
       item.innerHTML = `
         <div class="setting-item-top" style="margin-bottom:8px;">
-          <span class="setting-name"><span data-i18n>Dynamic Studio Palettes</span> <span class="badge-new" data-i18n>New</span></span>
+          <span class="setting-name"><span data-i18n>Dynamic Studio Palettes</span> <span class="badge-new" data-new="studio-palettes" data-i18n>New</span></span>
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:8px;">${buttonsHtml}</div>
       `;

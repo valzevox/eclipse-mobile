@@ -242,7 +242,7 @@ function searchSuggestRow({ icon, track, title, sub, typed, onPick, onRemove, on
 function searchSuggestHead(title, isNew, action) {
   const head = document.createElement('div');
   head.className = 'ss-head';
-  head.innerHTML = `<h3><span data-i18n>${escapeHtml(title)}</span>${isNew ? ' <span class="eclipse-new-badge" data-i18n>New</span>' : ''}</h3>`;
+  head.innerHTML = `<h3><span data-i18n>${escapeHtml(title)}</span>${isNew ? ' <span class="eclipse-new-badge" data-new="search-page" data-i18n>New</span>' : ''}</h3>`;
   if (action) {
     const b = document.createElement('button');
     b.type = 'button';

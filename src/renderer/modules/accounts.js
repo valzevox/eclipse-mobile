@@ -173,7 +173,7 @@ function renderQuickResume() {
   box.hidden = false;
   const playSvg = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>';
   const shufSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polyline points="16 3 21 3 21 8"></polyline><line x1="4" y1="20" x2="21" y2="3"></line><polyline points="21 16 21 21 16 21"></polyline><line x1="15" y1="15" x2="21" y2="21"></line><line x1="4" y1="4" x2="9" y2="9"></line></svg>';
-  box.innerHTML = `<div class="qr-head"><h3 class="section-title"><span data-i18n>Jump back in</span> <span class="eclipse-new-badge" data-i18n>New</span></h3></div>`
+  box.innerHTML = `<div class="qr-head"><h3 class="section-title"><span data-i18n>Jump back in</span> <span class="eclipse-new-badge" data-new="jump-back-in" data-i18n>New</span></h3></div>`
     + (cols.length ? '<div class="qr-row qr-cols"></div>' : '')
     + (songs.length ? '<div class="qr-sub" data-i18n>Recently played</div><div class="qr-row qr-songs"></div>' : '');
   const colRow = box.querySelector('.qr-cols');
