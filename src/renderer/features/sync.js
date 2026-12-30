@@ -550,7 +550,7 @@
     renderInvite();
     if (!section) return;
     const cats = catsOn();
-    const parts = [`<span class="settings-section-title" data-i18n>Sync <span class="sync-badge" data-i18n>New</span></span>`];
+    const parts = [`<span class="settings-section-title" data-i18n>Sync <span class="sync-badge" data-new="sync" data-i18n>New</span></span>`];
     // every profile on this device has its own group (its keys, device id included, are its own: profiles-core.js)
     const prof = window.EclipseProfiles;
     const profNote = prof && prof.list().length > 1
