@@ -274,6 +274,12 @@ if (Capacitor.getPlatform() === 'android') {
   const { App } = require('@capacitor/app');
   const visible = (el) => el && !el.classList.contains('hidden') && getComputedStyle(el).display !== 'none';
   App.addListener('backButton', () => {
+    const update = document.getElementById('eclipse-update-modal'); // it covers the whole screen
+    if (update) {
+      const later = update.querySelector('#eclipse-upd-later') || (update.matches('.can-close') && update.querySelector('#eclipse-upd-go'));
+      if (later) later.click(); else App.minimizeApp();
+      return;
+    }
     if (window.EclipseEncore && document.querySelector('.encore')) { window.EclipseEncore.close(); return; }
     const modal = [...document.querySelectorAll('.modal-backdrop')].reverse().find((m) => visible(m) && m.classList.contains('visible'));
     if (modal) {
