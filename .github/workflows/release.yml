@@ -799,9 +799,12 @@ jobs:
               page: pageUrl,
               notes,
               blocked: [],
+              // "standard" is what apps up to v1.2.x read (the first entry with their package name). They carry the
+              // old signing key, so the APK can never go over them: they get the website with the steps instead of a
+              // download that fails. v1.3.0 and newer read "universal". The order matters.
               packages: {
-                universal: { ...universalPkg },
-                standard: { ...universalPkg }
+                standard: { packageName: universalPkg.packageName, url: "https://eclipse-player.vercel.app/?update=1" },
+                universal: { ...universalPkg }
               }
             };
             fs.writeFileSync("latest.json", JSON.stringify(manifest, null, 2));

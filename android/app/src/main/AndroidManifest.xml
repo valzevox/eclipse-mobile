@@ -126,4 +126,6 @@
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- only for Android's own "Uninstall?" question about Eclipse itself (DataMove.java) -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 </manifest>

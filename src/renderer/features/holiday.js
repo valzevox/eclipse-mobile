@@ -217,7 +217,7 @@
     sync();
   }
 
-  const covered = () => document.hidden || !!document.getElementById('splash') || !!document.querySelector('.modal-backdrop.visible, #eclipse-update-modal, #eclipse-perm-intro');
+  const covered = () => document.hidden || !!document.getElementById('splash') || !!document.querySelector('.modal-backdrop.visible, #eclipse-update-modal, #eclipse-perm-intro, #eclipse-move-offer');
 
   // "Lunar New Year theme is on" [Turn off]; gone after a few seconds
   function popup() {

@@ -1840,3 +1840,61 @@ html.is-mobile .local-empty :is(#local-folder-toolbar, #local-search-box, #btn-a
 html.is-mobile .btn-row-remove-local { display: none; }
 html.is-mobile .local-match-row img, html.is-mobile #local-tracks-list .track-row-thumb { background: rgba(var(--ink-rgb), .08); }
 html.is-mobile .local-restore:not([hidden]) { display: flex; align-items: center; justify-content: center; min-height: 44px; margin: 14px auto; }
+
+/* ---- update page (ui/update-notifier.js): the whole screen, the description is the only part that scrolls ---- */
+#eclipse-update-modal { position: fixed; inset: 0; z-index: 999998; background: var(--md-sys-color-surface-container-low, #1A1B1E); color: var(--md-sys-color-on-surface); animation: popupFadeIn .2s ease backwards; }
+.upd-page { display: flex; flex-direction: column; width: 100%; max-width: 720px; height: 100%; margin: 0 auto; }
+.upd-head { display: flex; align-items: center; gap: 14px; padding: calc(var(--safe-top) + 16px) 20px 14px; border-bottom: 1px solid rgba(var(--ink-rgb), .1); }
+.upd-logo { display: grid; place-items: center; flex: none; width: 48px; height: 48px; border-radius: 14px; background: rgba(var(--ink-rgb), .1); }
+.upd-names { min-width: 0; }
+.upd-title { font-size: 20px; font-weight: 700; line-height: 1.25; }
+.upd-sub { margin-top: 2px; font-size: 13px; color: var(--md-sys-color-on-surface-variant, #a1a1aa); }
+.upd-notes { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 20px 24px; font-size: 15px; line-height: 1.5; color: rgba(var(--ink-rgb), .82); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.upd-notes :is(h2, h3, h4, h5) { color: var(--md-sys-color-on-surface); line-height: 1.3; }
+.upd-notes h2 { margin: 18px 0 8px; font-size: 20px; }
+.upd-notes h3 { margin: 28px 0 10px; font-size: 18px; }
+.upd-notes h4 { margin: 20px 0 8px; font-size: 15px; }
+.upd-notes h5 { margin: 14px 0 6px; font-size: 14px; }
+.upd-notes p { margin: 8px 0; }
+.upd-notes strong { color: var(--md-sys-color-on-surface); }
+.upd-notes a { color: inherit; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgba(var(--ink-rgb), .35); }
+.upd-notes code { padding: 1px 5px; border-radius: 5px; background: rgba(var(--ink-rgb), .1); font-family: monospace; font-size: .88em; }
+.upd-notes pre { margin: 8px 0; padding: 12px; border-radius: 12px; background: rgba(var(--ink-rgb), .07); white-space: pre-wrap; }
+.upd-notes pre code { padding: 0; background: none; }
+.upd-item { display: flex; gap: 10px; margin: 8px 0; }
+.upd-mark { flex: none; min-width: 12px; color: rgba(var(--ink-rgb), .5); }
+.upd-row { padding: 10px 0; border-bottom: 1px solid rgba(var(--ink-rgb), .08); }
+.upd-row > div + div { margin-top: 4px; font-size: 13px; }
+.upd-foot { padding: 12px 20px calc(var(--safe-bottom) + 14px); border-top: 1px solid rgba(var(--ink-rgb), .1); }
+.upd-progress { flex-direction: column; gap: 6px; margin-bottom: 12px; }
+.upd-progress-text { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
+.upd-track { height: 6px; border-radius: 3px; background: rgba(var(--ink-rgb), .12); overflow: hidden; }
+#eclipse-upd-bar { height: 100%; background: var(--md-sys-color-on-surface); transition: width .2s ease; }
+.upd-why { margin-bottom: 10px; font-size: 14px; line-height: 1.4; }
+.upd-step { display: flex; gap: 12px; padding: 6px 0; opacity: .55; }
+.upd-step.now, .upd-step.done { opacity: 1; }
+.upd-step i { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; background: rgba(var(--ink-rgb), .12); font-size: 12px; font-style: normal; font-weight: 700; }
+.upd-step.now i { background: var(--md-sys-color-on-surface); color: var(--md-sys-color-surface-container-low, #121214); }
+.upd-step b { display: block; font-size: 14px; line-height: 24px; }
+.upd-step span { font-size: 13px; line-height: 1.35; color: var(--md-sys-color-on-surface-variant, #a1a1aa); overflow-wrap: anywhere; }
+.upd-step.next { opacity: .8; }
+.upd-step:not(.now, .done, .next) span { display: none; }
+.upd-steps { max-height: 46vh; overflow-y: auto; margin-bottom: 12px; }
+/* first start of a new install: "Had Eclipse on this phone before?" (features/move-data.js) */
+#eclipse-move-offer { position: fixed; z-index: 100000; left: 12px; right: 12px; bottom: calc(var(--safe-bottom) + 12px); max-width: 520px; margin: 0 auto; padding: 18px; border: 1px solid rgba(var(--ink-rgb), .12); border-radius: 22px; background: var(--md-sys-color-surface-container-high, #28292c); color: var(--md-sys-color-on-surface); box-shadow: 0 12px 40px rgba(0, 0, 0, .45); }
+.move-title { font-size: 17px; font-weight: 700; }
+.move-text { margin: 6px 0 14px; font-size: 14px; line-height: 1.45; color: var(--md-sys-color-on-surface-variant, #a1a1aa); }
+.move-no { background: rgba(var(--ink-rgb), .1); color: var(--md-sys-color-on-surface); }
+.move-yes { flex: 1.6 !important; background: var(--md-sys-color-on-surface); color: var(--md-sys-color-surface-container-low, #121214); }
+.upd-buttons { display: flex; gap: 10px; }
+.upd-buttons button { flex: 1; min-height: 48px; padding: 10px 16px; border: 0; border-radius: 999px; font: inherit; font-size: 15px; font-weight: 700; }
+#eclipse-upd-later { background: rgba(var(--ink-rgb), .1); color: var(--md-sys-color-on-surface); }
+#eclipse-upd-go { flex: 1.6; background: var(--md-sys-color-on-surface); color: var(--md-sys-color-surface-container-low, #121214); }
+#eclipse-update-modal.is-blocked :is(#eclipse-upd-go, #eclipse-upd-bar) { background: #D92D2D; color: #FFF5F5; }
+#eclipse-update-modal.is-blocked .upd-logo { background: rgba(217, 45, 45, .2); color: #EF5350; }
+@media (orientation: landscape) and (max-height: 600px) {
+  .upd-head { padding-top: calc(var(--safe-top) + 8px); padding-bottom: 8px; }
+  .upd-logo { width: 36px; height: 36px; border-radius: 11px; }
+  .upd-foot { padding-top: 8px; padding-bottom: calc(var(--safe-bottom) + 8px); }
+  .upd-page { padding: 0 var(--side-right, 0px) 0 var(--side-left, 0px); box-sizing: border-box; }
+}

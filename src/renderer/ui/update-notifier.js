@@ -20,6 +20,8 @@
   const LEGACY_VIVO_PACKAGE_ID = 'com.spotify.music';
   const MIGRATION_GUIDE_URL = 'https://github.com/' + REPO + '/blob/main/docs/release/universal-apk-migration-v1.3.0.md';
 
+  const MOVE_SITE_URL = 'https://eclipse-player.vercel.app/?update=1'; // the website, with the steps on top
+
   let cachedEnv = null;
   async function resolveAppEnvironment() {
     if (cachedEnv) return cachedEnv;
@@ -294,60 +296,63 @@
     return false;
   }
 
+  // Release notes as the page shows them; the look is in mobile/mobile.css (.upd-notes)
   function renderMarkdown(md) {
     if (!md) return '<p data-i18n>See full release details on GitHub Release page.</p>';
     const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const inline = (s) => esc(s)
       .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-      .replace(/`([^`]+)`/g, '<code style="background:rgba(var(--ink-rgb,255,255,255),0.1);padding:2px 6px;border-radius:5px;font-size:0.92em;font-family:monospace;">$1</code>')
-      .replace(/(?:\[([^\]]+)\]\()?(https:\/\/[^\s<>"')]+)\)?/g, (all, name, url) => '<a href="#" data-url="' + url + '" style="color:var(--md-sys-color-primary,#B69DF8);word-break:break-word;">' + (name || url) + '</a>');
+      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      .replace(/(?:\[([^\]]+)\]\()?(https:\/\/[^\s<>"')]+)\)?/g, (all, name, url) => '<a href="#" data-url="' + url + '">' + (name || url) + '</a>');
 
-    const lines = String(md).split(/\r?\n/);
     let out = '';
-    let inCodeBlock = false;
-    let codeContent = '';
-
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
+    let code = null;
+    let rows = 0; // rows of the table being read
+    for (const line of String(md).split(/\r?\n/)) {
       const t = line.trim();
-
       if (t.startsWith('```')) {
-        if (!inCodeBlock) {
-          inCodeBlock = true;
-          codeContent = '';
-        } else {
-          inCodeBlock = false;
-          out += `<pre style="background:rgba(var(--ink-rgb,0,0,0),0.08);border:1px solid rgba(var(--ink-rgb,255,255,255),0.08);border-radius:10px;padding:10px 12px;font-family:monospace;font-size:11px;overflow-x:auto;color:var(--md-sys-color-on-surface-variant,#a1a1aa);margin:6px 0;"><code>${esc(codeContent.trim())}</code></pre>`;
-        }
+        if (code) { out += '<pre><code>' + esc(code.join('\n').trim()) + '</code></pre>'; code = null; } else code = [];
         continue;
       }
-
-      if (inCodeBlock) {
-        codeContent += (codeContent ? '\n' : '') + line;
-        continue;
-      }
-
-      if (!t || t.startsWith('<!--')) continue;
-      if (t.startsWith('#### ')) {
-        out += '<h5 style="margin:10px 0 4px;color:var(--md-sys-color-on-surface,#fff);font-size:13px;font-weight:600;">' + inline(t.slice(5)) + '</h5>';
-      } else if (t.startsWith('### ')) {
-        out += '<h4 style="margin:12px 0 6px;color:var(--md-sys-color-on-surface,#fff);font-size:14px;font-weight:700;">' + inline(t.slice(4)) + '</h4>';
-      } else if (t.startsWith('## ')) {
-        out += '<h3 style="margin:14px 0 8px;color:var(--md-sys-color-on-surface,#fff);font-size:15px;font-weight:700;">' + inline(t.slice(3)) + '</h3>';
-      } else if (t.startsWith('# ')) {
-        out += '<h3 style="margin:14px 0 8px;color:var(--md-sys-color-on-surface,#fff);font-size:16px;font-weight:700;">' + inline(t.slice(2)) + '</h3>';
-      } else if (t.startsWith('- ') || t.startsWith('* ')) {
-        out += '<div style="display:flex;gap:8px;margin:5px 0;line-height:1.45;"><span style="color:var(--md-sys-color-primary,#B69DF8);flex-shrink:0;">&bull;</span><span>' + inline(t.slice(2)) + '</span></div>';
-      } else {
-        out += '<p style="margin:4px 0;line-height:1.45;">' + inline(t) + '</p>';
-      }
+      if (code) { code.push(line); continue; }
+      if (!t.startsWith('|')) rows = 0;
+      if (!t || t.startsWith('<!--') || /^<\/?details>$/.test(t)) continue; // a folded part is shown open
+      const summary = /^<summary>(.*)<\/summary>$/.exec(t);
+      const head = /^(#{1,4}) (.+)$/.exec(t);
+      const item = /^(?:[-*]|(\d+)\.) (.+)$/.exec(t);
+      if (summary) out += '<h4>' + inline(summary[1]) + '</h4>';
+      else if (head) { const h = ['h2', 'h3', 'h4', 'h5'][head[1].length - 1]; out += '<' + h + '>' + inline(head[2]) + '</' + h + '>'; }
+      else if (item) out += '<div class="upd-item"><span class="upd-mark">' + (item[1] ? item[1] + '.' : '&bull;') + '</span><span>' + inline(item[2]) + '</span></div>';
+      else if (t.startsWith('|')) {
+        // tables are too wide for a phone: one block per row, without the head and the line under it
+        if (++rows > 2) out += '<div class="upd-row">' + t.replace(/^\||\|$/g, '').split('|').map((c) => '<div>' + inline(c.trim()) + '</div>').join('') + '</div>';
+      } else out += '<p>' + inline(t) + '</p>';
     }
-
-    if (inCodeBlock && codeContent) {
-      out += `<pre style="background:rgba(var(--ink-rgb,0,0,0),0.08);border:1px solid rgba(var(--ink-rgb,255,255,255),0.08);border-radius:10px;padding:10px 12px;font-family:monospace;font-size:11px;overflow-x:auto;color:var(--md-sys-color-on-surface-variant,#a1a1aa);margin:6px 0;"><code>${esc(codeContent.trim())}</code></pre>`;
-    }
-
+    if (code && code.length) out += '<pre><code>' + esc(code.join('\n').trim()) + '</code></pre>';
     return out;
+  }
+
+  // The whole description of a release. latest.json carries only the short notes, so it is asked for when the
+  // page is opened, once per version (never on a timer: GitHub allows 60 of these an hour).
+  const fullNotes = {};
+  async function fetchFullNotes(version) {
+    if (!/^\d+\.\d+\.\d+$/.test(String(version))) return '';
+    if (fullNotes[version]) return fullNotes[version];
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 10000);
+    try {
+      const res = await fetch('https://api.github.com/repos/' + REPO + '/releases/tags/v' + version, {
+        headers: { Accept: 'application/vnd.github+json' },
+        signal: ctrl.signal
+      });
+      const body = res.ok ? String((await res.json()).body || '').trim() : '';
+      if (body) fullNotes[version] = body;
+      return body;
+    } catch (_) {
+      return '';
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   // 1. Static CDN manifest (Bypasses GitHub 60 req/h rate limit) with API fallback
@@ -474,7 +479,6 @@
     if (modalEl) modalEl.remove();
     modalEl = document.createElement('div');
     modalEl.id = 'eclipse-update-modal';
-    modalEl.style.cssText = 'position:fixed;inset:0;z-index:999998;background:rgba(0,0,0,0.72);backdrop-filter:blur(12px);display:flex;align-items:center;justify-content:center;padding:20px;';
     
     const isChangelogOnly = !!options.isChangelogOnly;
     const isBlocked = !!options.isBlocked;
@@ -518,28 +522,35 @@
       actionBtnText = Th('Update now');
     }
 
-    let html = '<div style="width:100%;max-width:440px;max-height:85vh;background:var(--md-sys-color-surface-container-high,#1A1922);border:1px solid ' + (isBlocked ? 'rgba(239,68,68,0.5)' : 'rgba(var(--ink-rgb,255,255,255),0.14)') + ';border-radius:28px;padding:24px;display:flex;flex-direction:column;gap:16px;box-shadow:0 24px 60px rgba(0,0,0,0.7);color:var(--md-sys-color-on-surface,#fff);animation:popupFadeIn 0.25s cubic-bezier(0.2, 0, 0, 1);">';
-    html += '<div style="display:flex;align-items:center;gap:14px;">';
-    html += '<div style="width:48px;height:48px;border-radius:24px;background:' + (isBlocked ? 'rgba(239,68,68,0.2)' : 'rgba(182,157,248,0.2)') + ';display:flex;align-items:center;justify-content:center;color:' + (isBlocked ? '#EF4444' : 'var(--md-sys-color-primary,#B69DF8)') + ';flex-shrink:0;">';
-    html += '<svg viewBox="0 0 512 512" width="28" height="28" fill="currentColor"><path d="M256 36C134.497 36 36 134.497 36 256C36 377.503 134.497 476 256 476C330.185 476 395.816 439.298 435.691 383.105C411.519 401.181 381.471 411.9 348.9 411.9C268.819 411.9 203.9 346.981 203.9 266.9C203.9 186.819 268.819 121.9 348.9 121.9C381.471 121.9 411.519 132.619 435.691 150.695C395.816 94.502 330.185 36 256 36ZM372 204C364.268 204 358 210.268 358 218V316C358 323.732 364.268 330 372 330C379.732 330 386 323.732 386 316V218C386 210.268 379.732 204 372 204ZM424 176C416.268 176 410 182.268 410 190V344C410 351.732 416.268 358 424 358C431.732 358 438 351.732 438 344V190C438 182.268 431.732 176 424 176ZM320 236C312.268 236 306 242.268 306 250V284C306 291.732 312.268 298 320 298C327.732 298 334 291.732 334 284V250C334 242.268 327.732 236 320 236Z"/></svg>';
-    html += '</div>';
-    html += '<div style="flex:1;min-width:0;">';
-    html += '<div style="font-weight:700;font-size:18px;letter-spacing:-0.3px;">' + title + '</div>';
-    html += '<div style="font-size:13px;opacity:0.75;">' + subtitle + '</div>';
-    html += '</div></div>';
-    html += '<div style="overflow-y:auto;max-height:48vh;padding:16px;background:rgba(var(--ink-rgb,0,0,0),0.06);border:1px solid rgba(var(--ink-rgb,255,255,255),0.06);border-radius:20px;font-size:13px;color:var(--md-sys-color-on-surface-variant,#D4D4D8);line-height:1.5;">' + renderMarkdown(update.notes) + '</div>';
-    html += '<div id="eclipse-upd-progress-wrap" style="display:none;flex-direction:column;gap:6px;">';
-    html += '<div style="display:flex;justify-content:space-between;font-size:12px;opacity:0.8;"><span id="eclipse-upd-status-text">' + Th('Downloading update…') + '</span><span id="eclipse-upd-pct-text">0%</span></div>';
-    html += '<div style="height:6px;width:100%;background:rgba(var(--ink-rgb,255,255,255),0.12);border-radius:3px;overflow:hidden;"><div id="eclipse-upd-bar" style="height:100%;width:0%;background:' + (isBlocked ? '#EF4444' : 'var(--md-sys-color-primary,#B69DF8)') + ';transition:width 0.2s ease;"></div></div>';
-    html += '</div>';
-    html += '<div style="display:flex;justify-content:flex-end;gap:10px;margin-top:6px;">';
-    if (!isChangelogOnly && !isBlocked && !isMandatory) {
-      html += '<button type="button" id="eclipse-upd-later" style="padding:11px 20px;border-radius:999px;background:rgba(var(--ink-rgb,255,255,255),0.08);color:var(--md-sys-color-on-surface-variant,#D4D4D8);font-weight:600;font-size:13px;cursor:pointer;border:none;">' + Th('Later') + '</button>';
-    }
-    html += '<button type="button" id="eclipse-upd-go" style="padding:11px 22px;border-radius:999px;background:' + (isBlocked ? '#EF4444' : 'var(--md-sys-color-primary,#B69DF8)') + ';color:' + (isBlocked ? '#fff' : 'var(--md-sys-color-on-primary,#121214)') + ';font-weight:700;font-size:13px;cursor:pointer;border:none;">' + actionBtnText + '</button>';
-    html += '</div></div>';
+    const size = !isChangelogOnly && update.size > 0 ? ' &bull; ' + (update.size / 1048576).toFixed(1) + ' MB' : '';
+    const canClose = !isBlocked && !isMandatory;
+    modalEl.className = isBlocked ? 'is-blocked' : (canClose ? 'can-close' : '');
+    let html = '<div class="upd-page" role="dialog" aria-modal="true" aria-labelledby="eclipse-upd-title">';
+    html += '<div class="upd-head"><div class="upd-logo">';
+    html += '<svg viewBox="0 0 512 512" width="26" height="26" fill="currentColor" aria-hidden="true"><path d="M256 36C134.497 36 36 134.497 36 256C36 377.503 134.497 476 256 476C330.185 476 395.816 439.298 435.691 383.105C411.519 401.181 381.471 411.9 348.9 411.9C268.819 411.9 203.9 346.981 203.9 266.9C203.9 186.819 268.819 121.9 348.9 121.9C381.471 121.9 411.519 132.619 435.691 150.695C395.816 94.502 330.185 36 256 36ZM372 204C364.268 204 358 210.268 358 218V316C358 323.732 364.268 330 372 330C379.732 330 386 323.732 386 316V218C386 210.268 379.732 204 372 204ZM424 176C416.268 176 410 182.268 410 190V344C410 351.732 416.268 358 424 358C431.732 358 438 351.732 438 344V190C438 182.268 431.732 176 424 176ZM320 236C312.268 236 306 242.268 306 250V284C306 291.732 312.268 298 320 298C327.732 298 334 291.732 334 284V250C334 242.268 327.732 236 320 236Z"/></svg></div>';
+    html += '<div class="upd-names"><div class="upd-title" id="eclipse-upd-title">' + title + '</div><div class="upd-sub">' + subtitle + size + '</div></div></div>';
+    html += '<div class="upd-notes" id="eclipse-upd-notes">' + renderMarkdown(update.notes) + '</div>';
+    html += '<div class="upd-foot"><div id="eclipse-upd-progress-wrap" class="upd-progress" style="display:none;">';
+    html += '<div class="upd-progress-text"><span id="eclipse-upd-status-text">' + Th('Downloading update…') + '</span><span id="eclipse-upd-pct-text">0%</span></div>';
+    html += '<div class="upd-track"><div id="eclipse-upd-bar" style="width:0%;"></div></div></div>';
+    html += '<div class="upd-buttons">';
+    if (!isChangelogOnly && canClose) html += '<button type="button" id="eclipse-upd-later">' + Th('Later') + '</button>';
+    html += '<button type="button" id="eclipse-upd-go">' + actionBtnText + '</button>';
+    html += '</div></div></div>';
     modalEl.innerHTML = html;
     document.body.appendChild(modalEl);
+    // The short notes are there at once; the whole description takes their place when it has come
+    if (!isNoSafeTarget && !isLegacyVivo && !isUnsupportedPackage) {
+      const page = modalEl;
+      const warning = isBlocked || isMandatory ? update.notes + '\n\n' : '';
+      fetchFullNotes(update.version).then((full) => {
+        const box = full && page === modalEl && page.querySelector('#eclipse-upd-notes');
+        if (!box) return;
+        const at = box.scrollTop;
+        box.innerHTML = renderMarkdown(warning + full);
+        box.scrollTop = at;
+      });
+    }
     modalEl.addEventListener('click', (e) => {
       const a = e.target.closest && e.target.closest('a[data-url]');
       if (!a) return;
@@ -562,7 +573,7 @@
       window.EclipseNative.updater.status().then((st) => { if (st && st.state !== 'idle') paintNative(st); });
     }
     goBtn.addEventListener('click', async () => {
-      if (goBtn.dataset.step === 'guide') { openExternal(MIGRATION_GUIDE_URL); return; }
+      if (moveStep(goBtn.dataset.step)) return;
       if (isChangelogOnly || isNoSafeTarget || isLegacyVivo || isUnsupportedPackage) {
         modalEl.remove();
         modalEl = null;
@@ -599,7 +610,7 @@
   function formatNativeFailure(err) {
     const errMsg = String(err || Tf('The download failed'));
     if (needsReinstall(errMsg)) {
-      return Tm('This version cannot go over the one you have. Back up every profile in Settings > Storage first, then uninstall Eclipse, install the new version and restore.');
+      return Tm('Android cannot put this version over the one you have: the old one has to be removed first. Eclipse keeps your data for you.');
     }
     if (errMsg.includes('PERMISSION_NEEDED')) {
       return Tm('Allow “Install unknown apps”, then press Try again.');
@@ -610,17 +621,100 @@
     return Tm('Update failed: {0}', errMsg);
   }
 
+  // ---- Only after such a failure: keep the data, open the website, remove the old app -------------------------
+  // The file is in Download/Eclipse before the website opens; "Remove the old version" never shows without it.
+  let move = null; // { step: 'save' | 'site' | 'remove', path }, kept while the person is away on the website
+  const MOVE_BUTTONS = { save: 'Try again', site: 'Open the website', remove: 'Remove the old version' };
+
+  function paintMove() {
+    const u = nativeUi;
+    if (!move || !u || !document.body.contains(u.goBtn)) return;
+    const foot = u.goBtn.closest('.upd-foot');
+    let list = foot.querySelector('.upd-steps');
+    if (!list) {
+      list = document.createElement('div');
+      list.className = 'upd-steps';
+      list.innerHTML = '<div class="upd-why"></div>' + '<div class="upd-step"><i aria-hidden="true"></i><div><b></b><span></span></div></div>'.repeat(4);
+      foot.insertBefore(list, foot.firstChild);
+      I18N.text(list.querySelector('.upd-why'), formatNativeFailure('signature mismatch'));
+      list.querySelectorAll('.upd-step')[1].addEventListener('click', () => { if (move.step === 'remove') openMoveSite(); });
+    }
+    if (u.progWrap) u.progWrap.style.display = 'none';
+    const at = { save: 0, site: 1, remove: 2 }[move.step];
+    const lines = [
+      ['Keep your data', move.failed ? 'It could not be saved. Nothing was removed.' : (move.path ? Tm('Saved in {0}', move.path) : 'Saving playlists, favorites, history and settings…')],
+      ['Download the new version', at > 1 ? 'Come back here when the file is downloaded. Tap here to open the website again.' : 'The website opens by itself. Come back here when the file is downloaded.'],
+      ['Remove the old version', 'Android asks you once more. Your saved file stays.'],
+      ['Install and get your data back', 'Open Eclipse.apk in your downloads, then choose "Get my data back" at the first start. Sign in to your music accounts again.'],
+    ];
+    list.querySelectorAll('.upd-step').forEach((row, i) => {
+      row.classList.toggle('done', i < at);
+      row.classList.toggle('now', i === at);
+      row.classList.toggle('next', at === 2 && i === 3); // read before the app is gone
+      row.querySelector('i').textContent = i < at ? '✓' : String(i + 1);
+      I18N.text(row.querySelector('b'), lines[i][0]);
+      I18N.text(row.querySelector('span'), lines[i][1]);
+    });
+    const saving = move.step === 'save' && !move.failed;
+    I18N.text(u.goBtn, saving ? 'Saving…' : MOVE_BUTTONS[move.step]);
+    u.goBtn.disabled = saving;
+    u.goBtn.style.opacity = u.goBtn.disabled ? '0.5' : '1';
+    u.goBtn.dataset.step = 'move-' + move.step;
+    if (u.laterBtn) { I18N.text(u.laterBtn, 'Later'); u.laterBtn.style.display = 'inline-block'; }
+  }
+
+  function openMoveSite() {
+    move.step = 'remove';
+    openExternal(MOVE_SITE_URL);
+    setTimeout(paintMove, 600); // the browser is in front by then
+  }
+
+  async function startMove() {
+    if (move && !move.failed) { paintMove(); return; }
+    move = { step: 'save', path: '' };
+    paintMove();
+    try {
+      move.path = (await window.EclipseMoveData.save()).path;
+    } catch (e) {
+      move.failed = true;
+      paintMove();
+      return;
+    }
+    move.step = 'site';
+    paintMove();
+    // by itself, once: only while the person is looking at this page
+    setTimeout(() => { if (move.step === 'site' && !document.hidden && nativeUi && document.body.contains(nativeUi.goBtn)) openMoveSite(); }, 2500);
+  }
+
+  // a tap on the main button during the move; false = not one of its steps
+  function moveStep(step) {
+    if (step === 'move-save') startMove();
+    else if (step === 'move-site') openMoveSite();
+    else if (step === 'move-remove') removeOld();
+    else return false;
+    return true;
+  }
+
+  // songs and settings may have changed since the file was written: it is written once more right before the end
+  async function removeOld() {
+    try { move.path = (await window.EclipseMoveData.save()).path; } catch (e) { move = { step: 'save', path: '', failed: true }; paintMove(); return; }
+    paintMove();
+    try { await window.EclipseNative.askUninstall(); } catch (e) { openExternal(MIGRATION_GUIDE_URL); }
+  }
+
   function paintNative(st) {
     if (!nativeUi || !document.body.contains(nativeUi.goBtn)) return null;
     const u = nativeUi;
     if (st && st.state === 'failed') {
       const msg = formatNativeFailure(st.error);
-      const guide = needsReinstall(st.error);
-      if (guide) I18N.text(u.goBtn, 'Open the guide');
-      else I18N.text(u.goBtn, 'Try again');
+      if (needsReinstall(st.error)) {
+        startMove();
+        return { step: 'move', button: MOVE_BUTTONS[move.step], busy: move.step === 'save', percent: 0, text: String(msg) };
+      }
+      I18N.text(u.goBtn, 'Try again');
       u.goBtn.disabled = false;
       u.goBtn.style.opacity = '1';
-      u.goBtn.dataset.step = guide ? 'guide' : 'download';
+      u.goBtn.dataset.step = 'download';
       if (u.laterBtn) {
         I18N.text(u.laterBtn, 'Later');
         u.laterBtn.style.display = 'inline-block';
@@ -629,7 +723,7 @@
       if (u.statusTxt) I18N.text(u.statusTxt, msg);
       if (u.pctTxt) u.pctTxt.textContent = '';
       if (u.bar) u.bar.style.width = '0%';
-      return { step: guide ? 'guide' : 'download', button: guide ? 'Open the guide' : 'Try again', busy: false, percent: 0, text: String(msg) };
+      return { step: 'download', button: 'Try again', busy: false, percent: 0, text: String(msg) };
     }
     const flow = window.EclipseUpdateFlow;
     if (!flow) return null;
@@ -899,6 +993,7 @@
     check: () => check(true),
     resolveAppEnvironment,
     selectPackageForEnvironment,
-    fetchManifest
+    fetchManifest,
+    renderMarkdown
   };
 })();
