@@ -48,7 +48,7 @@ function offer(status, overlay) {
 }
 
 // nothing else in the way: the splash, first-run questions, an update, any open dialog
-const busy = () => document.hidden || !!document.querySelector('#splash, #eclipse-perm-intro, #eclipse-update-modal, .modal-backdrop.visible');
+const busy = () => document.hidden || !!document.querySelector('#splash, #eclipse-perm-intro, #eclipse-update-modal, #eclipse-move-offer, .modal-backdrop.visible');
 
 // called when a song starts and when the phone refused Eclipse
 function offerOwnIsland(island) {

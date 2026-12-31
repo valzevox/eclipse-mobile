@@ -672,6 +672,50 @@ public class MediaControlsPlugin extends Plugin {
         }
     }
 
+    // Everything the person made, in one file that outlives the app (DataMove.java)
+    @PluginMethod
+    public void saveData(PluginCall call) {
+        String name = call.getString("name", "");
+        String content = call.getString("content", "");
+        new Thread(() -> {
+            try {
+                JSObject r = new JSObject();
+                r.put("path", DataMove.save(getContext(), name, content));
+                call.resolve(r);
+            } catch (Exception e) {
+                call.reject("not saved: " + e.getMessage());
+            }
+        }, "eclipse-save-data").start();
+    }
+
+    // The phone's file picker, opened in Download/Eclipse: its own start page often shows nothing at all
+    @PluginMethod
+    public void pickData(PluginCall call) {
+        try { startActivityForResult(call, DataMove.pickIntent(), "dataPicked"); }
+        catch (Exception e) { call.reject("no file picker: " + e.getMessage()); }
+    }
+
+    @ActivityCallback
+    private void dataPicked(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        Uri uri = result.getData() == null ? null : result.getData().getData();
+        if (uri == null) { call.resolve(new JSObject().put("canceled", true)); return; }
+        new Thread(() -> {
+            try { call.resolve(new JSObject().put("base64", DataMove.read(getContext(), uri))); }
+            catch (Exception e) { call.reject(String.valueOf(e.getMessage())); }
+        }, "eclipse-read-data").start();
+    }
+
+    @PluginMethod
+    public void askUninstall(PluginCall call) {
+        try {
+            DataMove.askUninstall(getActivity() != null ? getActivity() : getContext());
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("failed to open: " + e.getMessage());
+        }
+    }
+
     // Legacy downloadAndInstall is intentionally removed so updates cannot bypass AppUpdater SHA-512 verification.
 
     @PluginMethod

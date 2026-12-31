@@ -155,6 +155,10 @@ module.exports = function mediaControls() {
       openPermission: () => plugin.openInstallPermission(),
       onState: (fn) => (plugin.addListener ? plugin.addListener('updateState', fn) : null),
     },
+    // Moving to a version with another signing key (features/move-data.js); Android only, the rejection says so
+    saveData: (name, content) => plugin.saveData({ name, content }),
+    pickData: () => plugin.pickData(),
+    askUninstall: () => plugin.askUninstall(),
     installApk: (filePath, opts) => {
       const o = opts || {};
       return plugin.installApk({ filePath, sha512: o.sha512 || '' }).catch((e) => {

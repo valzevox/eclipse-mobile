@@ -4,6 +4,8 @@
 > **`v1.3.0` is NOT released yet.** All real-device scenarios and signed production builds listed below are **UNVERIFIED (pending real-device QA)**.
 > **Link note:** `MIGRATION_GUIDE_URL` in `src/renderer/ui/update-notifier.js:21` points to `https://github.com/valzevox/eclipse-mobile/blob/main/docs/release/universal-apk-migration-v1.3.0.md`, which is live on `main`.
 
+> **Since `v1.3.1`:** the app writes one `eclipse-data-….json` with every profile to `Download/Eclipse`, opens the website, asks Android to remove the old app, and the new install offers to read the file back. `packages.standard` in `latest.json` is now the website with the steps, because apps up to `v1.2.x` cannot take the APK. Where the text below says otherwise, this note is right.
+
 ---
 
 ## 1. Why v1.3.0 Moves to a Single Universal APK

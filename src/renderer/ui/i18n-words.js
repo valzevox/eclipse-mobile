@@ -403,8 +403,26 @@ Eclipse restarts to find your songs|Eclipse khởi động lại để tìm bài
 Did Eclipse save songs on this phone before you installed it again? It can find them if you let it read music.|Trước khi cài lại, Eclipse có lưu bài hát nào trên máy này không? Nếu bạn cho phép đọc nhạc, Eclipse sẽ tìm lại được.
 Backup restored. Sign in to your music accounts again|Đã khôi phục bản sao lưu. Hãy đăng nhập lại các tài khoản nhạc
 Backup of "{0}" saved. Switch to your other profiles and back them up too|Đã lưu bản sao lưu của "{0}". Hãy chuyển sang các hồ sơ khác và sao lưu nữa
-This version cannot go over the one you have. Back up every profile in Settings > Storage first, then uninstall Eclipse, install the new version and restore.|Bản này không cài đè lên bản đang có được. Hãy sao lưu từng hồ sơ trong Cài đặt > Lưu trữ trước, rồi gỡ Eclipse, cài bản mới và khôi phục.
-Open the guide|Mở hướng dẫn
+Android cannot put this version over the one you have: the old one has to be removed first. Eclipse keeps your data for you.|Android không cho cài đè bản này lên bản đang có, phải gỡ bản cũ trước. Eclipse sẽ giữ lại dữ liệu cho bạn.
+Saving…|Đang lưu…
+Keep your data|Giữ lại dữ liệu
+Saving playlists, favorites, history and settings…|Đang lưu danh sách phát, bài yêu thích, lịch sử và cài đặt…
+Saved in {0}|Đã lưu ở {0}
+It could not be saved. Nothing was removed.|Chưa lưu được. Chưa có gì bị xóa.
+Download the new version|Tải bản mới
+The website opens by itself. Come back here when the file is downloaded.|Trang web sẽ tự mở. Tải xong thì quay lại đây.
+Come back here when the file is downloaded. Tap here to open the website again.|Tải xong thì quay lại đây. Chạm vào đây để mở lại trang web.
+Remove the old version|Gỡ bản cũ
+Android asks you once more. Your saved file stays.|Android sẽ hỏi lại một lần nữa. File đã lưu vẫn còn.
+Install and get your data back|Cài bản mới và lấy lại dữ liệu
+Open Eclipse.apk in your downloads, then choose "Get my data back" at the first start. Sign in to your music accounts again.|Mở file Eclipse.apk trong mục Tải xuống, rồi chọn "Lấy lại dữ liệu" khi mở app lần đầu. Đăng nhập lại các tài khoản nhạc.
+Open the website|Mở trang web
+Had Eclipse on this phone before?|Trước đây bạn đã dùng Eclipse trên máy này?
+Choose the eclipse-data file in Download/Eclipse, or a backup you saved, to get your playlists, favorites, history and settings back.|Chọn file eclipse-data trong Download/Eclipse, hoặc bản sao lưu bạn đã lưu, để lấy lại danh sách phát, bài yêu thích, lịch sử và cài đặt.
+No, start new|Không, bắt đầu mới
+Get my data back|Lấy lại dữ liệu
+Bring back {0} playlists and {1} favorites?|Lấy lại {0} danh sách phát và {1} bài yêu thích?
+Eclipse restarts afterwards.|Sau đó Eclipse sẽ khởi động lại.
 Words|Từ
 Lyrics removed|Đã xóa lời bài hát
 {0} / {1} lines synced|Đã khớp {0} / {1} dòng
@@ -966,8 +984,26 @@ Eclipse restarts to find your songs|Eclipse 将重新启动以查找你的歌曲
 Did Eclipse save songs on this phone before you installed it again? It can find them if you let it read music.|重新安装之前，Eclipse 是否在这部手机上保存过歌曲？允许读取音乐后即可找回。|重新安裝之前，Eclipse 是否在這支手機上儲存過歌曲？允許讀取音樂後即可找回。|再インストール前に、Eclipse はこの端末に曲を保存していましたか？音楽の読み取りを許可すると見つけられます。|다시 설치하기 전에 Eclipse가 이 휴대폰에 곡을 저장했나요? 음악 읽기를 허용하면 찾을 수 있습니다.
 Backup restored. Sign in to your music accounts again|备份已恢复。请重新登录你的音乐账号|備份已還原。請重新登入你的音樂帳號|バックアップを復元しました。音楽アカウントにもう一度ログインしてください|백업을 복원했습니다. 음악 계정에 다시 로그인하세요
 Backup of "{0}" saved. Switch to your other profiles and back them up too|已保存“{0}”的备份。请切换到其他个人资料并同样备份|已儲存「{0}」的備份。請切換到其他個人檔案並同樣備份|「{0}」のバックアップを保存しました。ほかのプロフィールに切り替えて同じように保存してください|"{0}" 백업을 저장했습니다. 다른 프로필로 전환해 함께 백업하세요
-This version cannot go over the one you have. Back up every profile in Settings > Storage first, then uninstall Eclipse, install the new version and restore.|此版本无法覆盖安装。请先在“设置 > 存储”中备份每个个人资料，然后卸载 Eclipse，安装新版本并恢复。|此版本無法覆蓋安裝。請先在「設定 > 儲存空間」中備份每個個人檔案，然後解除安裝 Eclipse，安裝新版本並還原。|このバージョンは上書きできません。先に「設定 > ストレージ」で各プロフィールをバックアップし、Eclipse をアンインストールしてから新しいバージョンを入れて復元してください。|이 버전은 기존 앱 위에 설치할 수 없습니다. 먼저 설정 > 저장공간에서 모든 프로필을 백업한 뒤 Eclipse를 삭제하고 새 버전을 설치해 복원하세요.
-Open the guide|打开指南|開啟指南|ガイドを開く|가이드 열기
+Android cannot put this version over the one you have: the old one has to be removed first. Eclipse keeps your data for you.|Android 无法将此版本直接覆盖安装，需要先卸载旧版本。Eclipse 会为你保留数据。|Android 無法將此版本直接覆蓋安裝，需要先移除舊版本。Eclipse 會為你保留資料。|Android ではこのバージョンを上書きできないため、先に古い方を削除する必要があります。データは Eclipse が保存します。|Android에서 이 버전을 덮어쓸 수 없어 이전 버전을 먼저 삭제해야 합니다. 데이터는 Eclipse가 보관합니다.
+Saving…|正在保存…|正在儲存…|保存中…|저장 중…
+Keep your data|保留你的数据|保留你的資料|データを保存|데이터 보관
+Saving playlists, favorites, history and settings…|正在保存播放列表、收藏、历史记录和设置…|正在儲存播放清單、收藏、歷史記錄和設定…|プレイリスト、お気に入り、履歴、設定を保存しています…|재생목록, 즐겨찾기, 기록, 설정을 저장하는 중…
+Saved in {0}|已保存到 {0}|已儲存到 {0}|{0} に保存しました|{0}에 저장됨
+It could not be saved. Nothing was removed.|未能保存。没有删除任何内容。|未能儲存。沒有移除任何內容。|保存できませんでした。何も削除されていません。|저장하지 못했습니다. 삭제된 것은 없습니다.
+Download the new version|下载新版本|下載新版本|新しいバージョンをダウンロード|새 버전 다운로드
+The website opens by itself. Come back here when the file is downloaded.|网站会自动打开。文件下载完成后请回到这里。|網站會自動開啟。檔案下載完成後請回到這裡。|ウェブサイトは自動で開きます。ダウンロードが終わったらここに戻ってください。|웹사이트가 자동으로 열립니다. 다운로드가 끝나면 여기로 돌아오세요.
+Come back here when the file is downloaded. Tap here to open the website again.|文件下载完成后请回到这里。点击此处可再次打开网站。|檔案下載完成後請回到這裡。點一下此處可再次開啟網站。|ダウンロードが終わったらここに戻ってください。ここをタップするとウェブサイトをもう一度開きます。|다운로드가 끝나면 여기로 돌아오세요. 여기를 누르면 웹사이트가 다시 열립니다.
+Remove the old version|卸载旧版本|移除舊版本|古いバージョンを削除|이전 버전 삭제
+Android asks you once more. Your saved file stays.|Android 会再次询问。已保存的文件会保留。|Android 會再次詢問。已儲存的檔案會保留。|Android がもう一度確認します。保存したファイルは残ります。|Android가 한 번 더 묻습니다. 저장된 파일은 남습니다.
+Install and get your data back|安装并找回数据|安裝並取回資料|インストールしてデータを戻す|설치하고 데이터 되찾기
+Open Eclipse.apk in your downloads, then choose "Get my data back" at the first start. Sign in to your music accounts again.|打开下载中的 Eclipse.apk，首次启动时选择“找回我的数据”。然后重新登录你的音乐账号。|開啟下載項目中的 Eclipse.apk，首次啟動時選擇「取回我的資料」。然後重新登入你的音樂帳號。|ダウンロードの Eclipse.apk を開き、最初の起動時に「データを戻す」を選びます。音楽アカウントにはもう一度ログインしてください。|다운로드 폴더의 Eclipse.apk를 열고 처음 시작할 때 "내 데이터 되찾기"를 선택하세요. 음악 계정에 다시 로그인하세요.
+Open the website|打开网站|開啟網站|ウェブサイトを開く|웹사이트 열기
+Had Eclipse on this phone before?|这部手机以前装过 Eclipse 吗？|這支手機以前裝過 Eclipse 嗎？|以前この端末で Eclipse を使っていましたか？|이 휴대폰에서 Eclipse를 쓴 적이 있나요?
+Choose the eclipse-data file in Download/Eclipse, or a backup you saved, to get your playlists, favorites, history and settings back.|选择 Download/Eclipse 中的 eclipse-data 文件或你保存的备份，即可找回播放列表、收藏、历史记录和设置。|選擇 Download/Eclipse 中的 eclipse-data 檔案或你儲存的備份，即可取回播放清單、收藏、歷史記錄和設定。|Download/Eclipse にある eclipse-data ファイル、または保存したバックアップを選ぶと、プレイリスト、お気に入り、履歴、設定が戻ります。|Download/Eclipse의 eclipse-data 파일이나 저장해 둔 백업을 선택하면 재생목록, 즐겨찾기, 기록, 설정을 되찾을 수 있습니다.
+No, start new|没有，重新开始|沒有，重新開始|いいえ、新しく始める|아니요, 새로 시작
+Get my data back|找回我的数据|取回我的資料|データを戻す|내 데이터 되찾기
+Bring back {0} playlists and {1} favorites?|恢复 {0} 个播放列表和 {1} 首收藏？|還原 {0} 個播放清單和 {1} 首收藏？|プレイリスト {0} 件とお気に入り {1} 曲を戻しますか？|재생목록 {0}개와 즐겨찾기 {1}곡을 되찾을까요?
+Eclipse restarts afterwards.|之后 Eclipse 会重新启动。|之後 Eclipse 會重新啟動。|そのあと Eclipse は再起動します。|그 후 Eclipse가 다시 시작됩니다.
 Words|字词|字詞|単語|단어
 Pitch|音高|音高|ピッチ|음높이
 Speed & Pitch|速度与音高|速度與音高|速度とピッチ|속도와 음높이

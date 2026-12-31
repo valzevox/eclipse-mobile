@@ -20,7 +20,7 @@
     // what this device can handle
     'eclipse_perf_mode', 'eclipse_battery_saver', 'eclipse_fps_cap', 'eclipse_cache_limit_mb', 'eclipse_stream_timeout', 'eclipse_audio_output_device',
     // asked, shown or done once per device
-    'eclipse_update_found', 'eclipse_update_last', 'eclipse_update_snooze', 'eclipse_welcome_done', 'eclipse_bg_asked', 'eclipse_holiday_seen', 'eclipse_new_seen',
+    'eclipse_update_found', 'eclipse_update_last', 'eclipse_update_snooze', 'eclipse_welcome_done', 'eclipse_move_asked', 'eclipse_bg_asked', 'eclipse_holiday_seen', 'eclipse_new_seen',
     'eclipse_scale_rebased_v2', 'eclipse_debug_log',
     // installation-specific state, exit diagnostics, and durable storage migration markers
     'eclipse_exit_reports', 'eclipse_installed_flavor', 'eclipse_installed_asset_pattern',
@@ -149,6 +149,22 @@
     return true;
   }
 
+  // got: { profiles: [{ id, name, color, emoji, entries }], active }. Profiles that are only here stay.
+  // -> false when something did not fit into the storage
+  function restoreAll(store, got, keep) {
+    let ok = true;
+    const put = (k, v) => { try { store.set(k, v); } catch (e) { ok = false; } };
+    const back = got.profiles.filter((p) => validId(p.id));
+    for (const p of back) {
+      for (const r of ownRawKeys(store, p.id)) { const k = ownKey(p.id, r); if (!keep(k) && !(k in p.entries)) store.remove(r); }
+      for (const [k, v] of Object.entries(p.entries)) if (!isDevice(k)) put(rawKey(p.id, k), v);
+    }
+    const old = list(store).filter((p) => !back.some((q) => q.id === p.id));
+    put(LIST, JSON.stringify([...back.map((p, i) => ({ id: p.id, name: cleanName(p.name) || `Profile ${i + 1}`, color: cleanColor(p.color) || COLORS[i % COLORS.length], emoji: cleanEmoji(p.emoji), created: 0 })), ...old]));
+    if (back.some((p) => p.id === got.active)) put(ACTIVE, got.active);
+    return ok;
+  }
+
   // the profile the next start opens
   function setActive(store, id) {
     const profiles = list(store);
@@ -241,13 +257,16 @@
       peek: (pid, key) => store.get(rawKey(pid, key)),
       isDevice,
       COLORS,
+      // every profile with its own keys, and back again (move-data.js). `keep(key)`: what a restore leaves alone.
+      exportAll: () => list(store).map((q) => ({ ...q, entries: ownRawKeys(store, q.id).map((r) => [ownKey(q.id, r), store.get(r)]) })),
+      restoreAll: (got, keep) => restoreAll(store, got, keep),
     };
     win.EclipseProfiles = api;
     win.EclipseProfiles = api;
     return api;
   }
 
-  const api = { PREFIX, FIRST, LIST, ACTIVE, DEVICE, COLORS, isDevice, rawKey, ownKey, view, list, activeId, create, update, remove, setActive, install };
+  const api = { PREFIX, FIRST, LIST, ACTIVE, DEVICE, COLORS, isDevice, rawKey, ownKey, view, list, activeId, create, update, remove, setActive, restoreAll, install };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else install(root);
 })(typeof window !== 'undefined' ? window : globalThis);

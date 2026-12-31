@@ -1870,6 +1870,22 @@ html.is-mobile .local-restore:not([hidden]) { display: flex; align-items: center
 .upd-progress-text { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
 .upd-track { height: 6px; border-radius: 3px; background: rgba(var(--ink-rgb), .12); overflow: hidden; }
 #eclipse-upd-bar { height: 100%; background: var(--md-sys-color-on-surface); transition: width .2s ease; }
+.upd-why { margin-bottom: 10px; font-size: 14px; line-height: 1.4; }
+.upd-step { display: flex; gap: 12px; padding: 6px 0; opacity: .55; }
+.upd-step.now, .upd-step.done { opacity: 1; }
+.upd-step i { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; background: rgba(var(--ink-rgb), .12); font-size: 12px; font-style: normal; font-weight: 700; }
+.upd-step.now i { background: var(--md-sys-color-on-surface); color: var(--md-sys-color-surface-container-low, #121214); }
+.upd-step b { display: block; font-size: 14px; line-height: 24px; }
+.upd-step span { font-size: 13px; line-height: 1.35; color: var(--md-sys-color-on-surface-variant, #a1a1aa); overflow-wrap: anywhere; }
+.upd-step.next { opacity: .8; }
+.upd-step:not(.now, .done, .next) span { display: none; }
+.upd-steps { max-height: 46vh; overflow-y: auto; margin-bottom: 12px; }
+/* first start of a new install: "Had Eclipse on this phone before?" (features/move-data.js) */
+#eclipse-move-offer { position: fixed; z-index: 100000; left: 12px; right: 12px; bottom: calc(var(--safe-bottom) + 12px); max-width: 520px; margin: 0 auto; padding: 18px; border: 1px solid rgba(var(--ink-rgb), .12); border-radius: 22px; background: var(--md-sys-color-surface-container-high, #28292c); color: var(--md-sys-color-on-surface); box-shadow: 0 12px 40px rgba(0, 0, 0, .45); }
+.move-title { font-size: 17px; font-weight: 700; }
+.move-text { margin: 6px 0 14px; font-size: 14px; line-height: 1.45; color: var(--md-sys-color-on-surface-variant, #a1a1aa); }
+.move-no { background: rgba(var(--ink-rgb), .1); color: var(--md-sys-color-on-surface); }
+.move-yes { flex: 1.6 !important; background: var(--md-sys-color-on-surface); color: var(--md-sys-color-surface-container-low, #121214); }
 .upd-buttons { display: flex; gap: 10px; }
 .upd-buttons button { flex: 1; min-height: 48px; padding: 10px 16px; border: 0; border-radius: 999px; font: inherit; font-size: 15px; font-weight: 700; }
 #eclipse-upd-later { background: rgba(var(--ink-rgb), .1); color: var(--md-sys-color-on-surface); }

@@ -137,7 +137,17 @@
     } catch (e) { toast(e.message || "Couldn't save the backup", 'error'); }
   }
 
-  function pickBackupFile() {
+  async function pickBackupFile() {
+    const n = window.EclipseNative;
+    if (n && n.pickData && window.Capacitor.getPlatform() === 'android') {
+      try {
+        const r = await n.pickData();
+        if (r && r.canceled) return;
+        const bytes = Uint8Array.from(atob(r.base64), (c) => c.charCodeAt(0));
+        restoreBackup({ size: bytes.length, arrayBuffer: async () => bytes.buffer });
+        return;
+      } catch (e) { console.warn('pickData', e); } // no such picker: the page's own
+    }
     const input = $('account-file-input');
     if (!input) return;
     input.value = '';
@@ -149,7 +159,9 @@
     let backup;
     try {
       if (file.size > B.LIMITS.fileBytes) throw new Error('That file is too big');
-      backup = B.readBackup(await B.parseBackupFile(new Uint8Array(await file.arrayBuffer())), { isDevice });
+      const parsed = await B.parseBackupFile(new Uint8Array(await file.arrayBuffer()));
+      if (parsed && window.EclipseMoveData && parsed.kind === window.EclipseMoveData.KIND) { window.EclipseMoveData.restore(parsed); return; }
+      backup = B.readBackup(parsed, { isDevice });
     } catch (e) { toast(e.message || "Couldn't read that file", 'error'); return; }
     const c = backup.counts;
     if (!c.keys) { toast(window.EclipseI18n.Tm('That backup has nothing Eclipse can restore'), 'error'); return; }
@@ -176,6 +188,7 @@
     if (short.length) { toast(window.EclipseI18n.Tm("The storage is full: part of the backup couldn't be restored"), 'error'); }
     else toast(window.EclipseI18n.Tm('Backup restored. Restarting…'), 'success');
     // Encore and the queue save on the way out; this runs after them (added last), so the backup wins
+    try { localStorage.setItem('eclipse_move_asked', '1'); } catch (e) {}
     if (window.EclipseSavedSongs) window.EclipseSavedSongs.restored();
     window.addEventListener('pagehide', apply);
     setTimeout(() => location.reload(), 700);
@@ -201,6 +214,7 @@
     if (hint && P() && P().list().length > 1) window.EclipseI18n.text(hint, '{0}: playlists, favorites, history, Encore and settings in one file', P().current().name);
   }
 
+  window.EclipsePickBackup = pickBackupFile; // the offer at the first start (move-data.js)
   if (window.EclipseCore) hook();
   else window.addEventListener('eclipse:ready', hook, { once: true });
 })();

@@ -191,7 +191,12 @@ test('src/renderer/ui/update-notifier.js is written in English with Vietnamese i
   assert.match(nativeSection, /PERMISSION_NEEDED[\s\S]*?Install unknown apps/);
   assert.match(nativeSection, /PLAYBACK_ACTIVE[\s\S]*?Pause the music before installing/);
   assert.match(nativeSection, /Update failed: /);
-  assert.doesNotMatch(nativeSection, /openExternal/, 'Native APK update failures must never fall back to openExternal');
+  // the one exception is the move to a version with another signing key: it opens Eclipse's website, never a file
+  const moveFrom = nativeSection.indexOf('// ---- Only after such a failure');
+  const moveTo = nativeSection.indexOf('function paintNative');
+  assert.ok(moveFrom > 0 && moveTo > moveFrom);
+  assert.deepEqual([...nativeSection.slice(moveFrom, moveTo).matchAll(/openExternal\((\w+)\)/g)].map((m) => m[1]).sort(), ['MIGRATION_GUIDE_URL', 'MOVE_SITE_URL']);
+  assert.doesNotMatch(nativeSection.slice(0, moveFrom) + nativeSection.slice(moveTo), /openExternal/, 'Native APK update failures must never fall back to openExternal');
 });
 
 function loadUpdateNotifier({
