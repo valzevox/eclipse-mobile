@@ -20,6 +20,8 @@
   const LEGACY_VIVO_PACKAGE_ID = 'com.spotify.music';
   const MIGRATION_GUIDE_URL = 'https://github.com/' + REPO + '/blob/main/docs/release/universal-apk-migration-v1.3.0.md';
 
+  const MOVE_SITE_URL = 'https://eclipse-player.vercel.app/?update=1'; // the website, with the steps on top
+
   let cachedEnv = null;
   async function resolveAppEnvironment() {
     if (cachedEnv) return cachedEnv;
@@ -571,7 +573,7 @@
       window.EclipseNative.updater.status().then((st) => { if (st && st.state !== 'idle') paintNative(st); });
     }
     goBtn.addEventListener('click', async () => {
-      if (goBtn.dataset.step === 'guide') { openExternal(MIGRATION_GUIDE_URL); return; }
+      if (moveStep(goBtn.dataset.step)) return;
       if (isChangelogOnly || isNoSafeTarget || isLegacyVivo || isUnsupportedPackage) {
         modalEl.remove();
         modalEl = null;
@@ -608,7 +610,7 @@
   function formatNativeFailure(err) {
     const errMsg = String(err || Tf('The download failed'));
     if (needsReinstall(errMsg)) {
-      return Tm('This version cannot go over the one you have. Back up every profile in Settings > Storage first, then uninstall Eclipse, install the new version and restore.');
+      return Tm('Android cannot put this version over the one you have: the old one has to be removed first. Eclipse keeps your data for you.');
     }
     if (errMsg.includes('PERMISSION_NEEDED')) {
       return Tm('Allow “Install unknown apps”, then press Try again.');
@@ -619,17 +621,100 @@
     return Tm('Update failed: {0}', errMsg);
   }
 
+  // ---- Only after such a failure: keep the data, open the website, remove the old app -------------------------
+  // The file is in Download/Eclipse before the website opens; "Remove the old version" never shows without it.
+  let move = null; // { step: 'save' | 'site' | 'remove', path }, kept while the person is away on the website
+  const MOVE_BUTTONS = { save: 'Try again', site: 'Open the website', remove: 'Remove the old version' };
+
+  function paintMove() {
+    const u = nativeUi;
+    if (!move || !u || !document.body.contains(u.goBtn)) return;
+    const foot = u.goBtn.closest('.upd-foot');
+    let list = foot.querySelector('.upd-steps');
+    if (!list) {
+      list = document.createElement('div');
+      list.className = 'upd-steps';
+      list.innerHTML = '<div class="upd-why"></div>' + '<div class="upd-step"><i aria-hidden="true"></i><div><b></b><span></span></div></div>'.repeat(4);
+      foot.insertBefore(list, foot.firstChild);
+      I18N.text(list.querySelector('.upd-why'), formatNativeFailure('signature mismatch'));
+      list.querySelectorAll('.upd-step')[1].addEventListener('click', () => { if (move.step === 'remove') openMoveSite(); });
+    }
+    if (u.progWrap) u.progWrap.style.display = 'none';
+    const at = { save: 0, site: 1, remove: 2 }[move.step];
+    const lines = [
+      ['Keep your data', move.failed ? 'It could not be saved. Nothing was removed.' : (move.path ? Tm('Saved in {0}', move.path) : 'Saving playlists, favorites, history and settings…')],
+      ['Download the new version', at > 1 ? 'Come back here when the file is downloaded. Tap here to open the website again.' : 'The website opens by itself. Come back here when the file is downloaded.'],
+      ['Remove the old version', 'Android asks you once more. Your saved file stays.'],
+      ['Install and get your data back', 'Open Eclipse.apk in your downloads, then choose "Get my data back" at the first start. Sign in to your music accounts again.'],
+    ];
+    list.querySelectorAll('.upd-step').forEach((row, i) => {
+      row.classList.toggle('done', i < at);
+      row.classList.toggle('now', i === at);
+      row.classList.toggle('next', at === 2 && i === 3); // read before the app is gone
+      row.querySelector('i').textContent = i < at ? '✓' : String(i + 1);
+      I18N.text(row.querySelector('b'), lines[i][0]);
+      I18N.text(row.querySelector('span'), lines[i][1]);
+    });
+    const saving = move.step === 'save' && !move.failed;
+    I18N.text(u.goBtn, saving ? 'Saving…' : MOVE_BUTTONS[move.step]);
+    u.goBtn.disabled = saving;
+    u.goBtn.style.opacity = u.goBtn.disabled ? '0.5' : '1';
+    u.goBtn.dataset.step = 'move-' + move.step;
+    if (u.laterBtn) { I18N.text(u.laterBtn, 'Later'); u.laterBtn.style.display = 'inline-block'; }
+  }
+
+  function openMoveSite() {
+    move.step = 'remove';
+    openExternal(MOVE_SITE_URL);
+    setTimeout(paintMove, 600); // the browser is in front by then
+  }
+
+  async function startMove() {
+    if (move && !move.failed) { paintMove(); return; }
+    move = { step: 'save', path: '' };
+    paintMove();
+    try {
+      move.path = (await window.EclipseMoveData.save()).path;
+    } catch (e) {
+      move.failed = true;
+      paintMove();
+      return;
+    }
+    move.step = 'site';
+    paintMove();
+    // by itself, once: only while the person is looking at this page
+    setTimeout(() => { if (move.step === 'site' && !document.hidden && nativeUi && document.body.contains(nativeUi.goBtn)) openMoveSite(); }, 2500);
+  }
+
+  // a tap on the main button during the move; false = not one of its steps
+  function moveStep(step) {
+    if (step === 'move-save') startMove();
+    else if (step === 'move-site') openMoveSite();
+    else if (step === 'move-remove') removeOld();
+    else return false;
+    return true;
+  }
+
+  // songs and settings may have changed since the file was written: it is written once more right before the end
+  async function removeOld() {
+    try { move.path = (await window.EclipseMoveData.save()).path; } catch (e) { move = { step: 'save', path: '', failed: true }; paintMove(); return; }
+    paintMove();
+    try { await window.EclipseNative.askUninstall(); } catch (e) { openExternal(MIGRATION_GUIDE_URL); }
+  }
+
   function paintNative(st) {
     if (!nativeUi || !document.body.contains(nativeUi.goBtn)) return null;
     const u = nativeUi;
     if (st && st.state === 'failed') {
       const msg = formatNativeFailure(st.error);
-      const guide = needsReinstall(st.error);
-      if (guide) I18N.text(u.goBtn, 'Open the guide');
-      else I18N.text(u.goBtn, 'Try again');
+      if (needsReinstall(st.error)) {
+        startMove();
+        return { step: 'move', button: MOVE_BUTTONS[move.step], busy: move.step === 'save', percent: 0, text: String(msg) };
+      }
+      I18N.text(u.goBtn, 'Try again');
       u.goBtn.disabled = false;
       u.goBtn.style.opacity = '1';
-      u.goBtn.dataset.step = guide ? 'guide' : 'download';
+      u.goBtn.dataset.step = 'download';
       if (u.laterBtn) {
         I18N.text(u.laterBtn, 'Later');
         u.laterBtn.style.display = 'inline-block';
@@ -638,7 +723,7 @@
       if (u.statusTxt) I18N.text(u.statusTxt, msg);
       if (u.pctTxt) u.pctTxt.textContent = '';
       if (u.bar) u.bar.style.width = '0%';
-      return { step: guide ? 'guide' : 'download', button: guide ? 'Open the guide' : 'Try again', busy: false, percent: 0, text: String(msg) };
+      return { step: 'download', button: 'Try again', busy: false, percent: 0, text: String(msg) };
     }
     const flow = window.EclipseUpdateFlow;
     if (!flow) return null;

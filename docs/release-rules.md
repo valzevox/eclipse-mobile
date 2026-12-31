@@ -19,7 +19,7 @@
    - Moving a previously committed keystore into GitHub Secrets does **not** revoke the historical blob in Git history. Key rotation (same package ID, new signer) is a separate migration gate from package ID migration (legacy `com.spotify.music` to `com.valzevox.eclipsemobile`); both require owner approval and explicit Backup → Uninstall → Install → Restore guidance before publishing.
 
 3. **`versionCode` & iOS `CURRENT_PROJECT_VERSION` Formula** — `SUPPORTED`
-   - Both Android `versionCode` and iOS `CURRENT_PROJECT_VERSION` derive from semantic version: `major * 10000 + minor * 100 + patch` (e.g., `1.3.0` = `10300`).
+   - Both Android `versionCode` and iOS `CURRENT_PROJECT_VERSION` derive from semantic version: `major * 10000 + minor * 100 + patch` (e.g., `1.3.0` = `10300`, `1.3.1` = `10301`).
    - `android/app/build.gradle` fails with `GradleException` if `package.json` version is missing/invalid semver or if `minor >= 100` or `patch >= 100`. `ECLIPSE_VERSION_CODE` is only used if higher than the semver-derived value.
    - `.github/workflows/release.yml` derives `ECLIPSE_VERSION_CODE` (Android) and `CURRENT_PROJECT_VERSION` (iOS) from the same semver formula instead of `github.run_number`.
    - Keep `package.json`, `package-lock.json` (root + `packages[""]`), and `ios/App/App.xcodeproj/project.pbxproj` (`MARKETING_VERSION` / `CURRENT_PROJECT_VERSION`) aligned on every version bump.
@@ -39,7 +39,7 @@
    - `update-notifier.js` fetches `releases/latest/download/latest.json`, falls back to GitHub API `releases/latest`, and compares semver.
    - `latest.json` validates `GITHUB_REPOSITORY` format, enforces non-empty `notes` identical to the Draft Release body, sets `minSupportedVersion`, `releaseDate`, `page`, `blocked`, and emits `packages`:
      - `packages.universal` (canonical): `packageName: "com.valzevox.eclipsemobile"`, `url: .../Eclipse.apk`, `fallbackUrl: .../Eclipse-vX.Y.Z.apk`, `sha512` (Base64, 64-byte decoded), and non-zero `size`.
-     - `packages.standard` (compatibility alias): exact copy of `packages.universal` pointing to the same binary, URL, `fallbackUrl`, `sha512`, and `size`.
+     - `packages.standard`, **always the first entry**: package name and the website with the steps (`https://eclipse-player.vercel.app/?update=1`), no APK. Apps up to `v1.2.x` take the first entry; they carry the old signing key, so the APK can never go over them (`v1.3.1`). `v1.3.0` and newer read `packages.universal`.
      - `packages.vivo` is **removed** and must never be emitted by `release.yml` or selected by `update-notifier.js`.
    - Pre-releases are never returned as `latest`.
    - Android APK downloads/installs must pass fail-closed Base64 SHA-512 verification, exact byte-size checks, HTTPS-only URLs (including redirect hops up to `MAX_REDIRECTS = 5` and post-loop protocol check), HTTP `200`/`206` `Content-Range` checks, and `verifyApk` (`packageName`, `versionCode`, null-safe `sameSigner`).
@@ -72,3 +72,19 @@
    - Test it there. Only when it works, open a pull request into `dev`; merge it when CI is green and there are no conflicts.
    - Delete the branch right after the merge. Before deleting, check that `git rev-list --count origin/dev..origin/<branch>` is `0`; a branch that still has commits of its own is not deleted.
    - `main` gets changes only from `dev`: when `dev` holds everything for a release and has been tested as a whole, open one pull request `dev` -> `main`. A person other than its author approves it; merge with a merge commit, never squash.
+
+11. **Check the update itself, thoroughly, before every release**
+   - Test from the APK people really have: download the published previous version **and** the oldest one still in use from GitHub Releases, install it, and update from there. A debug build says nothing about signing keys.
+   - Check and write down each time: the certificate of the installed and of the new APK (`apksigner verify --print-certs`), the package name, `versionCode` strictly higher, SHA-512 and size in `latest.json` against the real file, and what `latest.json` makes **each older version** do. An installed app cannot be changed any more; `latest.json` is all it reads.
+   - The update has to end with the new version open and the playlists, favorites, history and settings still there.
+   - If the update cannot go over the installed app (another key or package name): save the data first, open the website, remove the old app, install, get the data back (`src/renderer/features/move-data.js`). Never offer "Try again" for it, never remove the old app before the file is saved, never put sign-ins in the file.
+   - Changing the signing key or the package name again is a decision of the owner, with this way tested first.
+   - What was not tested on a real phone is said so in the pull request.
+
+12. **Severe error in a published version: hotfix at once**
+   - Severe: the app does not start, does not play, cannot be updated, loses data, or is not safe.
+   - Always prepare a **draft release of a new version** right away (next patch number, for example `v1.3.1`). Do not wait for other work and put nothing else into it.
+   - Branch `fix/...` from the newest `dev`, a test for the error, pull request into `dev`, then `dev` -> `main`, tag, draft. Rules 4, 10 and 11 stay in force: a person approves, the owner publishes.
+   - Tag and title stay exactly `vX.Y.Z`. The word **Hotfix** stands in the first line of the description, with what went wrong, what is fixed and what people have to do.
+   - Never change the files of a published release. If the broken version must not be used, add it to `blocked` in the new `latest.json`.
+   - Publish with "Set as the latest release", then look at `releases/latest/download/latest.json` and update once from an older version.

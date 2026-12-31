@@ -224,8 +224,8 @@ test('version and build number are consistent across package.json, lockfile, iOS
   assert.ok(min < 100 && pat < 100, 'minor and patch must be < 100');
   const expectedCode = String(maj * 10000 + min * 100 + pat);
 
-  assert.equal(pkg.version, '1.3.0');
-  assert.equal(expectedCode, '10300');
+  assert.equal(pkg.version, '1.3.1');
+  assert.equal(expectedCode, '10301');
   assert.equal(lock.version, pkg.version, 'package-lock.json root version must match package.json');
   assert.equal(lock.packages[''].version, pkg.version, 'package-lock.json packages[""].version must match package.json');
 
@@ -653,7 +653,7 @@ test('release.yml enforces main-only source policy before builds/keystore decode
   assert.match(pubSteps[pubManifest], /const taggedApkFile = requireExactAsset\(universalApkName\)/);
   assert.match(pubSteps[pubManifest], /stableHash !== taggedHash \|\| stableSize !== taggedSize/);
   assert.match(pubSteps[pubManifest], /universal:\s*\{\s*\.\.\.universalPkg\s*\}/);
-  assert.match(pubSteps[pubManifest], /standard:\s*\{\s*\.\.\.universalPkg\s*\}/);
+  assert.match(pubSteps[pubManifest], /standard:\s*\{\s*packageName: universalPkg\.packageName, url: "https:\/\/eclipse-player\.vercel\.app\/\?update=1"\s*\}/);
   assert.doesNotMatch(pubSteps[pubManifest], /vivo:/, 'latest.json must not emit packages.vivo');
 });
 
@@ -670,7 +670,7 @@ test('single Universal Android app variant in android/app/build.gradle and sourc
   assert.deepEqual(appIds, ['com.valzevox.eclipsemobile'], 'build.gradle must declare single canonical applicationId');
 
   const [maj, min, pat] = String(pkg.version).split('.').map(Number);
-  assert.equal(maj * 10000 + min * 100 + pat, 10300, 'versionCode for 1.3.0 must equal 10300');
+  assert.equal(maj * 10000 + min * 100 + pat, 10301, 'versionCode for 1.3.1 must equal 10301');
   assert.match(gradle, /def semverCode = maj \* 10000 \+ min \* 100 \+ pat/);
   assert.match(gradle, /tasks\.matching \{ it\.name ==~ \/\^\(\?:pre\|validateSigning\|package\|assemble\|bundle\)\.\*Release\.\*\/ \}/);
 
@@ -823,8 +823,8 @@ test('ci.yml inspects app-debug.apk metadata strictly and fails loudly when aapt
   const ciYml = read('.github/workflows/ci.yml');
   const pkg = JSON.parse(read('package.json'));
   const { version, versionCode } = parseSemver(pkg.version);
-  assert.equal(version, '1.3.0');
-  assert.equal(versionCode, 10300);
+  assert.equal(version, '1.3.1');
+  assert.equal(versionCode, 10301);
 
   const ciSteps = extractSteps(sliceJobs(ciYml)['test'] || '');
   const verifyIdx = getStepIndex(ciSteps, 'Verify and Inspect Built APKs', 'ci.yml test');
@@ -1369,9 +1369,10 @@ test('release.yml Generate Auto-Updater latest.json Manifest enforces universal-
     assert.equal(manifest.versionCode, 10300);
     assert.equal(manifest.page, 'https://github.com/valzevox/eclipse-mobile/releases/tag/v1.3.0');
     assert.equal(manifest.notes, '## Highlights\n- Universal APK');
-    assert.deepEqual(Object.keys(manifest.packages).sort(), ['standard', 'universal']);
+    assert.deepEqual(Object.keys(manifest.packages), ['standard', 'universal'], 'old apps take the first entry');
+    assert.deepEqual(manifest.packages.standard, { packageName: 'com.valzevox.eclipsemobile', url: 'https://eclipse-player.vercel.app/?update=1' });
     assert.equal(manifest.packages.vivo, undefined);
-    for (const key of ['universal', 'standard']) {
+    for (const key of ['universal']) {
       assert.equal(manifest.packages[key].packageName, 'com.valzevox.eclipsemobile');
       assert.equal(manifest.packages[key].url, 'https://github.com/valzevox/eclipse-mobile/releases/download/v1.3.0/Eclipse.apk');
       assert.equal(manifest.packages[key].fallbackUrl, 'https://github.com/valzevox/eclipse-mobile/releases/download/v1.3.0/Eclipse-v1.3.0.apk');

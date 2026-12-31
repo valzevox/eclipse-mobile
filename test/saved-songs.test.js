@@ -30,14 +30,15 @@ test('reading music is asked for from the row or after a restore, not at the fir
   assert.ok(html.indexOf('features/saved-songs.js') < html.indexOf('features/backup.js'));
 });
 
-test('a version signed with another key leads to the guide, not to Try again', () => {
+test('a version signed with another key leads to the move, not to Try again', () => {
   const s = read('src', 'renderer', 'ui', 'update-notifier.js');
   const re = new RegExp(/needsReinstall = \(err\) => \/(.+?)\/i/.exec(s)[1], 'i');
   assert.ok(re.test('signature mismatch: APK signing certificate does not match installed app'));
   assert.ok(re.test('packageName mismatch: com.example'));
   assert.ok(!re.test('HTTP 404'));
   assert.match(s, /needsReinstall\(st\.error\)\) nativeWanted = null/);
-  assert.match(s, /dataset\.step === 'guide'\) \{ openExternal\(MIGRATION_GUIDE_URL\)/);
+  assert.match(s, /if \(needsReinstall\(st\.error\)\) \{\s*startMove\(\);/);
+  assert.match(s, /if \(moveStep\(goBtn\.dataset\.step\)\) return;/);
 });
 
 test('links in the update window can be tapped and cannot carry markup', () => {
